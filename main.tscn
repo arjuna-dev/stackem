@@ -1,7 +1,5 @@
-[gd_scene load_steps=12 format=3 uid="uid://dl3xvk1crua0r"]
+[gd_scene load_steps=9 format=3 uid="uid://dl3xvk1crua0r"]
 
-[ext_resource type="Script" path="res://object_x.gd" id="3_8jrmw"]
-[ext_resource type="PackedScene" uid="uid://c3g3peab0sj4r" path="res://object_1.tscn" id="3_one6s"]
 [ext_resource type="PackedScene" uid="uid://cxfakc5ly2u5v" path="res://art/player.glb" id="3_sfhct"]
 [ext_resource type="Script" path="res://obj_0.gd" id="4_jmr8i"]
 
@@ -14,6 +12,9 @@ size = Vector3(60, 2, 60)
 [sub_resource type="BoxMesh" id="BoxMesh_iryu8"]
 size = Vector3(60, 2, 60)
 
+[sub_resource type="BoxShape3D" id="BoxShape3D_mur11"]
+size = Vector3(2.1, 1, 1.9)
+
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_fephw"]
 transparency = 1
 albedo_color = Color(1, 0, 0, 0.74902)
@@ -22,12 +23,6 @@ emission = Color(1, 0, 0, 1)
 emission_energy_multiplier = 20.0
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_iea36"]
-
-[sub_resource type="SphereShape3D" id="SphereShape3D_rsybp"]
-radius = 1.4
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_mur11"]
-size = Vector3(2.1, 1, 1.9)
 
 [node name="Main" type="Node"]
 
@@ -54,68 +49,14 @@ transform = Transform3D(1, 0, 0, 0, 1, -2.38419e-07, 0, 2.38419e-07, 1, 0, 5, 41
 projection = 1
 size = 23.8902
 
-[node name="object_1" parent="." instance=ExtResource("3_one6s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15.2039, 0)
-
-[node name="LaserMesh" type="MeshInstance3D" parent="object_1"]
-transform = Transform3D(0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, -0.633333, 0)
-material_override = SubResource("StandardMaterial3D_fephw")
-cast_shadow = 0
-mesh = SubResource("CylinderMesh_iea36")
-skeleton = NodePath("")
-
-[node name="RayCast3D" type="RayCast3D" parent="object_1"]
-
 [node name="CanvasLayer" type="CanvasLayer" parent="."]
 
-[node name="DropButton" type="Button" parent="CanvasLayer"]
-offset_left = 306.0
-offset_top = 499.0
-offset_right = 368.0
-offset_bottom = 530.0
-text = "Drop!"
-
-[node name="DropButton2" type="Button" parent="CanvasLayer"]
-offset_left = 387.0
-offset_top = 493.0
-offset_right = 449.0
-offset_bottom = 524.0
-text = "Drop!"
-
 [node name="Button" type="Button" parent="CanvasLayer"]
-offset_left = 174.0
-offset_top = 496.0
-offset_right = 241.0
-offset_bottom = 527.0
+offset_left = 344.0
+offset_top = 486.0
+offset_right = 411.0
+offset_bottom = 517.0
 text = "DROP↓"
-
-[node name="ObjectX" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8, 0)
-script = ExtResource("3_8jrmw")
-
-[node name="LaserMesh" type="MeshInstance3D" parent="ObjectX"]
-transform = Transform3D(0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, -0.633333, 0)
-material_override = SubResource("StandardMaterial3D_fephw")
-cast_shadow = 0
-mesh = SubResource("CylinderMesh_iea36")
-skeleton = NodePath("")
-
-[node name="RayCast3D" type="RayCast3D" parent="ObjectX"]
-target_position = Vector3(0, 0, 0)
-
-[node name="RigidBody3D" type="RigidBody3D" parent="ObjectX"]
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="ObjectX/RigidBody3D"]
-shape = SubResource("SphereShape3D_rsybp")
-
-[node name="CharacterBody3D" type="CharacterBody3D" parent="ObjectX"]
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="ObjectX/CharacterBody3D"]
-shape = SubResource("SphereShape3D_rsybp")
-
-[node name="Pivot" type="Node3D" parent="ObjectX"]
-
-[node name="player" parent="ObjectX/Pivot" instance=ExtResource("3_sfhct")]
 
 [node name="obj_0" type="RigidBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 15, 0)
@@ -139,6 +80,4 @@ skeleton = NodePath("")
 
 [node name="RayCast3D" type="RayCast3D" parent="obj_0"]
 
-[connection signal="button_down" from="CanvasLayer/DropButton" to="object_1" method="drop_object"]
-[connection signal="pressed" from="CanvasLayer/DropButton2" to="ObjectX" method="_on_drop_button_2_pressed"]
 [connection signal="pressed" from="CanvasLayer/Button" to="obj_0" method="_on_drop_button_pressed"]
