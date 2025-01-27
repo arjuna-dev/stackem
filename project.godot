@@ -16,8 +16,11 @@ config/features=PackedStringArray("4.3")
 
 [display]
 
-window/size/viewport_width=720
-window/size/viewport_height=540
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="viewport"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
 
 [input]
 
@@ -44,5 +47,6 @@ move_down={
 
 [rendering]
 
+textures/vram_compression/import_etc2_astc=true
 quality/driver/driver_name="GLES2"
 quality/filters/msaa=3
