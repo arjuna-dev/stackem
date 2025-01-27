@@ -1,0 +1,18 @@
+# Godot-specific files to ignore
+*.tscn-*
+.godot/
+editor_settings-*.cfg
+filesystem_*
+*.import
+*.tmp
+*.bak
+
+# Exported builds
+/builds/
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log

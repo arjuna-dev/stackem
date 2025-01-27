@@ -1,0 +1,22 @@
+[gd_scene load_steps=4 format=3 uid="uid://dm70lucyn0war"]
+
+[ext_resource type="PackedScene" uid="uid://cohjf47rkemic" path="res://art/mob.glb" id="1_saolp"]
+[ext_resource type="Script" path="res://visibility_notifier.gd" id="2_s2lgx"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_evocs"]
+size = Vector3(2.22775, 1.45032, 2.42688)
+
+[node name="Mob" type="CharacterBody3D"]
+
+[node name="Pivot" type="Node3D" parent="."]
+
+[node name="Character" parent="Pivot" instance=ExtResource("1_saolp")]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0283661, 0.225159, -0.00384521)
+shape = SubResource("BoxShape3D_evocs")
+
+[node name="VisibilityNotifier" type="VisibleOnScreenNotifier3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0755582, 0.0328656, 0.157211)
+aabb = AABB(-1.11735, -1, -1.95061, 2.23471, 2, 3.90122)
+script = ExtResource("2_s2lgx")
