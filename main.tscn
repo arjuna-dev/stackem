@@ -1,8 +1,9 @@
-[gd_scene load_steps=10 format=3 uid="uid://dl3xvk1crua0r"]
+[gd_scene load_steps=12 format=3 uid="uid://dl3xvk1crua0r"]
 
-[ext_resource type="Texture2D" uid="uid://dsmm1wpfoo2c2" path="res://art/Joystick/joystickBall.png" id="3_aabkh"]
+[ext_resource type="Script" path="res://main.gd" id="1_rbjun"]
 [ext_resource type="PackedScene" uid="uid://cxfakc5ly2u5v" path="res://art/player.glb" id="3_sfhct"]
 [ext_resource type="Script" path="res://obj_0.gd" id="4_jmr8i"]
+[ext_resource type="PackedScene" uid="uid://dmr0fcamx7t56" path="res://addons/virtual_joystick/virtual_joystick_scene.tscn" id="4_k0kh4"]
 
 [sub_resource type="Environment" id="Environment_rn4og"]
 glow_enabled = true
@@ -25,7 +26,11 @@ emission_energy_multiplier = 20.0
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_iea36"]
 
+[sub_resource type="SphereShape3D" id="SphereShape3D_iey5f"]
+radius = 1.0
+
 [node name="Main" type="Node"]
+script = ExtResource("1_rbjun")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_rn4og")
@@ -50,17 +55,8 @@ transform = Transform3D(1, 0, 0, 0, 1, -2.38419e-07, 0, 2.38419e-07, 1, 0, 5, 41
 projection = 1
 size = 23.8902
 
-[node name="CanvasLayer" type="CanvasLayer" parent="."]
-
-[node name="Button" type="Button" parent="CanvasLayer"]
-offset_left = 344.0
-offset_top = 486.0
-offset_right = 411.0
-offset_bottom = 517.0
-text = "DROP↓"
-
 [node name="obj_0" type="RigidBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 15, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
 script = ExtResource("4_jmr8i")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="obj_0"]
@@ -81,22 +77,27 @@ skeleton = NodePath("")
 
 [node name="RayCast3D" type="RayCast3D" parent="obj_0"]
 
-[node name="Joystick" type="CanvasLayer" parent="."]
+[node name="Sphere" type="RigidBody3D" parent="."]
 
-[node name="base" type="Control" parent="Joystick"]
-layout_mode = 3
-anchors_preset = 0
-offset_right = 40.0
-offset_bottom = 40.0
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Sphere"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 12, 0)
+shape = SubResource("SphereShape3D_iey5f")
 
-[node name="TextureRect" type="TextureRect" parent="Joystick/base"]
-layout_mode = 0
-offset_left = 348.0
-offset_top = 403.0
-offset_right = 470.0
-offset_bottom = 525.0
-scale = Vector2(0.5, 0.5)
-texture = ExtResource("3_aabkh")
-stretch_mode = 2
+[node name="MobileUI" type="CanvasLayer" parent="."]
 
-[connection signal="pressed" from="CanvasLayer/Button" to="obj_0" method="_on_drop_button_pressed"]
+[node name="HBoxContainer" type="HBoxContainer" parent="MobileUI"]
+custom_minimum_size = Vector2(0, 200)
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 31.0
+grow_horizontal = 2
+
+[node name="Virtual Joystick" parent="MobileUI" instance=ExtResource("4_k0kh4")]
+
+[node name="DropButton" type="Button" parent="MobileUI"]
+offset_right = 1920.0
+offset_bottom = 200.0
+size_flags_horizontal = 3
+text = "DROP"
+
+[connection signal="pressed" from="MobileUI/DropButton" to="obj_0" method="_on_drop_button_pressed"]

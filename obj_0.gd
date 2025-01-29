@@ -5,6 +5,14 @@ extends RigidBody3D
 @export var gravity = 9.8  # Gravity force in meters/second².
 @export var safe_distance = 5.0  # Minimum distance to the next object to prevent downward movement.
 
+# start-- Joystick
+@export var joystick_left : VirtualJoystick
+@export var joystick_right : VirtualJoystick
+var move_vector := Vector2.ZERO
+# Joystick --end
+
+
+
 var is_dropped = false  # Tracks if the object is dropped.
 var distance_to_collision = null
 var target_velocity = Vector3.ZERO
@@ -57,6 +65,17 @@ func _physics_process(delta):
 		linear_velocity = direction * speed
 		global_transform.origin += linear_velocity * delta
 
+	if Input.is_action_just_pressed("drop_object"):
+		_on_drop_button_pressed()
+		
+	# For joystick:
+	move_vector = Vector2.ZERO
+	move_vector = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	direction.x = move_vector.x
+	direction.y = -move_vector.y
+	linear_velocity = direction * speed
+	position += linear_velocity * delta
+	
 	# Record the position for the next frame
 	previous_position = global_transform.origin
 
@@ -76,8 +95,9 @@ func _process(_delta):
 		laser_mesh.visible = true
 	else:
 		laser_mesh.visible = false
-		
+
 func _on_drop_button_pressed():
+	print("_on_drop_button_pressed() called on obj_0")
 	is_dropped = true
 	# Ensure velocity is reset so it falls properly.
 	linear_velocity = Vector3.ZERO
