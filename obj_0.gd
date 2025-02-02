@@ -41,18 +41,22 @@ func _physics_process(delta):
 	# Reset position to the previous frame's position unless there's input
 	global_transform.origin = previous_position
 	
-	var input_vector = Vector2.ZERO
+	var input_vector = Vector3.ZERO
 	if Input.is_action_pressed("move_right"):
 		input_vector.x += 1
 	if Input.is_action_pressed("move_left"):
 		input_vector.x -= 1
+	if Input.is_action_pressed("move_forward"):
+		input_vector.z -= 1
+	if Input.is_action_pressed("move_back"):
+		input_vector.z += 1
 	if Input.is_action_pressed("move_up"):
 		input_vector.y += 1
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
 	# Adjust input based on camera rotation
-	if input_vector != Vector2.ZERO:
+	if input_vector != Vector3.ZERO:
 		input_vector = adjust_input_for_camera_rotation(input_vector)
 		linear_velocity = input_vector * speed
 		global_transform.origin += linear_velocity * delta
@@ -64,7 +68,7 @@ func _physics_process(delta):
 	move_vector = Vector2.ZERO
 	move_vector = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	input_vector.x = move_vector.x
-	input_vector.y = -move_vector.y
+	input_vector.z = move_vector.y
 	input_vector = adjust_input_for_camera_rotation(input_vector)
 	linear_velocity = input_vector * speed
 	position += linear_velocity * delta
@@ -73,11 +77,11 @@ func _physics_process(delta):
 	previous_position = global_transform.origin
 
 # Adjust input based on camera rotation
-func adjust_input_for_camera_rotation(input_vector: Vector2) -> Vector3:
-	# Convert 2D input to 3D direction
-	var direction = Vector3(input_vector.x, 0, -input_vector.y)
-	direction = direction.rotated(Vector3.UP, camera.rotation.y)
-	return direction
+func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
+	var horizontal_direction = Vector3(input_vector.x, 0, 0)
+	horizontal_direction = horizontal_direction.rotated(Vector3.UP, camera.global_rotation.y)
+	var final_direction = Vector3(horizontal_direction.x, input_vector.y, input_vector.z)
+	return final_direction
 
 func _process(_delta):
 
