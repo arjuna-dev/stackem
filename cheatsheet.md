@@ -1,4 +1,4 @@
-### Install on Adnoird device:
+### Install on Android device:
 
 ```adb install stack\'em.apk```
 
