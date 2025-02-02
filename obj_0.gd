@@ -4,6 +4,7 @@ extends RigidBody3D
 @export var speed = 14  # Movement speed in meters per second.
 @export var gravity = 9.8  # Gravity force in meters/second².
 @export var safe_distance = 5.0  # Minimum distance to the next object to prevent downward movement.
+@export var camera : Camera3D  # Exported camera reference to get the rotation
 
 # start-- Joystick
 @export var joystick_left : VirtualJoystick
@@ -34,35 +35,26 @@ func _ready():
 
 func _physics_process(delta):
 	if is_dropped:
-		# Apply gravity to make the object fall.
 		linear_velocity.y -= gravity * delta
 		return
 
 	# Reset position to the previous frame's position unless there's input
 	global_transform.origin = previous_position
 	
-	var direction = Vector3.ZERO
-	var horizontal_input = 0
-	var vertical_input = 0
-
+	var input_vector = Vector2.ZERO
 	if Input.is_action_pressed("move_right"):
-		horizontal_input += 1
+		input_vector.x += 1
 	if Input.is_action_pressed("move_left"):
-		horizontal_input -= 1
-	if Input.is_action_pressed("move_down"):
-		distance_to_collision = get_distance_to_next_collision()
-		print(distance_to_collision)
-		if (distance_to_collision>1.0):
-			vertical_input -= 1
+		input_vector.x -= 1
 	if Input.is_action_pressed("move_up"):
-		vertical_input += 1
+		input_vector.y += 1
+	if Input.is_action_pressed("move_down"):
+		input_vector.y -= 1
 
-	direction.x = horizontal_input
-	direction.y = vertical_input
-
-	if direction != Vector3.ZERO:
-		direction = direction.normalized()
-		linear_velocity = direction * speed
+	# Adjust input based on camera rotation
+	if input_vector != Vector2.ZERO:
+		input_vector = adjust_input_for_camera_rotation(input_vector)
+		linear_velocity = input_vector * speed
 		global_transform.origin += linear_velocity * delta
 
 	if Input.is_action_just_pressed("drop_object"):
@@ -71,14 +63,21 @@ func _physics_process(delta):
 	# For joystick:
 	move_vector = Vector2.ZERO
 	move_vector = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	direction.x = move_vector.x
-	direction.y = -move_vector.y
-	linear_velocity = direction * speed
+	input_vector.x = move_vector.x
+	input_vector.y = -move_vector.y
+	input_vector = adjust_input_for_camera_rotation(input_vector)
+	linear_velocity = input_vector * speed
 	position += linear_velocity * delta
 	
 	# Record the position for the next frame
 	previous_position = global_transform.origin
 
+# Adjust input based on camera rotation
+func adjust_input_for_camera_rotation(input_vector: Vector2) -> Vector3:
+	# Convert 2D input to 3D direction
+	var direction = Vector3(input_vector.x, 0, -input_vector.y)
+	direction = direction.rotated(Vector3.UP, camera.rotation.y)
+	return direction
 
 func _process(_delta):
 

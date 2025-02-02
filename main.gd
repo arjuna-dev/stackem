@@ -8,4 +8,4 @@ func _ready():
 		pass
 	else:
 		var mobile_ui = $MobileUI
-		mobile_ui.visible = false
+		#mobile_ui.visible = false

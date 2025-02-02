@@ -1,6 +1,7 @@
-[gd_scene load_steps=12 format=3 uid="uid://dl3xvk1crua0r"]
+[gd_scene load_steps=13 format=3 uid="uid://dl3xvk1crua0r"]
 
 [ext_resource type="Script" path="res://main.gd" id="1_rbjun"]
+[ext_resource type="Script" path="res://camera_3d.gd" id="2_aq887"]
 [ext_resource type="PackedScene" uid="uid://cxfakc5ly2u5v" path="res://art/player.glb" id="3_sfhct"]
 [ext_resource type="Script" path="res://obj_0.gd" id="4_jmr8i"]
 [ext_resource type="PackedScene" uid="uid://dmr0fcamx7t56" path="res://addons/virtual_joystick/virtual_joystick_scene.tscn" id="4_k0kh4"]
@@ -45,6 +46,8 @@ shape = SubResource("BoxShape3D_gfi72")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
 mesh = SubResource("BoxMesh_iryu8")
 
+[node name="CenterMarker" type="Marker3D" parent="Ground"]
+
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 transform = Transform3D(-0.911403, -0.215628, 0.350498, 0, 0.851727, 0.523986, -0.411514, 0.477562, -0.776267, 0, 124.267, 0)
 
@@ -54,10 +57,14 @@ transform = Transform3D(-0.911403, -0.215628, 0.350498, 0, 0.851727, 0.523986, -
 transform = Transform3D(1, 0, 0, 0, 1, -2.38419e-07, 0, 2.38419e-07, 1, 0, 5, 41)
 projection = 1
 size = 23.8902
+script = ExtResource("2_aq887")
+target_node_path = NodePath("../../Ground/CenterMarker")
+rotation_speed = 190.0
 
-[node name="obj_0" type="RigidBody3D" parent="."]
+[node name="obj_0" type="RigidBody3D" parent="." node_paths=PackedStringArray("camera")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
 script = ExtResource("4_jmr8i")
+camera = NodePath("../CameraPivot/Camera3D")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="obj_0"]
 
