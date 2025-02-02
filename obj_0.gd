@@ -55,15 +55,22 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	var rotation_speed = deg_to_rad(90) * delta	# Rotación de 90 grados por segundo
+	var rotation_speed = deg_to_rad(90) * delta	# 90 degrees per second
+	var camera_basis = camera.global_transform.basis
+	var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized() 
+	var forward = Vector3(camera_basis.z.x, 0, camera_basis.z.z).normalized()
 	if Input.is_action_pressed("rotate_object_left"):
 		rotate(Vector3.UP, -rotation_speed)
 	if Input.is_action_pressed("rotate_object_right"):
 		rotate(Vector3.UP, rotation_speed)
 	if Input.is_action_pressed("rotate_object_up"):
-		rotate(Vector3.RIGHT, -rotation_speed)
+		rotate(right, -rotation_speed)
 	if Input.is_action_pressed("rotate_object_down"):
-		rotate(Vector3.RIGHT, rotation_speed)
+		rotate(right, rotation_speed)
+	if Input.is_action_pressed("rotate_object_roll_left"):
+		rotate(forward, rotation_speed)
+	if Input.is_action_pressed("rotate_object_roll_right"):
+		rotate(forward, -rotation_speed)
 	if input_vector != Vector3.ZERO:
 		input_vector = adjust_input_for_camera_rotation(input_vector)
 		linear_velocity = input_vector * speed
@@ -101,7 +108,6 @@ func _process(_delta):
 		var end_point = raycast.get_collision_point()
 		#print("end_point: ", end_point)
 
-		# Force vertical laser by ignoring horizontal displacement
 		end_point.x = start_point.x
 		end_point.z = start_point.z
 
@@ -127,14 +133,10 @@ func get_distance_to_next_collision() -> float:
 func update_laser(start_point: Vector3, end_point: Vector3):
 	var direction = end_point - start_point
 	var distance = direction.length()
-	#var mid_point = start_point + direction * 0.5
-	#var mid_point = start_point - Vector3(0, distance * 0.5, 0)
 	var bottom_point = start_point
 	var mid_point = bottom_point + Vector3(0, -distance * 0.5, 0)
 
 	# Position laser at midpoint
 	laser_mesh.global_transform.origin = mid_point
 
-	#laser_mesh.scale = Vector3(laser_mesh.scale.x, distance * 0.5, laser_mesh.scale.z)
-	# Reset the scale to the original before applying the new length
 	laser_mesh.scale = Vector3(initial_scale.x, distance * 0.5, initial_scale.z)
