@@ -1,7 +1,7 @@
 extends RigidBody3D
 
 
-@export var speed = 14  # Movement speed in meters per second.
+@export var speed = 4  # Movement speed in meters per second.
 @export var gravity = 9.8  # Gravity force in meters/second².
 @export var safe_distance = 5.0  # Minimum distance to the next object to prevent downward movement.
 @export var camera : Camera3D  # Exported camera reference to get the rotation
@@ -56,13 +56,13 @@ func _physics_process(delta):
 		rotate(Vector3.UP, -rotation_speed)
 	if Input.is_action_pressed("rotate_object_right"):
 		rotate(Vector3.UP, rotation_speed)
-	if Input.is_action_pressed("rotate_object_up"):
+	if Input.is_action_pressed("rotate_object_up") and not Input.is_key_pressed(KEY_SHIFT):
 		rotate(right, -rotation_speed)
-	if Input.is_action_pressed("rotate_object_down"):
+	if Input.is_action_pressed("rotate_object_down") and not Input.is_key_pressed(KEY_SHIFT):
 		rotate(right, rotation_speed)
-	if Input.is_action_pressed("rotate_object_roll_left"):
+	if Input.is_action_pressed("rotate_object_roll_left") and not Input.is_key_pressed(KEY_SHIFT):
 		rotate(forward, rotation_speed)
-	if Input.is_action_pressed("rotate_object_roll_right"):
+	if Input.is_action_pressed("rotate_object_roll_right") and not Input.is_key_pressed(KEY_SHIFT):
 		rotate(forward, -rotation_speed)
 	if input_vector != Vector3.ZERO:
 		input_vector = adjust_input_for_camera_rotation(input_vector)
