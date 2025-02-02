@@ -1,10 +1,11 @@
-[gd_scene load_steps=13 format=3 uid="uid://dl3xvk1crua0r"]
+[gd_scene load_steps=14 format=3 uid="uid://dl3xvk1crua0r"]
 
 [ext_resource type="Script" path="res://main.gd" id="1_rbjun"]
 [ext_resource type="Script" path="res://camera_3d.gd" id="2_aq887"]
 [ext_resource type="PackedScene" uid="uid://cxfakc5ly2u5v" path="res://art/player.glb" id="3_sfhct"]
 [ext_resource type="Script" path="res://obj_0.gd" id="4_jmr8i"]
 [ext_resource type="PackedScene" uid="uid://dmr0fcamx7t56" path="res://addons/virtual_joystick/virtual_joystick_scene.tscn" id="4_k0kh4"]
+[ext_resource type="Script" path="res://ray_cast_3d.gd" id="5_xv1ny"]
 
 [sub_resource type="Environment" id="Environment_rn4og"]
 glow_enabled = true
@@ -75,14 +76,17 @@ shape = SubResource("BoxShape3D_mur11")
 
 [node name="player" parent="obj_0" instance=ExtResource("3_sfhct")]
 
-[node name="LaserMesh" type="MeshInstance3D" parent="obj_0"]
+[node name="RayCast3D" type="RayCast3D" parent="." node_paths=PackedStringArray("tracked_object")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
+script = ExtResource("5_xv1ny")
+tracked_object = NodePath("../obj_0")
+
+[node name="LaserMesh" type="MeshInstance3D" parent="RayCast3D"]
 transform = Transform3D(0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, -0.633333, 0)
 material_override = SubResource("StandardMaterial3D_fephw")
 cast_shadow = 0
 mesh = SubResource("CylinderMesh_iea36")
 skeleton = NodePath("")
-
-[node name="RayCast3D" type="RayCast3D" parent="obj_0"]
 
 [node name="Sphere" type="RigidBody3D" parent="."]
 
