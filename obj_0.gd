@@ -55,7 +55,15 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	# Adjust input based on camera rotation
+	var rotation_speed = deg_to_rad(90) * delta	# Rotación de 90 grados por segundo
+	if Input.is_action_pressed("rotate_object_left"):
+		rotate(Vector3.UP, -rotation_speed)
+	if Input.is_action_pressed("rotate_object_right"):
+		rotate(Vector3.UP, rotation_speed)
+	if Input.is_action_pressed("rotate_object_up"):
+		rotate(Vector3.RIGHT, -rotation_speed)
+	if Input.is_action_pressed("rotate_object_down"):
+		rotate(Vector3.RIGHT, rotation_speed)
 	if input_vector != Vector3.ZERO:
 		input_vector = adjust_input_for_camera_rotation(input_vector)
 		linear_velocity = input_vector * speed
@@ -76,11 +84,14 @@ func _physics_process(delta):
 	# Record the position for the next frame
 	previous_position = global_transform.origin
 
-# Adjust input based on camera rotation
 func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
-	var horizontal_direction = Vector3(input_vector.x, 0, 0)
-	horizontal_direction = horizontal_direction.rotated(Vector3.UP, camera.global_rotation.y)
-	var final_direction = Vector3(horizontal_direction.x, input_vector.y, input_vector.z)
+	var camera_basis = camera.global_transform.basis
+	var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized()    # Flattened Right
+	var forward = Vector3(camera_basis.z.x, 0, camera_basis.z.z).normalized()  # Flattened Forward
+	var horizontal_movement = right * input_vector.x
+	var depth_movement = forward * input_vector.z  # Negate forward to match Godot's -Z forward direction
+	var vertical_movement = Vector3(0, input_vector.y, 0)
+	var final_direction = horizontal_movement + depth_movement + vertical_movement
 	return final_direction
 
 func _process(_delta):
