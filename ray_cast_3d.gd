@@ -10,10 +10,13 @@ func _ready():
 	enabled = true
 	initial_scale = laser_mesh.scale
 
-func _process(delta):
+func _process(_delta):
 	if tracked_object:
-		# Move RayCast to follow obj_0's position without inheriting rotation
+		# Follow the tracked object's position
 		global_position = tracked_object.global_position
+		
+		# Reset rotation to ensure the RayCast always points straight down
+		global_rotation = Vector3.ZERO  # This keeps the ray from tilting with the object
 
 	if is_colliding():
 		var start_point = global_position
@@ -38,5 +41,5 @@ func update_laser(start_point: Vector3, end_point: Vector3):
 	# Scale the laser vertically according to the distance
 	laser_mesh.scale = Vector3(initial_scale.x, distance * 0.5, initial_scale.z)
 
-	# Ensure the laser stays vertical
-	laser_mesh.rotation = Vector3.ZERO
+	# Keep the laser strictly vertical
+	laser_mesh.global_rotation = Vector3.ZERO

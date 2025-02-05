@@ -1,0 +1,42 @@
+[gd_scene load_steps=7 format=3 uid="uid://d0j4a6nbxamj4"]
+
+[ext_resource type="Script" path="res://obj_x.gd" id="1_gattr"]
+[ext_resource type="PackedScene" uid="uid://cxfakc5ly2u5v" path="res://art/player.glb" id="2_gni7e"]
+[ext_resource type="Script" path="res://ray_cast_3d.gd" id="3_d045l"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_mur11"]
+size = Vector3(2.1, 1, 1.9)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_eaux3"]
+transparency = 1
+albedo_color = Color(1, 0, 0, 0.74902)
+emission_enabled = true
+emission = Color(1, 0, 0, 1)
+emission_energy_multiplier = 20.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_o5xei"]
+
+[node name="objX" type="RigidBody3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
+script = ExtResource("1_gattr")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0500002, 0, -0.0499999)
+visible = false
+shape = SubResource("BoxShape3D_mur11")
+
+[node name="player" parent="." instance=ExtResource("2_gni7e")]
+
+[node name="RayCast3D" type="RayCast3D" parent="." node_paths=PackedStringArray("tracked_object")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
+script = ExtResource("3_d045l")
+tracked_object = NodePath("../CollisionShape3D")
+
+[node name="LaserMesh" type="MeshInstance3D" parent="RayCast3D"]
+transform = Transform3D(0.1, 0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, -0.633333, 0)
+material_override = SubResource("StandardMaterial3D_eaux3")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_o5xei")
+skeleton = NodePath("")
