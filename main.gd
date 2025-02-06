@@ -3,15 +3,13 @@ extends Node
 var current_stackable = null
 var stackable_scene = preload("res://obj_x.tscn")
 @onready var drop_button = $MobileUI/DropButton 
+@onready var start_button = $StartButton  # Assuming a StartButton node exists in MobileUI
 const REMOTE_URL = "https://storage.googleapis.com/stackable-objects/Bear.glb"
 const SAVE_PATH = "user://animal_model.glb"
 
 func _ready():
 	await get_tree().process_frame 
-	await download_remote_asset() 
-	current_stackable = create_stackable_object()
-	drop_button.connect("pressed", Callable(current_stackable, "_on_drop_button_pressed"))
-
+	start_button.connect("pressed", self._on_start_button_pressed)
 	if !OS.has_feature("mobile"):
 		pass
 		#var mobile_ui = $MobileUI
@@ -83,4 +81,13 @@ func _on_download_complete(result, response_code, headers, body):
 		print("❌ Failed to generate scene from GLB")
 
 func _on_start_button_pressed() -> void:
-	pass # Replace with function body.
+	print("_on_start_button_pressed invoked")
+	# Instantiate the stackable object if not already created.
+	if not current_stackable:
+		current_stackable = create_stackable_object()
+		# Ensure drop_button functionality is preserved.
+		var drop_callable = Callable(current_stackable, "_on_drop_button_pressed")
+		if not drop_button.is_connected("pressed", drop_callable):
+			drop_button.connect("pressed", drop_callable)
+	# Begin downloading the asset.
+	download_remote_asset()
