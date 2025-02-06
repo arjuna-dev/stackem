@@ -1,7 +1,6 @@
-[gd_scene load_steps=7 format=3 uid="uid://d0j4a6nbxamj4"]
+[gd_scene load_steps=6 format=3 uid="uid://d0j4a6nbxamj4"]
 
 [ext_resource type="Script" path="res://obj_x.gd" id="1_gattr"]
-[ext_resource type="PackedScene" uid="uid://cxfakc5ly2u5v" path="res://art/player.glb" id="2_gni7e"]
 [ext_resource type="Script" path="res://ray_cast_3d.gd" id="3_d045l"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_mur11"]
@@ -26,8 +25,6 @@ script = ExtResource("1_gattr")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0500002, 0, -0.0499999)
 visible = false
 shape = SubResource("BoxShape3D_mur11")
-
-[node name="player" parent="." instance=ExtResource("2_gni7e")]
 
 [node name="RayCast3D" type="RayCast3D" parent="." node_paths=PackedStringArray("tracked_object")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)

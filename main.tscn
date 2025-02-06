@@ -69,3 +69,12 @@ offset_right = 1920.0
 offset_bottom = 200.0
 size_flags_horizontal = 3
 text = "DROP"
+
+[node name="StartButton" type="Button" parent="."]
+offset_left = 616.0
+offset_top = 407.0
+offset_right = 1300.0
+offset_bottom = 649.0
+text = "START"
+
+[connection signal="pressed" from="StartButton" to="." method="_on_start_button_pressed"]

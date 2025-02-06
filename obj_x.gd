@@ -20,8 +20,18 @@ var previous_position = Vector3.ZERO  # Tracks the object's position from the pr
 
 @onready var collision_shape = $CollisionShape3D
 
+var downloaded_model = null
+
 func set_camera(cam: Camera3D):
 	camera = cam
+
+func set_downloaded_model(model: Node) -> void:
+	# Remove previous downloaded model if it exists
+	if downloaded_model and downloaded_model.is_inside_tree():
+		downloaded_model.queue_free()
+	downloaded_model = model
+	downloaded_model.name = "DownloadedModel"
+	add_child(downloaded_model)
 
 func _ready():
 	previous_position = global_transform.origin

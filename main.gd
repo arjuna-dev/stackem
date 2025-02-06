@@ -1,5 +1,6 @@
 extends Node
 
+var current_stackable = null
 var stackable_scene = preload("res://obj_x.tscn")
 @onready var drop_button = $MobileUI/DropButton 
 const REMOTE_URL = "https://storage.googleapis.com/stackable-objects/Bear.glb"
@@ -8,8 +9,8 @@ const SAVE_PATH = "user://animal_model.glb"
 func _ready():
 	await get_tree().process_frame 
 	await download_remote_asset() 
-	var new_object = create_stackable_object()
-	drop_button.connect("pressed", Callable(new_object, "_on_drop_button_pressed"))
+	current_stackable = create_stackable_object()
+	drop_button.connect("pressed", Callable(current_stackable, "_on_drop_button_pressed"))
 
 	if !OS.has_feature("mobile"):
 		pass
@@ -27,7 +28,6 @@ func download_remote_asset():
 	print("download_remote_asset() called")
 	var http_request = HTTPRequest.new()
 	add_child(http_request)
-	#http_request.request_completed.connect(_on_download_complete)
 	http_request.request_completed.connect(self._on_download_complete)
 	
 	var error = http_request.request(REMOTE_URL)
@@ -57,11 +57,11 @@ func _on_download_complete(result, response_code, headers, body):
 
 	print("✅ File saved successfully:", SAVE_PATH)
 
-	# ✅ Read the GLB file as a buffer
+	# Read the GLB file as a buffer
 	var snd_file = FileAccess.open(SAVE_PATH, FileAccess.READ)
 	var fileBytes = snd_file.get_buffer(snd_file.get_length())
 
-	# ✅ Use GLTFDocument to load the buffer
+	# Use GLTFDocument to load the buffer
 	var gltf = GLTFDocument.new()
 	var gltf_state = GLTFState.new()
 	var err = gltf.append_from_buffer(fileBytes, "", gltf_state, 8)
@@ -70,11 +70,17 @@ func _on_download_complete(result, response_code, headers, body):
 		print("❌ GLTF Load failed with error code:", err)
 		return
 
-	# ✅ Generate the scene from GLTF
+	# Generate the scene from GLTF
 	var node = gltf.generate_scene(gltf_state)
 
 	if node:
-		add_child(node)
-		print("✅ Remote asset loaded successfully!")
+		if current_stackable:
+			current_stackable.set_downloaded_model(node)
+			print("✅ Remote asset set on stackable object successfully!")
+		else:
+			print("❌ No stackable object available to attach the remote asset!")
 	else:
 		print("❌ Failed to generate scene from GLB")
+
+func _on_start_button_pressed() -> void:
+	pass # Replace with function body.
