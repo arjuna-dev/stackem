@@ -82,6 +82,8 @@ func _on_download_complete(result, response_code, headers, body):
 
 func _on_start_button_pressed() -> void:
 	print("_on_start_button_pressed invoked")
+	# Hide the start button once pressed.
+	start_button.hide()
 	# Instantiate the stackable object if not already created.
 	if not current_stackable:
 		current_stackable = create_stackable_object()
