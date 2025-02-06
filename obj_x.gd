@@ -1,5 +1,6 @@
 extends RigidBody3D
 
+signal dropped
 
 @export var speed = 4  # Movement speed in meters per second.
 @export var gravity = 9.8  # Gravity force in meters/second².
@@ -19,6 +20,7 @@ var initial_scale
 var previous_position = Vector3.ZERO  # Tracks the object's position from the previous frame.
 
 @onready var collision_shape = $CollisionShape3D
+@onready var ray_cast = $RayCast3D
 
 var downloaded_model = null
 
@@ -112,5 +114,6 @@ func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
 func _on_drop_button_pressed():
 	print("_on_drop_button_pressed() called on obj_0")
 	is_dropped = true
-	# Ensure velocity is reset so it falls properly.
 	linear_velocity = Vector3.ZERO
+	ray_cast.visible = false
+	emit_signal("dropped")

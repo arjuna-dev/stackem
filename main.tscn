@@ -16,7 +16,7 @@ size = Vector3(60, 2, 60)
 [sub_resource type="SphereShape3D" id="SphereShape3D_iey5f"]
 radius = 1.0
 
-[node name="Main" type="Node"]
+[node name="Main" type="Node3D"]
 script = ExtResource("1_rbjun")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
@@ -76,5 +76,3 @@ offset_top = 407.0
 offset_right = 1300.0
 offset_bottom = 649.0
 text = "START"
-
-[connection signal="pressed" from="StartButton" to="." method="_on_start_button_pressed"]
