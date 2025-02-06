@@ -2,9 +2,12 @@ extends Node
 
 var stackable_scene = preload("res://obj_x.tscn")
 @onready var drop_button = $MobileUI/DropButton 
+const REMOTE_URL = "https://storage.googleapis.com/stackable-objects/Bear.glb"
+const SAVE_PATH = "user://animal_model.glb"
 
 func _ready():
-	await get_tree().process_frame  # Ensure everything loads
+	await get_tree().process_frame 
+	await download_remote_asset() 
 	var new_object = create_stackable_object()
 	drop_button.connect("pressed", Callable(new_object, "_on_drop_button_pressed"))
 
@@ -13,9 +16,65 @@ func _ready():
 		#var mobile_ui = $MobileUI
 		#mobile_ui.visible = false
 
-
 func create_stackable_object():
+	print("create_stackable_object called")
 	var new_object = stackable_scene.instantiate()
 	new_object.set_camera($CameraPivot/Camera3D) 
 	add_child(new_object)
 	return new_object
+
+func download_remote_asset():
+	print("download_remote_asset() called")
+	var http_request = HTTPRequest.new()
+	add_child(http_request)
+	#http_request.request_completed.connect(_on_download_complete)
+	http_request.request_completed.connect(self._on_download_complete)
+	
+	var error = http_request.request(REMOTE_URL)
+	if error != OK:
+		push_error("An error occurred in the HTTP request.")
+
+func _on_download_complete(result, response_code, headers, body):
+	print("_on_download_complete called")
+
+	if response_code != 200:
+		print("❌ Download failed, status:", response_code)
+		return
+
+	# Save file locally
+	var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if not file:
+		print("❌ Failed to open file for writing!")
+		return
+	
+	file.store_buffer(body)
+	file.close()
+
+	# Confirm file exists
+	if not FileAccess.file_exists(SAVE_PATH):
+		print("❌ File was not saved correctly!")
+		return
+
+	print("✅ File saved successfully:", SAVE_PATH)
+
+	# ✅ Read the GLB file as a buffer
+	var snd_file = FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var fileBytes = snd_file.get_buffer(snd_file.get_length())
+
+	# ✅ Use GLTFDocument to load the buffer
+	var gltf = GLTFDocument.new()
+	var gltf_state = GLTFState.new()
+	var err = gltf.append_from_buffer(fileBytes, "", gltf_state, 8)
+
+	if err != OK:
+		print("❌ GLTF Load failed with error code:", err)
+		return
+
+	# ✅ Generate the scene from GLTF
+	var node = gltf.generate_scene(gltf_state)
+
+	if node:
+		add_child(node)
+		print("✅ Remote asset loaded successfully!")
+	else:
+		print("❌ Failed to generate scene from GLB")
