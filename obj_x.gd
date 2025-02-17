@@ -19,7 +19,6 @@ var target_velocity = Vector3.ZERO
 var initial_scale
 var previous_position = Vector3.ZERO  # Tracks the object's position from the previous frame.
 
-@onready var collision_shape = $CollisionShape3D
 @onready var ray_cast = $RayCast3D
 
 var downloaded_model = null

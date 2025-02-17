@@ -1,7 +1,8 @@
-[gd_scene load_steps=8 format=3 uid="uid://dl3xvk1crua0r"]
+[gd_scene load_steps=9 format=3 uid="uid://dl3xvk1crua0r"]
 
 [ext_resource type="Script" path="res://main.gd" id="1_rbjun"]
 [ext_resource type="Script" path="res://camera_3d.gd" id="2_aq887"]
+[ext_resource type="PackedScene" uid="uid://bu0bap03cvh8r" path="res://Horse.tscn" id="4_4oh5k"]
 [ext_resource type="PackedScene" uid="uid://dmr0fcamx7t56" path="res://addons/virtual_joystick/virtual_joystick_scene.tscn" id="4_k0kh4"]
 
 [sub_resource type="Environment" id="Environment_rn4og"]
@@ -76,3 +77,113 @@ offset_top = 407.0
 offset_right = 1300.0
 offset_bottom = 649.0
 text = "START"
+
+[node name="Horse" parent="." instance=ExtResource("4_4oh5k")]
+
+[node name="Horse2" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.27247, 1.48526, 0)
+
+[node name="Horse3" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.03259, 1.48526, 0)
+
+[node name="Horse4" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.95192, 1.48526, 0)
+
+[node name="Horse5" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.567, 1.48526, 0)
+
+[node name="Horse6" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.0395, 1.48526, 0)
+
+[node name="Horse8" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48526, 4.02024)
+
+[node name="Horse9" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.27247, 1.48526, 4.02024)
+
+[node name="Horse10" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.03259, 1.48526, 4.02024)
+
+[node name="Horse11" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.95192, 1.48526, 4.02024)
+
+[node name="Horse12" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.567, 1.48526, 4.02024)
+
+[node name="Horse13" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.0395, 1.48526, 4.02024)
+
+[node name="Horse14" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48526, 7.26309)
+
+[node name="Horse15" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.27247, 1.48526, 7.26309)
+
+[node name="Horse16" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.03259, 1.48526, 7.26309)
+
+[node name="Horse17" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.95192, 1.48526, 7.26309)
+
+[node name="Horse18" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.567, 1.48526, 7.26309)
+
+[node name="Horse19" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.0395, 1.48526, 7.26309)
+
+[node name="Horse20" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -19.4232, 1.48526, 0)
+
+[node name="Horse21" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1507, 1.48526, 0)
+
+[node name="Horse22" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.3906, 1.48526, 0)
+
+[node name="Horse23" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.4713, 1.48526, 0)
+
+[node name="Horse24" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.85624, 1.48526, 0)
+
+[node name="Horse25" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.38373, 1.48526, 0)
+
+[node name="Horse26" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -19.4232, 1.48526, 4.02024)
+
+[node name="Horse27" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1507, 1.48526, 4.02024)
+
+[node name="Horse28" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.3906, 1.48526, 4.02024)
+
+[node name="Horse29" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.4713, 1.48526, 4.02024)
+
+[node name="Horse30" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.85624, 1.48526, 4.02024)
+
+[node name="Horse31" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.38373, 1.48526, 4.02024)
+
+[node name="Horse32" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -19.4232, 1.48526, 7.26309)
+
+[node name="Horse33" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.1507, 1.48526, 7.26309)
+
+[node name="Horse34" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.3906, 1.48526, 7.26309)
+
+[node name="Horse35" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.4713, 1.48526, 7.26309)
+
+[node name="Horse36" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.85624, 1.48526, 7.26309)
+
+[node name="Horse37" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.38373, 1.48526, 7.26309)
+
+[node name="Horse7" parent="." instance=ExtResource("4_4oh5k")]
+transform = Transform3D(0.0959499, 0, -0.995386, 0, 1, 0, 0.995386, 0, 0.0959499, 15.8758, 3.60662, 0)
