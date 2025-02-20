@@ -75,23 +75,16 @@ func _on_download_complete(result, response_code, headers, body):
 		var instance = loaded_scene.instantiate()
 		add_child(instance)
 		
-		
-		# Transfer children while maintaining their relative transforms
 		for child in instance.get_children():
-			print("Transferring child: ", child.name)
 			instance.remove_child(child)
 			current_stackable.add_child(child)
 			child.owner = current_stackable
 			
-			# Ensure collision shapes are enabled
 			if child is CollisionShape3D:
 				child.disabled = false
-				print("Enabled collision shape: ", child.name)
 			
-			# If the child is a MeshInstance3D, ensure it's visible
 			if child is MeshInstance3D:
 				child.visible = true
-				print("Ensured mesh visibility: ", child.name)
 		
 		instance.queue_free()
 		
