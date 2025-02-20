@@ -2,10 +2,10 @@ extends RigidBody3D
 
 signal dropped
 
-@export var speed = 4  # Movement speed in meters per second.
-@export var gravity = 9.8  # Gravity force in meters/second².
-@export var safe_distance = 5.0  # Minimum distance to the next object to prevent downward movement.
-var camera : Camera3D = null  # Initialize as null
+@export var speed = 4
+@export var gravity = 9.8
+@export var safe_distance = 5.0
+var camera : Camera3D = null
 
 # start-- Joystick
 @export var joystick_left : VirtualJoystick
@@ -13,11 +13,11 @@ var camera : Camera3D = null  # Initialize as null
 var move_vector := Vector2.ZERO
 # Joystick --end
 
-var is_dropped = false  # Tracks if the object is dropped.
+var is_dropped = false
 var distance_to_collision = null
 var target_velocity = Vector3.ZERO
 var initial_scale
-var previous_position = Vector3.ZERO  # Tracks the object's position from the previous frame.
+var previous_position = Vector3.ZERO
 
 @onready var ray_cast = $RayCast3D
 
@@ -27,7 +27,6 @@ func set_camera(cam: Camera3D):
 	camera = cam
 
 func set_downloaded_model(model: Node) -> void:
-	# Remove previous downloaded model if it exists
 	if downloaded_model and downloaded_model.is_inside_tree():
 		downloaded_model.queue_free()
 	downloaded_model = model
@@ -43,7 +42,6 @@ func _physics_process(delta):
 		linear_velocity.y -= gravity * delta
 		return
 
-	# Reset position to the previous frame's position unless there's input
 	global_transform.origin = previous_position
 	
 	var input_vector = Vector3.ZERO
@@ -94,11 +92,9 @@ func _physics_process(delta):
 		linear_velocity = input_vector * speed
 		position += linear_velocity * delta
 		
-		# Record the position for the next frame
 		previous_position = global_transform.origin
 	else:
 		print("Camera reference is null!")
-	#var camera_basis = camera.global_transform.basis
 
 func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
 	var camera_basis = camera.global_transform.basis

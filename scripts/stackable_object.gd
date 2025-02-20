@@ -2,10 +2,10 @@ extends RigidBody3D
 
 signal dropped
 
-@export var speed = 4  # Movement speed in meters per second.
-@export var gravity = 9.8  # Gravity force in meters/second².
-@export var safe_distance = 5.0  # Minimum distance to the next object to prevent downward movement.
-var camera : Camera3D = null  # Initialize as null
+@export var speed = 4
+@export var gravity = 9.8
+@export var safe_distance = 5.0
+var camera : Camera3D = null
 
 # start-- Joystick
 @export var joystick_left : VirtualJoystick
@@ -13,11 +13,11 @@ var camera : Camera3D = null  # Initialize as null
 var move_vector := Vector2.ZERO
 # Joystick --end
 
-var is_dropped = false  # Tracks if the object is dropped.
+var is_dropped = false
 var distance_to_collision = null
 var target_velocity = Vector3.ZERO
 var initial_scale
-var previous_position = Vector3.ZERO  # Tracks the object's position from the previous frame.
+var previous_position = Vector3.ZERO
 
 @onready var ray_cast = $RayCast3D
 
@@ -43,7 +43,6 @@ func _physics_process(delta):
 		linear_velocity.y -= gravity * delta
 		return
 
-	# Reset position to the previous frame's position unless there's input
 	global_transform.origin = previous_position
 	
 	var input_vector = Vector3.ZERO
@@ -60,7 +59,7 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	var rotation_speed = deg_to_rad(90) * delta	# 90 degrees per second
+	var rotation_speed = deg_to_rad(90) * delta
 	if camera:
 		var camera_basis = camera.global_transform.basis
 		var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized() 
@@ -93,19 +92,16 @@ func _physics_process(delta):
 		input_vector = adjust_input_for_camera_rotation(input_vector)
 		linear_velocity = input_vector * speed
 		position += linear_velocity * delta
-		
-		# Record the position for the next frame
 		previous_position = global_transform.origin
 	else:
 		print("Camera reference is null!")
-	#var camera_basis = camera.global_transform.basis
 
 func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
 	var camera_basis = camera.global_transform.basis
-	var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized()    # Flattened Right
-	var forward = Vector3(camera_basis.z.x, 0, camera_basis.z.z).normalized()  # Flattened Forward
+	var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized()
+	var forward = Vector3(camera_basis.z.x, 0, camera_basis.z.z).normalized()
 	var horizontal_movement = right * input_vector.x
-	var depth_movement = forward * input_vector.z  # Negate forward to match Godot's -Z forward direction
+	var depth_movement = forward * input_vector.z
 	var vertical_movement = Vector3(0, input_vector.y, 0)
 	var final_direction = horizontal_movement + depth_movement + vertical_movement
 	return final_direction
