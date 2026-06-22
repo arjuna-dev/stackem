@@ -1,169 +1,222 @@
 import argparse
-import glob
-import os
 import subprocess
 import sys
+from pathlib import Path
 
 import bpy
 
 
-def batch_process_vhacd(directory: str, vhacd_executable: str) -> None:
-    if not os.path.isdir(directory):
-        raise ValueError(f"{directory} is not a valid directory")
-
-    if not os.path.isfile(vhacd_executable):
-        raise ValueError(f"{vhacd_executable} is not a valid executable")
-
-    obj_files = sorted(glob.glob(os.path.join(directory, "*.obj")))
-    if not obj_files:
-        print("No OBJ files found in the specified directory.")
-        return
-
-    print(f"Processing OBJ files in: {directory}")
-
-    for obj_path in obj_files:
-        obj_file = os.path.basename(obj_path)
-        command = [vhacd_executable, obj_file]
-        print(f"Running VHACD for: {obj_file}")
-
-        try:
-            result = subprocess.run(
-                command,
-                cwd=directory,
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-        except subprocess.CalledProcessError as exc:
-            print(f"Error processing {obj_file}:")
-            print(exc.stderr)
-            continue
-
-        if result.stdout:
-            print(result.stdout)
-        if result.stderr:
-            print(result.stderr)
-
-        default_output = os.path.join(directory, "decomp.obj")
-        if not os.path.exists(default_output):
-            print(f"Expected output file not found for {obj_file}: {default_output}")
-            continue
-
-        base_name, _ = os.path.splitext(obj_file)
-        renamed_output = os.path.join(directory, f"{base_name}_VHACD.obj")
-        os.replace(default_output, renamed_output)
-        print(f"Renamed decomp.obj -> {os.path.basename(renamed_output)}")
+COLLISION_SUFFIX = "-convcolonly"
 
 
-def process_vhacd_file(filepath: str, export_directory: str) -> None:
-    print(f"Processing VHACD file: {filepath}")
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    blender_args = argv[argv.index("--") + 1 :] if "--" in argv else []
+    parser = argparse.ArgumentParser(
+        description="Build GLBs containing visible meshes and CoACD collision hulls."
+    )
+    parser.add_argument("--visual-directory", required=True)
+    parser.add_argument("--mesh-directory", required=True)
+    parser.add_argument("--output-directory", required=True)
+    parser.add_argument("--work-directory", required=True)
+    parser.add_argument("--coacd", required=True)
+    parser.add_argument("--threshold", type=float, default=0.05)
+    parser.add_argument("--max-hulls", type=int, default=-1)
+    parser.add_argument("--visual-decimate-ratio", type=float, default=1.0)
+    parser.add_argument("--output-suffix", default="")
+    parser.add_argument("--names", nargs="*", default=[])
+    parser.add_argument("--skip-decomposition", action="store_true")
+    return parser.parse_args(blender_args)
 
-    base_filename = os.path.splitext(os.path.basename(filepath))[0]
-    collection_name = f"COL_{base_filename}"
-    temp_collection = bpy.data.collections.new(collection_name)
-    bpy.context.scene.collection.children.link(temp_collection)
 
-    objects_before = set(bpy.data.objects)
+def clear_scene() -> None:
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    for collection in list(bpy.data.collections):
+        if collection != bpy.context.scene.collection:
+            bpy.data.collections.remove(collection)
 
-    bpy.ops.wm.obj_import(filepath=filepath)
 
-    imported_meshes = [
-        obj for obj in bpy.data.objects
-        if obj not in objects_before and obj.type == "MESH"
+def run_coacd(
+    executable: Path,
+    source_mesh: Path,
+    output_mesh: Path,
+    threshold: float,
+    max_hulls: int,
+) -> None:
+    command = [
+        str(executable),
+        "-i",
+        str(source_mesh),
+        "-o",
+        str(output_mesh),
+        "-t",
+        str(threshold),
+        "--seed",
+        "0",
     ]
-    if not imported_meshes:
-        print(f"No mesh objects imported from {filepath}")
-        bpy.data.collections.remove(temp_collection)
-        return
+    if max_hulls > 0:
+        command.extend(["-c", str(max_hulls)])
 
-    for obj in imported_meshes:
-        for collection in list(obj.users_collection):
-            collection.objects.unlink(obj)
-        temp_collection.objects.link(obj)
+    print(f"[decompose] {source_mesh.name}")
+    subprocess.run(command, check=True)
+    if not output_mesh.is_file():
+        raise RuntimeError(f"CoACD did not create {output_mesh}")
+
+
+def import_glb(path: Path) -> list[bpy.types.Object]:
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    return [
+        obj
+        for obj in bpy.data.objects
+        if obj not in before and obj.type == "MESH"
+    ]
+
+
+def import_collision_parts(path: Path, asset_name: str) -> list[bpy.types.Object]:
+    before = set(bpy.data.objects)
+    bpy.ops.wm.obj_import(filepath=str(path))
+    imported = [
+        obj
+        for obj in bpy.data.objects
+        if obj not in before and obj.type == "MESH"
+    ]
+    if not imported:
+        raise RuntimeError(f"No collision meshes were imported from {path}")
 
     bpy.ops.object.select_all(action="DESELECT")
-    for obj in temp_collection.objects:
+    for obj in imported:
         obj.select_set(True)
-    bpy.context.view_layer.objects.active = imported_meshes[0]
-
+    bpy.context.view_layer.objects.active = imported[0]
     bpy.ops.object.join()
-    joined_obj = bpy.context.view_layer.objects.active
-    print(f"Joined imported objects into: {joined_obj.name}")
-
-    bpy.ops.object.origin_set(type="ORIGIN_CENTER_OF_MASS", center="MEDIAN")
-    print("Set origin to center of mass.")
-
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.separate(type="LOOSE")
     bpy.ops.object.mode_set(mode="OBJECT")
-    print("Separated joined mesh by loose parts.")
 
-    separated_meshes = [obj for obj in temp_collection.objects if obj.type == "MESH"]
-    total_objects = len(separated_meshes)
-    num_digits = len(str(total_objects))
+    parts = sorted(
+        [
+            obj
+            for obj in bpy.context.selected_objects
+            if obj.type == "MESH"
+        ],
+        key=lambda obj: obj.name,
+    )
+    width = max(2, len(str(len(parts))))
+    for index, obj in enumerate(parts, start=1):
+        obj.name = f"{asset_name}_collision_{index:0{width}d}{COLLISION_SUFFIX}"
+        obj.data.name = obj.name
+    return parts
 
-    for index, obj in enumerate(sorted(separated_meshes, key=lambda item: item.name)):
-        obj.name = f"{index:0{num_digits}d}-convcolonly"
 
-    print("Renamed objects with Godot convex-collision suffix.")
+def decimate_visual_meshes(
+    visual_meshes: list[bpy.types.Object],
+    ratio: float,
+) -> None:
+    if ratio >= 1.0:
+        return
 
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in separated_meshes:
+    for obj in visual_meshes:
+        modifier = obj.modifiers.new(name="StackEmDecimate", type="DECIMATE")
+        modifier.ratio = ratio
+        modifier.use_collapse_triangulate = True
+        bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
-    bpy.context.view_layer.objects.active = separated_meshes[0]
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
 
-    export_filepath = os.path.join(export_directory, f"{base_filename}.glb")
+
+def export_combined_glb(
+    visual_path: Path,
+    collision_path: Path,
+    output_path: Path,
+    visual_decimate_ratio: float,
+) -> int:
+    clear_scene()
+    visual_meshes = import_glb(visual_path)
+    if not visual_meshes:
+        raise RuntimeError(f"No visible meshes were imported from {visual_path}")
+    decimate_visual_meshes(visual_meshes, visual_decimate_ratio)
+
+    collision_parts = import_collision_parts(collision_path, visual_path.stem)
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in visual_meshes + collision_parts:
+        obj.select_set(True)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
-        filepath=export_filepath,
+        filepath=str(output_path),
         export_format="GLB",
         use_selection=True,
+        export_apply=True,
     )
-    print(f"Exported: {export_filepath}")
-
-    for obj in list(temp_collection.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
-    bpy.data.collections.remove(temp_collection)
-    print(f"Cleaned up temporary collection: {collection_name}")
-
-
-def parse_args(argv: list[str]) -> argparse.Namespace:
-    if "--" in argv:
-        argv = argv[argv.index("--") + 1 :]
-    else:
-        argv = []
-
-    parser = argparse.ArgumentParser(
-        description="Run VHACD on OBJ files and export Godot-friendly GLBs from Blender."
+    print(
+        f"[export] {output_path.name}: "
+        f"{len(visual_meshes)} visual meshes, {len(collision_parts)} collision hulls"
     )
-    parser.add_argument("--directory", required=True, help="Directory containing OBJ files.")
-    parser.add_argument("--vhacd", required=True, help="Path to the VHACD executable.")
-    parser.add_argument(
-        "--skip-vhacd",
-        action="store_true",
-        help="Skip the VHACD generation step and only process existing *_VHACD.obj files.",
-    )
-    return parser.parse_args(argv)
+    return len(collision_parts)
 
 
 def main() -> int:
     args = parse_args(sys.argv)
-    directory = os.path.abspath(args.directory)
-    vhacd_executable = os.path.abspath(args.vhacd)
+    visual_directory = Path(args.visual_directory).resolve()
+    mesh_directory = Path(args.mesh_directory).resolve()
+    output_directory = Path(args.output_directory).resolve()
+    work_directory = Path(args.work_directory).resolve()
+    coacd = Path(args.coacd).resolve()
+    if not 0 < args.visual_decimate_ratio <= 1:
+        raise ValueError("--visual-decimate-ratio must be within (0, 1]")
 
-    if not args.skip_vhacd:
-        batch_process_vhacd(directory, vhacd_executable)
-        print("Done creating convex hulls from files.")
+    if not visual_directory.is_dir():
+        raise ValueError(f"Visual directory does not exist: {visual_directory}")
+    if not mesh_directory.is_dir():
+        raise ValueError(f"Mesh directory does not exist: {mesh_directory}")
+    if not coacd.is_file():
+        raise ValueError(f"CoACD executable does not exist: {coacd}")
 
-    vhacd_files = sorted(glob.glob(os.path.join(directory, "*_VHACD.obj")))
-    if not vhacd_files:
-        print("No VHACD output files found.")
+    output_directory.mkdir(parents=True, exist_ok=True)
+    work_directory.mkdir(parents=True, exist_ok=True)
+    requested_names = {name.casefold() for name in args.names}
+    visual_files = sorted(visual_directory.glob("*.glb"))
+    if requested_names:
+        visual_files = [
+            path for path in visual_files if path.stem.casefold() in requested_names
+        ]
+    if not visual_files:
+        raise RuntimeError("No matching visual GLB files were found")
+
+    failures: list[str] = []
+    for visual_path in visual_files:
+        source_mesh = mesh_directory / f"{visual_path.stem}.obj"
+        collision_mesh = work_directory / f"{visual_path.stem}_coacd.obj"
+        try:
+            if not source_mesh.is_file():
+                raise FileNotFoundError(f"Missing source OBJ: {source_mesh}")
+            if not args.skip_decomposition or not collision_mesh.is_file():
+                run_coacd(
+                    coacd,
+                    source_mesh,
+                    collision_mesh,
+                    args.threshold,
+                    args.max_hulls,
+                )
+            export_combined_glb(
+                visual_path,
+                collision_mesh,
+                output_directory / f"{visual_path.stem}{args.output_suffix}.glb",
+                args.visual_decimate_ratio,
+            )
+        except Exception as exc:
+            failures.append(f"{visual_path.stem}: {exc}")
+            print(f"[error] {failures[-1]}", file=sys.stderr)
+
+    if failures:
+        print("\nFailed assets:", file=sys.stderr)
+        for failure in failures:
+            print(f"  - {failure}", file=sys.stderr)
         return 1
 
-    for vhacd_filepath in vhacd_files:
-        process_vhacd_file(vhacd_filepath, directory)
-
+    print(f"[done] Built {len(visual_files)} collision-ready assets")
     return 0
 
 

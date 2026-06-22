@@ -1,0 +1,162 @@
+class_name NakamaAuth
+extends Node
+
+signal authentication_succeeded(session: Dictionary)
+signal authentication_failed(message: String)
+signal session_cleared
+
+const SESSION_PATH = "user://nakama_session.json"
+const SUPPORTED_PROVIDERS = ["google", "steam"]
+
+@export var server_url = "http://127.0.0.1:7350"
+@export var server_key = "stackem-local-server-key"
+
+var session: Dictionary = {}
+var _request: HTTPRequest
+
+
+func _ready() -> void:
+	_request = HTTPRequest.new()
+	add_child(_request)
+	_request.request_completed.connect(_on_request_completed)
+	load_session()
+
+
+func authenticate_google(id_token: String, username: String = "") -> Error:
+	return authenticate("google", id_token, username)
+
+
+func authenticate_steam(session_ticket: String, username: String = "") -> Error:
+	return authenticate("steam", session_ticket, username)
+
+
+func authenticate(provider: String, token: String, username: String = "") -> Error:
+	if not provider in SUPPORTED_PROVIDERS:
+		authentication_failed.emit("Unsupported authentication provider: %s" % provider)
+		return ERR_INVALID_PARAMETER
+	if token.strip_edges().is_empty():
+		authentication_failed.emit("%s authentication token is empty" % provider.capitalize())
+		return ERR_INVALID_PARAMETER
+	if _request == null:
+		authentication_failed.emit("Authentication service is not ready")
+		return ERR_UNCONFIGURED
+
+	var headers = [
+		get_authorization_header(),
+		"Content-Type: application/json",
+		"Accept: application/json",
+	]
+	var error = _request.request(
+		build_auth_url(provider, username),
+		headers,
+		HTTPClient.METHOD_POST,
+		build_auth_body(token)
+	)
+	if error != OK:
+		authentication_failed.emit(
+			"Could not start %s authentication: %s" % [provider, error_string(error)]
+		)
+	return error
+
+
+func build_auth_url(provider: String, username: String = "") -> String:
+	var url = "%s/v2/account/authenticate/%s?create=true" % [
+		server_url.trim_suffix("/"),
+		provider.uri_encode(),
+	]
+	if not username.strip_edges().is_empty():
+		url += "&username=%s" % username.strip_edges().uri_encode()
+	return url
+
+
+func build_auth_body(token: String) -> String:
+	return JSON.stringify({"token": token})
+
+
+func get_authorization_header() -> String:
+	var credentials = Marshalls.raw_to_base64(("%s:" % server_key).to_utf8_buffer())
+	return "Authorization: Basic %s" % credentials
+
+
+func is_authenticated() -> bool:
+	if session.is_empty() or not session.has("token"):
+		return false
+	return _jwt_expiry(session.token) > Time.get_unix_time_from_system()
+
+
+func clear_session() -> void:
+	session.clear()
+	if FileAccess.file_exists(SESSION_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SESSION_PATH))
+	session_cleared.emit()
+
+
+func load_session() -> bool:
+	if not FileAccess.file_exists(SESSION_PATH):
+		return false
+	var file = FileAccess.open(SESSION_PATH, FileAccess.READ)
+	if file == null:
+		return false
+	var parsed = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary:
+		return false
+	session = parsed
+	if not is_authenticated():
+		clear_session()
+		return false
+	return true
+
+
+func _save_session() -> bool:
+	var file = FileAccess.open(SESSION_PATH, FileAccess.WRITE)
+	if file == null:
+		authentication_failed.emit("Could not persist the Nakama session")
+		return false
+	file.store_string(JSON.stringify(session))
+	return true
+
+
+func _on_request_completed(
+	result: int,
+	response_code: int,
+	_headers: PackedStringArray,
+	body: PackedByteArray
+) -> void:
+	var response_text = body.get_string_from_utf8()
+	var response = JSON.parse_string(response_text)
+	if (
+		result != HTTPRequest.RESULT_SUCCESS
+		or response_code < 200
+		or response_code >= 300
+		or not response is Dictionary
+		or not response.has("token")
+	):
+		var message = "Authentication failed (HTTP %d)" % response_code
+		if response is Dictionary and response.has("message"):
+			message = str(response.message)
+		elif not response_text.is_empty():
+			message = response_text
+		authentication_failed.emit(message)
+		return
+
+	session = response
+	_save_session()
+	authentication_succeeded.emit(session)
+
+
+func _jwt_expiry(token: String) -> int:
+	var parts = token.split(".")
+	if parts.size() != 3:
+		return 0
+	var payload_text = Marshalls.base64_to_utf8(_normalize_base64(parts[1]))
+	var payload = JSON.parse_string(payload_text)
+	if payload is Dictionary:
+		return int(payload.get("exp", 0))
+	return 0
+
+
+func _normalize_base64(value: String) -> String:
+	var normalized = value.replace("-", "+").replace("_", "/")
+	while normalized.length() % 4 != 0:
+		normalized += "="
+	return normalized

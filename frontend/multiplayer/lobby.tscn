@@ -1,0 +1,292 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://frontend/multiplayer/lobby.gd" id="1_lobby"]
+[ext_resource type="Script" path="res://backend/client/nakama_socket.gd" id="2_socket"]
+[ext_resource type="FontFile" path="res://fonts/Montserrat-Medium.ttf" id="3_font"]
+
+[sub_resource type="StyleBoxFlat" id="Style_panel"]
+bg_color = Color(0.055, 0.085, 0.095, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.94, 0.31, 0.12, 1)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+
+[sub_resource type="StyleBoxFlat" id="Style_button"]
+bg_color = Color(0.94, 0.31, 0.12, 0.95)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[node name="MultiplayerLobby" type="CanvasLayer"]
+visible = false
+layer = 21
+script = ExtResource("1_lobby")
+
+[node name="NakamaSocket" type="Node" parent="."]
+script = ExtResource("2_socket")
+
+[node name="OpenButton" type="Button" parent="."]
+offset_left = 1410.0
+offset_top = 24.0
+offset_right = 1640.0
+offset_bottom = 82.0
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("Style_button")
+text = "MULTIPLAYER"
+
+[node name="Panel" type="PanelContainer" parent="."]
+visible = false
+offset_left = 300.0
+offset_top = 100.0
+offset_right = 1620.0
+offset_bottom = 950.0
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_styles/panel = SubResource("Style_panel")
+
+[node name="Content" type="VBoxContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Header" type="HBoxContainer" parent="Panel/Content"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Panel/Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.94, 0.8, 1)
+theme_override_font_sizes/font_size = 34
+text = "MULTIPLAYER ROOMS"
+
+[node name="Close" type="Button" parent="Panel/Content/Header"]
+layout_mode = 2
+text = "CLOSE"
+
+[node name="Status" type="Label" parent="Panel/Content"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.63, 0.35, 1)
+text = "Sign in to host or join an online room."
+
+[node name="Host" type="HBoxContainer" parent="Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="RoomName" type="LineEdit" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(230, 0)
+layout_mode = 2
+placeholder_text = "Room name"
+
+[node name="Mode" type="OptionButton" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+item_count = 7
+selected = 0
+popup/item_0/text = "Same pieces"
+popup/item_0/id = 0
+popup/item_1/text = "Campaign turns"
+popup/item_1/id = 1
+popup/item_2/text = "Same pieces teams"
+popup/item_2/id = 2
+popup/item_3/text = "Choose pieces"
+popup/item_3/id = 3
+popup/item_4/text = "Live height"
+popup/item_4/id = 4
+popup/item_5/text = "Live all pieces"
+popup/item_5/id = 5
+popup/item_6/text = "Piece bringer"
+popup/item_6/id = 6
+
+[node name="Players" type="SpinBox" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+min_value = 2.0
+max_value = 25.0
+value = 5.0
+suffix = " players"
+
+[node name="Teams" type="SpinBox" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(85, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 5.0
+value = 1.0
+suffix = " teams"
+
+[node name="TurnTime" type="SpinBox" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+min_value = 3.0
+max_value = 86400.0
+value = 30.0
+suffix = " sec"
+
+[node name="TickRate" type="SpinBox" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 60.0
+value = 10.0
+suffix = " Hz"
+
+[node name="LevelId" type="LineEdit" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+text = "first_stack"
+placeholder_text = "Level ID"
+
+[node name="TargetHeight" type="SpinBox" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(115, 0)
+layout_mode = 2
+min_value = 50.0
+max_value = 100000.0
+value = 500.0
+suffix = " cm"
+
+[node name="MaxPieces" type="SpinBox" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(105, 0)
+layout_mode = 2
+min_value = 2.0
+max_value = 100.0
+value = 20.0
+suffix = " pieces"
+
+[node name="HostButton" type="Button" parent="Panel/Content/Host"]
+layout_mode = 2
+text = "HOST"
+
+[node name="RefreshButton" type="Button" parent="Panel/Content"]
+layout_mode = 2
+text = "REFRESH ROOMS"
+
+[node name="RefreshAsyncButton" type="Button" parent="Panel/Content"]
+layout_mode = 2
+text = "MY SAVED GAMES"
+
+[node name="Matchmaking" type="HBoxContainer" parent="Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="MatchMode" type="OptionButton" parent="Panel/Content/Matchmaking"]
+custom_minimum_size = Vector2(190, 0)
+layout_mode = 2
+item_count = 7
+selected = 0
+popup/item_0/text = "Same pieces"
+popup/item_0/id = 0
+popup/item_1/text = "Campaign turns"
+popup/item_1/id = 1
+popup/item_2/text = "Same pieces teams"
+popup/item_2/id = 2
+popup/item_3/text = "Choose pieces"
+popup/item_3/id = 3
+popup/item_4/text = "Live height"
+popup/item_4/id = 4
+popup/item_5/text = "Live all pieces"
+popup/item_5/id = 5
+popup/item_6/text = "Piece bringer"
+popup/item_6/id = 6
+
+[node name="Timing" type="OptionButton" parent="Panel/Content/Matchmaking"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+item_count = 5
+selected = 1
+popup/item_0/text = "Blitz 5s"
+popup/item_0/id = 0
+popup/item_1/text = "Rapid 30s"
+popup/item_1/id = 1
+popup/item_2/text = "Classic 5m"
+popup/item_2/id = 2
+popup/item_3/text = "Daily"
+popup/item_3/id = 3
+popup/item_4/text = "Live"
+popup/item_4/id = 4
+
+[node name="TeamPreference" type="OptionButton" parent="Panel/Content/Matchmaking"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+item_count = 2
+selected = 0
+popup/item_0/text = "Solo"
+popup/item_0/id = 0
+popup/item_1/text = "Teams"
+popup/item_1/id = 1
+
+[node name="Skill" type="SpinBox" parent="Panel/Content/Matchmaking"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+min_value = 0.0
+max_value = 5000.0
+value = 1000.0
+step = 25.0
+suffix = " rating"
+
+[node name="FindMatchButton" type="Button" parent="Panel/Content/Matchmaking"]
+layout_mode = 2
+text = "FIND MATCH"
+
+[node name="CancelMatchmakingButton" type="Button" parent="Panel/Content/Matchmaking"]
+layout_mode = 2
+disabled = true
+text = "CANCEL"
+
+[node name="Party" type="HBoxContainer" parent="Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PartyStatus" type="Label" parent="Panel/Content/Party"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+text = "No party"
+
+[node name="PartyId" type="LineEdit" parent="Panel/Content/Party"]
+custom_minimum_size = Vector2(280, 0)
+layout_mode = 2
+placeholder_text = "Party ID"
+
+[node name="CreatePartyButton" type="Button" parent="Panel/Content/Party"]
+layout_mode = 2
+text = "CREATE PARTY"
+
+[node name="JoinPartyButton" type="Button" parent="Panel/Content/Party"]
+layout_mode = 2
+text = "JOIN PARTY"
+
+[node name="LeavePartyButton" type="Button" parent="Panel/Content/Party"]
+layout_mode = 2
+text = "LEAVE"
+
+[node name="FindTeamMatchButton" type="Button" parent="Panel/Content/Party"]
+layout_mode = 2
+text = "FIND TEAM MATCH"
+
+[node name="CancelTeamMatchButton" type="Button" parent="Panel/Content/Party"]
+layout_mode = 2
+disabled = true
+text = "CANCEL TEAM SEARCH"
+
+[node name="RoomsScroll" type="ScrollContainer" parent="Panel/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Rooms" type="VBoxContainer" parent="Panel/Content/RoomsScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="AsyncScroll" type="ScrollContainer" parent="Panel/Content"]
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
+
+[node name="AsyncGames" type="VBoxContainer" parent="Panel/Content/AsyncScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8

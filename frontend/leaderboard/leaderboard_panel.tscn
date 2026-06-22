@@ -1,0 +1,94 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://frontend/leaderboard/leaderboard_panel.gd" id="1_panel"]
+[ext_resource type="Script" path="res://backend/client/nakama_leaderboards.gd" id="2_client"]
+[ext_resource type="FontFile" path="res://fonts/Montserrat-Medium.ttf" id="3_font"]
+
+[sub_resource type="StyleBoxFlat" id="Style_drawer"]
+bg_color = Color(0.965, 0.94, 0.86, 0.97)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.94, 0.31, 0.12, 1)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+
+[sub_resource type="StyleBoxFlat" id="Style_button"]
+bg_color = Color(0.94, 0.31, 0.12, 0.95)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxEmpty" id="Style_empty"]
+content_margin_left = 24.0
+content_margin_top = 20.0
+content_margin_right = 24.0
+content_margin_bottom = 20.0
+
+[node name="LeaderboardPanel" type="CanvasLayer"]
+visible = false
+layer = 20
+script = ExtResource("1_panel")
+
+[node name="NakamaLeaderboards" type="Node" parent="."]
+script = ExtResource("2_client")
+
+[node name="OpenButton" type="Button" parent="."]
+offset_left = 1660.0
+offset_top = 24.0
+offset_right = 1890.0
+offset_bottom = 82.0
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("Style_button")
+text = "LEADERBOARD"
+
+[node name="Drawer" type="PanelContainer" parent="."]
+visible = false
+offset_left = 1320.0
+offset_top = 98.0
+offset_right = 1890.0
+offset_bottom = 850.0
+theme_override_fonts/font = ExtResource("3_font")
+theme_override_styles/panel = SubResource("Style_drawer")
+
+[node name="Content" type="VBoxContainer" parent="Drawer"]
+layout_mode = 2
+theme_override_constants/separation = 14
+theme_override_styles/panel = SubResource("Style_empty")
+
+[node name="Header" type="HBoxContainer" parent="Drawer/Content"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Drawer/Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.08, 0.13, 0.14, 1)
+theme_override_font_sizes/font_size = 28
+text = "GLOBAL CAMPAIGN"
+
+[node name="Close" type="Button" parent="Drawer/Content/Header"]
+layout_mode = 2
+text = "X"
+
+[node name="Status" type="Label" parent="Drawer/Content"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.35, 0.2, 0.12, 1)
+text = "Open to load global scores."
+autowrap_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="Drawer/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 10
+
+[node name="Refresh" type="Button" parent="Drawer/Content"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+text = "Refresh"
