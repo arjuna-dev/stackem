@@ -1,0 +1,194 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://frontend/menu/game_menu.gd" id="1_menu"]
+[ext_resource type="Script" path="res://frontend/menu/stacked_backdrop.gd" id="2_backdrop"]
+
+[node name="GameMenu" type="CanvasLayer"]
+layer = 30
+script = ExtResource("1_menu")
+
+[node name="Backdrop" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_backdrop")
+
+[node name="Panel" type="PanelContainer" parent="Backdrop"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -470.0
+offset_top = -480.0
+offset_right = 470.0
+offset_bottom = 480.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Content" type="VBoxContainer" parent="Backdrop/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Eyebrow" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "STACKING LAB  /  CHOOSE A RUN"
+
+[node name="Title" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"H1"
+text = "Stack 'em higher."
+
+[node name="Subtitle" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Build a tower that looks impossible—then add one more piece."
+autowrap_mode = 2
+
+[node name="QuickPlayTitle" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "QUICK PLAY"
+
+[node name="LocalGame" type="Button" parent="Backdrop/Panel/Content"]
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "Free Stack   ·   3D sandbox"
+alignment = 0
+
+[node name="Local25DGame" type="Button" parent="Backdrop/Panel/Content"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+theme_type_variation = &"ModeButton"
+text = "Side Stack   ·   focused 2.5D challenge"
+alignment = 0
+
+[node name="Campaign" type="Button" parent="Backdrop/Panel/Content"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+theme_type_variation = &"ModeButton"
+text = "Solo Campaign   ·   targets, unlocks, piece order"
+alignment = 0
+
+[node name="OnlineTitle" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "ONLINE TABLE"
+
+[node name="OnlineDescription" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Pick a ruleset. You can host a room or find a match on the next screen."
+autowrap_mode = 2
+
+[node name="ModeScroll" type="ScrollContainer" parent="Backdrop/Panel/Content"]
+custom_minimum_size = Vector2(0, 310)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Modes" type="GridContainer" parent="Backdrop/Panel/Content/ModeScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 2
+
+[node name="Hint" type="Label" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Esc returns to the previous screen"
+horizontal_alignment = 2
+
+[node name="Levels" type="VBoxContainer" parent="Backdrop/Panel"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Eyebrow" type="Label" parent="Backdrop/Panel/Levels"]
+layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "SOLO CAMPAIGN  /  LEVEL SELECT"
+
+[node name="Title" type="Label" parent="Backdrop/Panel/Levels"]
+layout_mode = 2
+theme_type_variation = &"H1"
+text = "Choose your climb."
+
+[node name="Description" type="Label" parent="Backdrop/Panel/Levels"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Reach the target with a stable tower. Only the first piece may touch the platform."
+autowrap_mode = 2
+
+[node name="Progress" type="Label" parent="Backdrop/Panel/Levels"]
+layout_mode = 2
+theme_type_variation = &"StatusLabel"
+text = "0 of 5 levels cleared"
+
+[node name="LevelScroll" type="ScrollContainer" parent="Backdrop/Panel/Levels"]
+custom_minimum_size = Vector2(0, 650)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="LevelList" type="VBoxContainer" parent="Backdrop/Panel/Levels/LevelScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Back" type="Button" parent="Backdrop/Panel/Levels"]
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+theme_type_variation = &"QuietButton"
+text = "Back to game modes"
+
+[node name="OrderEditor" type="VBoxContainer" parent="Backdrop/Panel"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Eyebrow" type="Label" parent="Backdrop/Panel/OrderEditor"]
+layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "SOLO CAMPAIGN  /  LOADOUT"
+
+[node name="Title" type="Label" parent="Backdrop/Panel/OrderEditor"]
+layout_mode = 2
+theme_type_variation = &"H1"
+text = "Piece order"
+
+[node name="Description" type="Label" parent="Backdrop/Panel/OrderEditor"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Put the awkward pieces where you want them. The top row drops first."
+autowrap_mode = 2
+
+[node name="OrderScroll" type="ScrollContainer" parent="Backdrop/Panel/OrderEditor"]
+custom_minimum_size = Vector2(0, 650)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="OrderList" type="VBoxContainer" parent="Backdrop/Panel/OrderEditor/OrderScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="Play" type="Button" parent="Backdrop/Panel/OrderEditor"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "Play this order"
+
+[node name="Back" type="Button" parent="Backdrop/Panel/OrderEditor"]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_type_variation = &"QuietButton"
+text = "Back to levels"
