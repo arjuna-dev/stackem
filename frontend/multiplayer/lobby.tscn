@@ -1,8 +1,9 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://frontend/multiplayer/lobby.gd" id="1_lobby"]
 [ext_resource type="Script" path="res://backend/client/nakama_socket.gd" id="2_socket"]
 [ext_resource type="FontFile" path="res://fonts/Montserrat-Medium.ttf" id="3_font"]
+[ext_resource type="Script" path="res://frontend/menu/stacked_backdrop.gd" id="4_backdrop"]
 
 [sub_resource type="StyleBoxFlat" id="Style_panel"]
 bg_color = Color(0.055, 0.085, 0.095, 0.98)
@@ -15,6 +16,10 @@ corner_radius_top_left = 18
 corner_radius_top_right = 18
 corner_radius_bottom_right = 18
 corner_radius_bottom_left = 18
+content_margin_left = 30.0
+content_margin_top = 18.0
+content_margin_right = 30.0
+content_margin_bottom = 18.0
 
 [sub_resource type="StyleBoxFlat" id="Style_button"]
 bg_color = Color(0.94, 0.31, 0.12, 0.95)
@@ -31,11 +36,24 @@ script = ExtResource("1_lobby")
 [node name="NakamaSocket" type="Node" parent="."]
 script = ExtResource("2_socket")
 
+[node name="Background" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("4_backdrop")
+
 [node name="OpenButton" type="Button" parent="."]
-offset_left = 1410.0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -510.0
 offset_top = 24.0
-offset_right = 1640.0
+offset_right = -280.0
 offset_bottom = 82.0
+grow_horizontal = 0
 theme_override_fonts/font = ExtResource("3_font")
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 18
@@ -44,16 +62,23 @@ text = "MULTIPLAYER"
 
 [node name="Panel" type="PanelContainer" parent="."]
 visible = false
-offset_left = 300.0
-offset_top = 100.0
-offset_right = 1620.0
-offset_bottom = 950.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -760.0
+offset_top = -470.0
+offset_right = 760.0
+offset_bottom = 470.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_fonts/font = ExtResource("3_font")
 theme_override_styles/panel = SubResource("Style_panel")
 
 [node name="Content" type="VBoxContainer" parent="Panel"]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 8
 
 [node name="Header" type="HBoxContainer" parent="Panel/Content"]
 layout_mode = 2
@@ -63,21 +88,29 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.94, 0.8, 1)
 theme_override_font_sizes/font_size = 34
-text = "MULTIPLAYER ROOMS"
+text = "Online table"
 
 [node name="Close" type="Button" parent="Panel/Content/Header"]
 layout_mode = 2
-text = "CLOSE"
+text = "Back to modes"
 
 [node name="Status" type="Label" parent="Panel/Content"]
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.63, 0.35, 1)
 text = "Sign in to host or join an online room."
+autowrap_mode = 2
 
-[node name="Host" type="HBoxContainer" parent="Panel/Content"]
+[node name="HostTitle" type="Label" parent="Panel/Content"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_colors/font_color = Color(0.94, 0.31, 0.12, 1)
+text = "HOST A ROOM"
+
+[node name="Host" type="GridContainer" parent="Panel/Content"]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 5
 
 [node name="RoomName" type="LineEdit" parent="Panel/Content/Host"]
 custom_minimum_size = Vector2(230, 0)
@@ -105,7 +138,7 @@ popup/item_6/text = "Piece bringer"
 popup/item_6/id = 6
 
 [node name="Players" type="SpinBox" parent="Panel/Content/Host"]
-custom_minimum_size = Vector2(90, 0)
+custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 min_value = 2.0
 max_value = 25.0
@@ -113,7 +146,7 @@ value = 5.0
 suffix = " players"
 
 [node name="Teams" type="SpinBox" parent="Panel/Content/Host"]
-custom_minimum_size = Vector2(85, 0)
+custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 min_value = 1.0
 max_value = 5.0
@@ -151,7 +184,7 @@ value = 500.0
 suffix = " cm"
 
 [node name="MaxPieces" type="SpinBox" parent="Panel/Content/Host"]
-custom_minimum_size = Vector2(105, 0)
+custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 min_value = 2.0
 max_value = 100.0
@@ -159,8 +192,9 @@ value = 20.0
 suffix = " pieces"
 
 [node name="HostButton" type="Button" parent="Panel/Content/Host"]
+custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
-text = "HOST"
+text = "Create room"
 
 [node name="RefreshButton" type="Button" parent="Panel/Content"]
 layout_mode = 2
@@ -170,9 +204,17 @@ text = "REFRESH ROOMS"
 layout_mode = 2
 text = "MY SAVED GAMES"
 
-[node name="Matchmaking" type="HBoxContainer" parent="Panel/Content"]
+[node name="MatchmakingTitle" type="Label" parent="Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.31, 0.12, 1)
+text = "QUICK MATCH"
+
+[node name="Matchmaking" type="GridContainer" parent="Panel/Content"]
 layout_mode = 2
 theme_override_constants/separation = 10
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 3
 
 [node name="MatchMode" type="OptionButton" parent="Panel/Content/Matchmaking"]
 custom_minimum_size = Vector2(190, 0)
@@ -238,9 +280,16 @@ layout_mode = 2
 disabled = true
 text = "CANCEL"
 
-[node name="Party" type="HBoxContainer" parent="Panel/Content"]
+[node name="PartyTitle" type="Label" parent="Panel/Content"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_colors/font_color = Color(0.94, 0.31, 0.12, 1)
+text = "PARTY"
+
+[node name="Party" type="GridContainer" parent="Panel/Content"]
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+columns = 4
 
 [node name="PartyStatus" type="Label" parent="Panel/Content/Party"]
 custom_minimum_size = Vector2(160, 0)
@@ -273,7 +322,13 @@ layout_mode = 2
 disabled = true
 text = "CANCEL TEAM SEARCH"
 
+[node name="RoomsTitle" type="Label" parent="Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.31, 0.12, 1)
+text = "OPEN ROOMS"
+
 [node name="RoomsScroll" type="ScrollContainer" parent="Panel/Content"]
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 size_flags_vertical = 3
 
@@ -282,11 +337,26 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
+[node name="Empty" type="Label" parent="Panel/Content/RoomsScroll/Rooms"]
+layout_mode = 2
+text = "Open rooms will appear here. Host one or use quick match to get started."
+autowrap_mode = 2
+
+[node name="AsyncTitle" type="Label" parent="Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.31, 0.12, 1)
+text = "SAVED GAMES"
+
 [node name="AsyncScroll" type="ScrollContainer" parent="Panel/Content"]
-custom_minimum_size = Vector2(0, 150)
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 
 [node name="AsyncGames" type="VBoxContainer" parent="Panel/Content/AsyncScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
+
+[node name="Empty" type="Label" parent="Panel/Content/AsyncScroll/AsyncGames"]
+layout_mode = 2
+text = "Turn-based and daily games are saved here so you can resume later."
+autowrap_mode = 2

@@ -15,6 +15,10 @@ corner_radius_top_left = 18
 corner_radius_top_right = 18
 corner_radius_bottom_right = 18
 corner_radius_bottom_left = 18
+content_margin_left = 28.0
+content_margin_top = 24.0
+content_margin_right = 28.0
+content_margin_bottom = 24.0
 
 [sub_resource type="StyleBoxFlat" id="Style_button"]
 bg_color = Color(0.94, 0.31, 0.12, 0.95)
@@ -38,10 +42,14 @@ script = ExtResource("1_panel")
 script = ExtResource("2_client")
 
 [node name="OpenButton" type="Button" parent="."]
-offset_left = 1660.0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -260.0
 offset_top = 24.0
-offset_right = 1890.0
+offset_right = -24.0
 offset_bottom = 82.0
+grow_horizontal = 0
 theme_override_fonts/font = ExtResource("3_font")
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 18
@@ -50,10 +58,14 @@ text = "LEADERBOARD"
 
 [node name="Drawer" type="PanelContainer" parent="."]
 visible = false
-offset_left = 1320.0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -620.0
 offset_top = 98.0
-offset_right = 1890.0
+offset_right = -24.0
 offset_bottom = 850.0
+grow_horizontal = 0
 theme_override_fonts/font = ExtResource("3_font")
 theme_override_styles/panel = SubResource("Style_drawer")
 
@@ -70,11 +82,11 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.08, 0.13, 0.14, 1)
 theme_override_font_sizes/font_size = 28
-text = "GLOBAL CAMPAIGN"
+text = "Leaderboard"
 
 [node name="Close" type="Button" parent="Drawer/Content/Header"]
 layout_mode = 2
-text = "X"
+text = "Close"
 
 [node name="Status" type="Label" parent="Drawer/Content"]
 custom_minimum_size = Vector2(0, 48)
@@ -82,6 +94,9 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.35, 0.2, 0.12, 1)
 text = "Open to load global scores."
 autowrap_mode = 2
+
+[node name="Scope" type="OptionButton" parent="Drawer/Content"]
+layout_mode = 2
 
 [node name="Rows" type="VBoxContainer" parent="Drawer/Content"]
 layout_mode = 2

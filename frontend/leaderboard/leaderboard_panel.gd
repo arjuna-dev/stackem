@@ -1,46 +1,65 @@
 extends CanvasLayer
 
+signal ui_sfx_requested(name: String)
+
+const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
+
 @onready var client = $NakamaLeaderboards
 @onready var drawer: PanelContainer = $Drawer
 @onready var status: Label = $Drawer/Content/Status
 @onready var rows: VBoxContainer = $Drawer/Content/Rows
 @onready var open_button: Button = $OpenButton
+@onready var scope_select: OptionButton = $Drawer/Content/Scope
+
+const SCOPES = [
+	{"id": "campaign_global_v1", "label": "Global Campaign"},
+	{"id": "local_25d_stack", "label": "2.5D Stack"},
+]
 
 
 func _ready() -> void:
+	$Drawer.theme = StackTheme.create()
+	open_button.theme = $Drawer.theme
+	for index in SCOPES.size():
+		scope_select.add_item(SCOPES[index].label, index)
 	open_button.pressed.connect(_toggle)
 	$Drawer/Content/Header/Close.pressed.connect(_toggle)
 	$Drawer/Content/Refresh.pressed.connect(refresh)
+	scope_select.item_selected.connect(func(_index): refresh())
 	client.leaderboard_loaded.connect(_render)
 	client.request_failed.connect(_show_error)
 
 
 func refresh() -> void:
-	status.text = "Loading global scores..."
-	client.list_campaign_leaderboard()
+	ui_sfx_requested.emit("lobby_status")
+	var scope = _selected_scope()
+	$Drawer/Content/Header/Title.text = scope.label
+	status.text = "Loading %s scores..." % scope.label
+	client.list_leaderboard(scope.id)
 
 
 func _toggle() -> void:
 	drawer.visible = not drawer.visible
+	ui_sfx_requested.emit("select" if drawer.visible else "back")
 	if drawer.visible:
 		refresh()
 
 
 func _render(result: Dictionary) -> void:
-	for child in rows.get_children():
-		child.queue_free()
+	_clear_rows()
 	var records: Array = result.get("records", [])
 	if records.is_empty():
-		status.text = "No scores yet. The first tower gets the crown."
+		status.text = "No %s scores yet. The first tower gets the crown." % _selected_scope().label
 		return
 	status.text = ""
 	for record in records:
 		var row = Label.new()
-		row.text = "#%s   %s   %s" % [
-			str(record.get("rank", "-")),
-			str(record.get("username", "Player")),
+		row.text = "%02d   %-24s  %s" % [
+			int(record.get("rank", 0)),
+			str(record.get("username", "Player")).left(24),
 			_format_score(int(record.get("score", 0))),
 		]
+		row.custom_minimum_size.y = 34.0
 		row.add_theme_font_size_override("font_size", 18)
 		rows.add_child(row)
 
@@ -51,3 +70,13 @@ func _show_error(message: String) -> void:
 
 func _format_score(score: int) -> String:
 	return "%d pts" % score
+
+
+func _selected_scope() -> Dictionary:
+	return SCOPES[clampi(scope_select.selected, 0, SCOPES.size() - 1)]
+
+
+func _clear_rows() -> void:
+	for child in rows.get_children():
+		rows.remove_child(child)
+		child.queue_free()

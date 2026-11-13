@@ -1,4 +1,6 @@
-const OBJECTS = [
+const NativeCatalog = preload("res://native_piece_catalog.gd")
+
+const ANIMAL_OBJECTS = [
 	"Bear.glb",
 	"Bunny.glb",
 	"Cat.glb",
@@ -10,6 +12,15 @@ const OBJECTS = [
 	"Lion.glb",
 	"Wolf.glb",
 ]
+
+static var OBJECTS = _build_objects()
+
+
+static func _build_objects() -> Array:
+	var objects = ANIMAL_OBJECTS.duplicate()
+	for piece in NativeCatalog.PIECES:
+		objects.append("native:%s" % piece.name)
+	return objects
 
 const LOW_RES_OBJECTS = [
 	"Bear-low.glb",

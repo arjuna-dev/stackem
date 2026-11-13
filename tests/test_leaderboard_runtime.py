@@ -6,6 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "backend" / "modules" / "leaderboards.lua"
 CLIENT = ROOT / "backend" / "client" / "nakama_leaderboards.gd"
 PANEL = ROOT / "frontend" / "leaderboard" / "leaderboard_panel.tscn"
+PANEL_SCRIPT = ROOT / "frontend" / "leaderboard" / "leaderboard_panel.gd"
+GAME_MODES = ROOT / "game_modes.gd"
 
 
 class LeaderboardRuntimeContractTest(unittest.TestCase):
@@ -13,6 +15,8 @@ class LeaderboardRuntimeContractTest(unittest.TestCase):
         self.assertTrue(RUNTIME.is_file())
         self.assertTrue(CLIENT.is_file())
         self.assertTrue(PANEL.is_file())
+        self.assertTrue(PANEL_SCRIPT.is_file())
+        self.assertTrue(GAME_MODES.is_file())
 
     def test_campaign_board_is_authoritative_and_ranked(self):
         source = RUNTIME.read_text()
@@ -46,6 +50,20 @@ class LeaderboardRuntimeContractTest(unittest.TestCase):
         self.assertIn('"list_campaign_leaderboard"', source)
         self.assertIn("/v2/rpc/%s?unwrap=true", source)
         self.assertIn("Authorization: Bearer", source)
+
+    def test_frontend_exposes_scoped_leaderboard_architecture(self):
+        client = CLIENT.read_text()
+        panel = PANEL.read_text()
+        panel_script = PANEL_SCRIPT.read_text()
+        modes = GAME_MODES.read_text()
+
+        self.assertIn('default_scope = "campaign_global_v1"', client)
+        self.assertIn("func list_leaderboard", client)
+        self.assertIn('scope != "campaign_global_v1"', client)
+        self.assertIn('"local_25d_stack"', panel_script)
+        self.assertIn('FREE_STACK_25D = "free_stack_25d"', modes)
+        self.assertIn('"leaderboard_scope": "local_25d_stack"', modes)
+        self.assertIn('[node name="Scope" type="OptionButton"', panel)
 
 
 if __name__ == "__main__":

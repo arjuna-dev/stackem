@@ -7,6 +7,7 @@ signal request_failed(message: String)
 const SESSION_PATH = "user://nakama_session.json"
 
 @export var server_url = "http://127.0.0.1:7350"
+@export var default_scope = "campaign_global_v1"
 
 var _request: HTTPRequest
 var _pending_operation := ""
@@ -19,9 +20,18 @@ func _ready() -> void:
 
 
 func list_campaign_leaderboard(limit := 25, cursor := "") -> Error:
+	return list_leaderboard(default_scope, limit, cursor)
+
+
+func list_leaderboard(scope := "campaign_global_v1", limit := 25, cursor := "") -> Error:
+	if scope != "campaign_global_v1":
+		request_failed.emit(
+			"%s leaderboards are not online yet. This scope is ready for future backend wiring." % scope
+		)
+		return ERR_UNAVAILABLE
 	return _rpc(
 		"list_campaign_leaderboard",
-		{"limit": limit, "cursor": cursor},
+		{"limit": limit, "cursor": cursor, "scope": scope},
 		"list"
 	)
 

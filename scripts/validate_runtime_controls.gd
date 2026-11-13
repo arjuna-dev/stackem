@@ -24,6 +24,7 @@ func _run() -> void:
 	target.position = Vector3(0, 6, 0)
 	root.add_child(target)
 	target.set_camera(camera)
+	camera.set_focus_target(target)
 	var gizmo = target.transform_gizmo
 	await process_frame
 
@@ -77,7 +78,41 @@ func _run() -> void:
 		"Rotation handle did not persist the target rotation"
 	)
 
+	var initial_pitch = camera.pitch
+	var vertical_orbit = InputEventPanGesture.new()
+	vertical_orbit.delta = Vector2(0, -30)
+	for index in range(3):
+		camera._unhandled_input(vertical_orbit)
+	_assert(
+		camera.pitch > 0.0 and not is_equal_approx(camera.pitch, initial_pitch),
+		"Camera orbit did not pass above and below the active piece"
+	)
+
+	target.global_position = Vector3(4, 9, -3)
+	camera._process(0.0)
+	_assert(
+		camera.focus_position.is_equal_approx(target.global_position),
+		"Camera focus did not follow the active piece"
+	)
+
+	var next_target = Marker3D.new()
+	next_target.position = Vector3(-5, 12, 4)
+	root.add_child(next_target)
+	camera.size = 12.0
+	camera.focus_transition_duration = 0.05
+	camera.transition_to_target(next_target)
+	await create_timer(0.1).timeout
+	_assert(
+		camera.focus_target == next_target,
+		"Camera transition did not finish on the next piece"
+	)
+	_assert(
+		is_equal_approx(camera.size, camera.default_size),
+		"Camera transition did not restore the default zoom"
+	)
+
 	print("[controls validate] pinch, orbit, axis translation, and axis rotation passed")
+	next_target.queue_free()
 	target.queue_free()
 	camera.queue_free()
 	pivot.queue_free()

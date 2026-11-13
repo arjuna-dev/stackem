@@ -1,13 +1,18 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://app.gd" id="1_app"]
 [ext_resource type="PackedScene" path="res://frontend/auth/login.tscn" id="2_login"]
 [ext_resource type="PackedScene" path="res://frontend/leaderboard/leaderboard_panel.tscn" id="3_board"]
 [ext_resource type="PackedScene" path="res://frontend/multiplayer/lobby.tscn" id="4_lobby"]
 [ext_resource type="PackedScene" path="res://frontend/multiplayer/match_hud.tscn" id="5_hud"]
+[ext_resource type="PackedScene" path="res://frontend/menu/game_menu.tscn" id="6_menu"]
+[ext_resource type="Script" path="res://audio_manager.gd" id="7_audio"]
 
 [node name="App" type="Node"]
 script = ExtResource("1_app")
+
+[node name="AudioManager" type="Node" parent="."]
+script = ExtResource("7_audio")
 
 [node name="Login" parent="." instance=ExtResource("2_login")]
 
@@ -16,3 +21,6 @@ script = ExtResource("1_app")
 [node name="MultiplayerLobby" parent="." instance=ExtResource("4_lobby")]
 
 [node name="MatchHUD" parent="." instance=ExtResource("5_hud")]
+
+[node name="GameMenu" parent="." instance=ExtResource("6_menu")]
+visible = false

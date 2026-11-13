@@ -2,8 +2,12 @@ extends RigidBody3D
 
 signal dropped
 signal drop_requested
+signal drop_blocked(message: String)
+signal first_contact
+signal ground_contact
 
 const RuntimeTransformGizmo = preload("res://runtime_transform_gizmo.gd")
+const MaterialCatalog = preload("res://physics_material_catalog.gd")
 
 @export var speed = 4
 @export var safe_distance = 5.0
@@ -24,6 +28,16 @@ var transform_gizmo = null
 var multiplayer_authority = false
 var input_enabled = true
 var multiplayer_piece_index = -1
+var asset_loaded = false
+var placement_validator = Callable()
+var has_contacted = false
+var piece_name = "Unknown piece"
+var density_kg_m3 = 1040.0
+var face_snapping = false
+var stackem_physics_material: PhysicsMaterial
+var plane_25d_enabled = false
+var gameplay_plane_depth = 0.0
+var cached_local_collision_bounds = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 
 func set_camera(cam: Camera3D):
 	camera = cam
@@ -32,20 +46,50 @@ func set_camera(cam: Camera3D):
 		transform_gizmo.name = "RuntimeTransformGizmo"
 		add_child(transform_gizmo)
 		transform_gizmo.setup(self, camera)
+		_configure_transform_gizmo()
 
-func set_editor_navigation_enabled(enabled: bool) -> void:
-	if transform_gizmo:
-		transform_gizmo.set_editor_navigation_enabled(enabled)
+
+func set_25d_constraints(enabled: bool, plane_depth := 0.0) -> void:
+	plane_25d_enabled = enabled
+	gameplay_plane_depth = plane_depth
+	axis_lock_linear_z = enabled
+	axis_lock_angular_x = enabled
+	axis_lock_angular_y = enabled
+	axis_lock_angular_z = false
+	if enabled:
+		var constrained = global_transform
+		constrained.origin.z = gameplay_plane_depth
+		constrained.basis = _basis_projected_to_25d(constrained.basis)
+		global_transform = constrained
+		if is_inside_tree():
+			sync_manual_transform()
+	_configure_transform_gizmo()
+
+
+func _configure_transform_gizmo() -> void:
+	if not transform_gizmo:
+		return
+	if plane_25d_enabled:
+		transform_gizmo.configure_axes([true, true, false], [false, false, true])
+	else:
+		transform_gizmo.configure_axes([true, true, true], [true, true, true])
 
 func set_server_drop_authority(enabled: bool) -> void:
 	multiplayer_authority = enabled
 
 func set_input_enabled(enabled: bool) -> void:
 	input_enabled = enabled
+	set_physics_process(enabled and not is_dropped)
 	if transform_gizmo:
-		transform_gizmo.set_selected(enabled)
+		transform_gizmo.set_selected(enabled and asset_loaded)
+
+func set_placement_validator(validator: Callable) -> void:
+	placement_validator = validator
 
 func set_downloaded_model(model: Node) -> void:
+	if model == null:
+		drop_blocked.emit("This piece could not be created.")
+		return
 	if downloaded_model and downloaded_model.is_inside_tree():
 		downloaded_model.queue_free()
 	downloaded_model = model
@@ -53,15 +97,96 @@ func set_downloaded_model(model: Node) -> void:
 	add_child(downloaded_model)
 	var collision_count = _install_downloaded_collisions(downloaded_model)
 	placeholder_collision.disabled = collision_count > 0
+	asset_loaded = true
+	_cache_local_collision_bounds()
+	_recalculate_mass()
 	if transform_gizmo:
 		transform_gizmo.refresh_selection_bounds()
-	print("Installed %d downloaded collision hulls" % collision_count)
+		transform_gizmo.set_selected(input_enabled)
+
+
+func set_piece_identity(display_name: String) -> void:
+	piece_name = display_name
+
+
+func set_density(material_name: String) -> void:
+	density_kg_m3 = MaterialCatalog.density_for(material_name)
+	_recalculate_mass()
+
+
+func apply_physics_settings(
+	bounce_value: float,
+	friction_value: float,
+	rough_value: bool,
+	absorbent_value: bool,
+	angular_damp_value: float,
+	linear_damp_value: float
+) -> void:
+	if stackem_physics_material == null:
+		stackem_physics_material = PhysicsMaterial.new()
+		physics_material_override = stackem_physics_material
+	stackem_physics_material.bounce = clampf(bounce_value, 0.0, 1.0)
+	stackem_physics_material.friction = clampf(friction_value, 0.0, 1.0)
+	stackem_physics_material.rough = rough_value
+	stackem_physics_material.absorbent = absorbent_value
+	angular_damp = maxf(0.0, angular_damp_value)
+	linear_damp = maxf(0.0, linear_damp_value)
+
+
+func set_face_snapping(enabled: bool) -> void:
+	face_snapping = enabled
+
+
+func _estimate_collision_volume() -> float:
+	var volume = 0.0
+	for child in get_children():
+		if not child is CollisionShape3D or child.disabled or child.shape == null:
+			continue
+		var debug_mesh = child.shape.get_debug_mesh()
+		if debug_mesh == null:
+			continue
+		var shape_volume = _mesh_volume(debug_mesh, child.transform)
+		if shape_volume <= 0.0:
+			var bounds = debug_mesh.get_aabb()
+			var scaled_size = bounds.size * child.transform.basis.get_scale().abs()
+			shape_volume = scaled_size.x * scaled_size.y * scaled_size.z
+		volume += shape_volume
+	return maxf(volume, 0.001)
+
+
+func _mesh_volume(mesh: ArrayMesh, transform: Transform3D) -> float:
+	var signed_volume = 0.0
+	for surface_index in mesh.get_surface_count():
+		var arrays = mesh.surface_get_arrays(surface_index)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index_data = arrays[Mesh.ARRAY_INDEX]
+		if index_data == null:
+			for index in range(0, vertices.size() - 2, 3):
+				var a = transform * vertices[index]
+				var b = transform * vertices[index + 1]
+				var c = transform * vertices[index + 2]
+				signed_volume += a.dot(b.cross(c)) / 6.0
+		else:
+			var indices: PackedInt32Array = index_data
+			for index in range(0, indices.size() - 2, 3):
+				var a = transform * vertices[indices[index]]
+				var b = transform * vertices[indices[index + 1]]
+				var c = transform * vertices[indices[index + 2]]
+				signed_volume += a.dot(b.cross(c)) / 6.0
+	return absf(signed_volume)
+
+
+func _recalculate_mass() -> void:
+	mass = maxf(_estimate_collision_volume() * density_kg_m3, 0.05)
 
 func _install_downloaded_collisions(root: Node) -> int:
 	var collision_meshes: Array[MeshInstance3D] = []
 	_find_collision_meshes(root, collision_meshes)
 
 	for mesh_instance in collision_meshes:
+		if mesh_instance.mesh == null:
+			push_warning("Skipping empty collision mesh: %s" % mesh_instance.name)
+			continue
 		var collision_shape = CollisionShape3D.new()
 		collision_shape.name = mesh_instance.name.trim_suffix("-convcolonly")
 		collision_shape.shape = mesh_instance.mesh.create_convex_shape()
@@ -70,7 +195,11 @@ func _install_downloaded_collisions(root: Node) -> int:
 		mesh_instance.visible = false
 		mesh_instance.queue_free()
 
-	return collision_meshes.size()
+	var installed_count = 0
+	for child in get_children():
+		if child is CollisionShape3D and child != placeholder_collision:
+			installed_count += 1
+	return installed_count
 
 func _find_collision_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D and node.name.to_lower().ends_with("-convcolonly"):
@@ -79,22 +208,47 @@ func _find_collision_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
 		_find_collision_meshes(child, result)
 
 func get_world_top_y() -> float:
-	var top_y = global_position.y
+	return get_world_bounds(global_transform).end.y
+
+
+func get_world_bounds(body_transform: Transform3D) -> AABB:
+	var first_point = body_transform * cached_local_collision_bounds.get_endpoint(0)
+	var bounds = AABB(first_point, Vector3.ZERO)
+	for endpoint_index in range(1, 8):
+		bounds = bounds.expand(
+			body_transform * cached_local_collision_bounds.get_endpoint(endpoint_index)
+		)
+	return bounds
+
+
+func _cache_local_collision_bounds() -> void:
+	var has_bounds = false
+	var local_bounds = AABB()
 	for child in get_children():
 		if not child is CollisionShape3D or child.disabled or child.shape == null:
 			continue
 		var debug_mesh = child.shape.get_debug_mesh()
 		if debug_mesh == null:
 			continue
-		var bounds = debug_mesh.get_aabb()
+		var shape_bounds = debug_mesh.get_aabb()
 		for endpoint_index in range(8):
-			var world_point = child.global_transform * bounds.get_endpoint(endpoint_index)
-			top_y = max(top_y, world_point.y)
-	return top_y
+			var local_point = child.transform * shape_bounds.get_endpoint(endpoint_index)
+			if not has_bounds:
+				local_bounds = AABB(local_point, Vector3.ZERO)
+				has_bounds = true
+			else:
+				local_bounds = local_bounds.expand(local_point)
+	if has_bounds:
+		cached_local_collision_bounds = local_bounds
 
 func _ready():
 	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	freeze = true
+	contact_monitor = true
+	max_contacts_reported = 8
+	body_entered.connect(_on_body_entered)
+	apply_physics_settings(0.0, 0.9, true, false, 0.05, 0.05)
+	_cache_local_collision_bounds()
 
 
 func sync_manual_transform() -> void:
@@ -109,8 +263,21 @@ func sync_manual_transform() -> void:
 
 
 func apply_manual_transform(new_transform: Transform3D) -> void:
+	if plane_25d_enabled:
+		new_transform.origin.z = gameplay_plane_depth
+		new_transform.basis = _basis_projected_to_25d(new_transform.basis)
+	if placement_validator.is_valid():
+		new_transform = placement_validator.call(self, new_transform)
+	if plane_25d_enabled:
+		new_transform.origin.z = gameplay_plane_depth
+		new_transform.basis = _basis_projected_to_25d(new_transform.basis)
 	global_transform = new_transform
 	sync_manual_transform()
+
+
+func _basis_projected_to_25d(source_basis: Basis) -> Basis:
+	var z_rotation = source_basis.get_euler().z
+	return Basis(Vector3.BACK, z_rotation).orthonormalized()
 
 
 func _physics_process(delta):
@@ -132,33 +299,53 @@ func _physics_process(delta):
 		input_vector.y -= 1
 
 	var rotation_speed = deg_to_rad(90) * delta	# 90 degrees per second
+	var transform_changed = false
 	if camera:
 		var camera_basis = camera.global_transform.basis
 		var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized() 
 		var forward = Vector3(camera_basis.z.x, 0, camera_basis.z.z).normalized()
-		if Input.is_action_pressed("rotate_object_left"):
-			rotate(Vector3.UP, -rotation_speed)
-		if Input.is_action_pressed("rotate_object_right"):
-			rotate(Vector3.UP, rotation_speed)
-		if Input.is_action_pressed("rotate_object_up") and not Input.is_key_pressed(KEY_SHIFT):
-			rotate(right, -rotation_speed)
-		if Input.is_action_pressed("rotate_object_down") and not Input.is_key_pressed(KEY_SHIFT):
-			rotate(right, rotation_speed)
-		if Input.is_action_pressed("rotate_object_roll_left") and not Input.is_key_pressed(KEY_SHIFT):
-			rotate(forward, rotation_speed)
-		if Input.is_action_pressed("rotate_object_roll_right") and not Input.is_key_pressed(KEY_SHIFT):
-			rotate(forward, -rotation_speed)
+		if plane_25d_enabled:
+			if Input.is_action_pressed("rotate_object_left") or Input.is_action_pressed("rotate_object_roll_left"):
+				rotate(Vector3.BACK, rotation_speed)
+				transform_changed = true
+			if Input.is_action_pressed("rotate_object_right") or Input.is_action_pressed("rotate_object_roll_right"):
+				rotate(Vector3.BACK, -rotation_speed)
+				transform_changed = true
+		else:
+			if Input.is_action_pressed("rotate_object_left"):
+				rotate(Vector3.UP, -rotation_speed)
+				transform_changed = true
+			if Input.is_action_pressed("rotate_object_right"):
+				rotate(Vector3.UP, rotation_speed)
+				transform_changed = true
+			if Input.is_action_pressed("rotate_object_up") and not Input.is_key_pressed(KEY_SHIFT):
+				rotate(right, -rotation_speed)
+				transform_changed = true
+			if Input.is_action_pressed("rotate_object_down") and not Input.is_key_pressed(KEY_SHIFT):
+				rotate(right, rotation_speed)
+				transform_changed = true
+			if Input.is_action_pressed("rotate_object_roll_left") and not Input.is_key_pressed(KEY_SHIFT):
+				rotate(forward, rotation_speed)
+				transform_changed = true
+			if Input.is_action_pressed("rotate_object_roll_right") and not Input.is_key_pressed(KEY_SHIFT):
+				rotate(forward, -rotation_speed)
+				transform_changed = true
 		if Input.is_action_just_pressed("drop_object"):
 			_on_drop_button_pressed()
 			
 		move_vector = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 		input_vector.x += move_vector.x
 		input_vector.z += move_vector.y
-		input_vector = adjust_input_for_camera_rotation(input_vector)
-		position += input_vector * speed * delta
-		sync_manual_transform()
-	else:
-		print("Camera reference is null!")
+		if plane_25d_enabled:
+			input_vector = Vector3(input_vector.x, input_vector.y, 0.0)
+		else:
+			input_vector = adjust_input_for_camera_rotation(input_vector)
+		if input_vector.length_squared() > 0.0001:
+			transform_changed = true
+		if transform_changed:
+			var next_transform = global_transform
+			next_transform.origin += input_vector * speed * delta
+			apply_manual_transform(next_transform)
 
 func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
 	var camera_basis = camera.global_transform.basis
@@ -173,6 +360,9 @@ func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
 func _on_drop_button_pressed():
 	if is_dropped:
 		return
+	if not asset_loaded:
+		drop_blocked.emit("The next piece is still loading.")
+		return
 	if multiplayer_authority:
 		emit_signal("drop_requested")
 		return
@@ -181,7 +371,6 @@ func _on_drop_button_pressed():
 func commit_drop():
 	if is_dropped:
 		return
-	print("_on_drop_button_pressed() called on obj_0")
 	is_dropped = true
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
@@ -189,6 +378,30 @@ func commit_drop():
 	ray_cast.set_process(false)
 	if transform_gizmo:
 		transform_gizmo.set_selected(false)
+	if face_snapping:
+		_snap_rotation_to_faces()
+	if plane_25d_enabled:
+		set_25d_constraints(true, gameplay_plane_depth)
 	set_physics_process(false)
 	freeze = false
 	emit_signal("dropped")
+
+
+func _snap_rotation_to_faces() -> void:
+	var degrees = rotation_degrees
+	degrees.x = roundf(degrees.x / 90.0) * 90.0
+	degrees.y = roundf(degrees.y / 90.0) * 90.0
+	degrees.z = roundf(degrees.z / 90.0) * 90.0
+	rotation_degrees = degrees
+	sync_manual_transform()
+
+
+func _on_body_entered(body: Node) -> void:
+	if not is_dropped:
+		return
+	if body.is_in_group("stackem_ground"):
+		ground_contact.emit()
+	if has_contacted:
+		return
+	has_contacted = true
+	first_contact.emit()

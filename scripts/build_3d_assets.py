@@ -99,6 +99,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--godot")
     parser.add_argument("--skip-decomposition", action="store_true")
     parser.add_argument(
+        "--skip-center-of-mass",
+        action="store_true",
+        help="Keep source origins instead of recentering around collision volume.",
+    )
+    parser.add_argument(
         "--upload",
         metavar="GS_URL",
         help="Upload validated GLBs, for example gs://stackable-objects.",
@@ -152,6 +157,8 @@ def main() -> int:
         command.extend(["--names", *args.names])
     if args.skip_decomposition:
         command.append("--skip-decomposition")
+    if args.skip_center_of_mass:
+        command.append("--skip-center-of-mass")
 
     if args.dry_run:
         print(" ".join(f'"{part}"' if " " in part else part for part in command))

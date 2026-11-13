@@ -563,17 +563,107 @@ adb logcat -s godot
 
 ## Desktop controls
 
-- `Tab`: switch between keyboard and Godot-style editor navigation
-- Keyboard mode: `WASD` moves horizontally, `R/F` moves vertically, arrow
-  keys rotate the object, `Q/E` rotate the camera, and `Space` drops
-- Editor navigation mode starts enabled. Trackpad pinch or the mouse wheel
-  zooms, two-finger movement or middle-mouse drag orbits around the pivot,
+- Keyboard and mouse controls work together. `WASD` moves horizontally,
+  `R/F` moves vertically, arrow keys rotate the object, `Q/E` rotate the
+  camera, and `Space` drops
+- Trackpad pinch or the mouse wheel zooms. Two-finger movement or
+  middle-mouse drag orbits fully around the current active piece,
   `Shift` + gesture or `Shift` + middle-mouse drag pans, and double
-  middle-click resets focus
+  middle-click resets focus to the active piece
 - The current piece has a yellow selection outline, three colored translation
   handles, and three rotation rings. Drag a handle with the left mouse button
   to constrain movement or rotation to that world axis; `Escape` cancels
-- Object keyboard controls and `Space` continue to work in mouse mode
+- Active pieces are constrained above the ground and overlapping settled
+  pieces. Their lowest point cannot be moved below the current tower height
+  plus a `0.2 m` safety margin.
+- After dropping, the camera follows that piece while it settles. Press
+  `Enter` to smoothly move focus and controls to the next loaded piece. The
+  default zoom is restored during the transition. A visible three-second
+  countdown advances automatically if Enter is not pressed.
+
+## Gameplay flow
+
+- After login, the main menu offers local free stacking, a three-level solo
+  campaign, and every implemented Nakama multiplayer mode.
+- `2.5D Stack` reuses the same 3D pieces, physics, queue, HUD, and future
+  backend/leaderboard architecture, but constrains play to a fixed plane:
+  piece depth translation is locked, tilt rotations are locked, only in-plane
+  rotation is allowed, the camera is fixed orthographic, input is projected
+  onto the plane, and visible side/depth barriers remain as a safety net.
+- `game_modes.gd` is the shared mode descriptor. It defines local mode IDs,
+  the 2.5D leaderboard scope placeholder (`local_25d_stack`), and the online
+  Nakama mode IDs used by the menu and multiplayer lobby.
+- The leaderboard drawer can switch between the current authoritative campaign
+  leaderboard and the future 2.5D scope. Until 2.5D score submission is wired
+  server-side, selecting that scope reports that the online leaderboard is not
+  available yet instead of submitting client-owned scores.
+- Solo campaign targets are 3 m for level 1, 6 m for level 2, and 10 m for
+  level 3. The campaign page locks later levels until the previous target is
+  completed and saves unlock progress locally.
+- Every campaign level starts a fresh gameplay scene with an empty tower,
+  reset piece count, and a newly initialized asset queue. Completion returns
+  to level selection instead of continuing inside the same game.
+- `game_levels.gd` defines the local levels. `DEV_MODE` is currently enabled
+  there, unlocking every level without exposing a frontend development toggle.
+- `Skyline Shuffle` targets 6 m, `Gravity Gambit` targets 10 m, and
+  `Stratosphere Run` targets 20 m. Each offers ten native pieces that can be
+  reordered before play. `Geometry Unbound` cycles through all 507 native
+  pieces.
+- Gameplay uses a warm key, cool fill, orange rim, shadow casting, SSAO,
+  filmic tonemapping, and a dark rough ground to improve shape contrast.
+- Native pieces also draw generated dark crease and boundary edge lines over
+  their shaded faces. This is intentional: lighting alone can make adjacent
+  faces look nearly identical, while outlines keep geometric pieces readable
+  during selection, falling, and stacking.
+- Hemisphere and quarter-sphere generation now creates closed manifold solids,
+  including the flat cut faces, and uses two-sided active materials so their
+  volume remains visible while selected.
+- Four upcoming GLB assets preload concurrently. Each drop advances the queue
+  and replenishes the four-piece buffer. The next physical piece is not
+  created until the falling piece reports its first collision.
+- A loading indicator is shown and dropping is disabled until the active
+  model and its collision hulls are installed.
+- The HUD reports dropped pieces and current tower height. Local games can be
+  restarted or exited to the mode menu at any time.
+
+## Audio
+
+`audio_manager.gd` owns game-wide music and one-shot sound-effect hooks.
+Gameplay, lobby/menu, drop, contact, and UI-select events are already routed
+through it. Until final audio files are provided, both lobby and gameplay music
+use `res://art/House In a Forest Loop.ogg`, while SFX slots are optional and
+fall back to small generated in-memory tones when no file is assigned.
+
+Replace the temporary audio by assigning these exported paths on the
+`AudioManager` node in `app.tscn`:
+
+- `lobby_music_path`
+- `gameplay_music_path`
+- `ui_select_sfx_path`
+- `ui_back_sfx_path`
+- `drop_sfx_path`
+- `contact_sfx_path`
+- `lobby_status_sfx_path`
+
+Validate the audio contract:
+
+```bash
+HOME=/tmp/stackem-godot-home godot --headless --path . \
+  --script res://scripts/validate_audio_manager.gd
+HOME=/tmp/stackem-godot-home godot --headless --path . \
+  --script res://scripts/validate_audio_wiring.gd
+```
+
+Validate the 2.5D mode contract:
+
+```bash
+HOME=/tmp/stackem-godot-home godot --headless --path . \
+  --script res://scripts/validate_game_modes.gd
+HOME=/tmp/stackem-godot-home godot --headless --path . \
+  --script res://scripts/validate_leaderboard_scopes.gd
+HOME=/tmp/stackem-godot-home godot --headless --path . \
+  --script res://scripts/validate_25d_mode.gd
+```
 
 ## Runtime performance
 
@@ -631,10 +721,13 @@ The pipeline now runs end-to-end from the CLI and supports one asset or a batch:
 
 1. CoACD decomposes each source OBJ into convex hulls.
 2. Blender runs headlessly and combines the original visible GLB with those hulls.
-3. Collision meshes are named with Godot's `-convcolonly` convention.
-4. The outer CLI validates the GLB structure and loads it through Godot's
+3. Blender calculates a volume-weighted center from the convex hulls and
+   shifts visual and collision geometry together so the exported origin is the
+   physical center of mass.
+4. Collision meshes are named with Godot's `-convcolonly` convention.
+5. The outer CLI validates the GLB structure and loads it through Godot's
    runtime `GLTFDocument` API.
-5. Upload to Cloud Storage is available as an explicit opt-in step.
+6. Upload to Cloud Storage is available as an explicit opt-in step.
 
 At runtime, `obj_x.gd` finds the tagged hull meshes, turns them into
 `CollisionShape3D` children of the active `RigidBody3D`, hides their rendered
@@ -661,6 +754,14 @@ Reuse existing CoACD output and only repeat Blender export/validation:
 
 ```bash
 python3 scripts/build_3d_assets.py --skip-decomposition
+```
+
+Preserve source origins for comparison while debugging:
+
+```bash
+python3 scripts/build_3d_assets.py \
+  --skip-decomposition \
+  --skip-center-of-mass
 ```
 
 Preview the command without changing files:
@@ -702,6 +803,61 @@ or library, but it must preserve:
 The outer `build_3d_assets.py` command isolates Blender behind one interface, so
 we can replace that implementation later without changing the game or upload
 workflow.
+
+## Native pieces and materials
+
+Free stacking includes the ten downloaded animals plus a generated catalog of
+507 requested native shape names. Regenerate the catalog from the design brief:
+
+```bash
+python3 scripts/generate_native_piece_catalog.py \
+  --source /path/to/goal-objective.md \
+  --output native_piece_catalog.gd
+```
+
+`native_piece_factory.gd` provides exact procedural topology for regular
+3-20-sided prisms, antiprisms, pyramids, truncated pyramids/frustums,
+bipyramids, tetrahedra, octahedra, icosahedra, star extrusions, and several
+symbol profiles. Hemisphere/cap, ellipsoid, oblate/prolate spheroid,
+egg/pear/teardrop, lens, lemon, and spindle families use distinct parametric
+curved meshes. Helical/wave pieces are generated as swept segmented tubes.
+Compound pieces use semantic layouts for dumbbells, tables, arches, hooks, and
+multi-arm connectors. Cuboctahedron, truncated octahedron, and rhombic
+dodecahedron use exact convex vertex sets. Rounded, box, cylindrical, capsule,
+and toroidal families cover the remaining catalog while specialized Johnson
+and Catalan topology continues to be refined.
+
+The repo also vendors normalized OBJ topology for 123 requested Platonic,
+Archimedean, Catalan, Johnson, prism, antiprism, pyramid, and dipyramid names
+from the MIT-licensed
+[shapes2stl](https://github.com/gecrooks/shapes2stl) project. These exact local
+resources take precedence over procedural fallbacks. Regenerate the OBJ files
+and map with:
+
+```bash
+python3 scripts/convert_polyhedra_stl_to_obj.py
+python3 scripts/generate_polyhedra_resource_map.py
+```
+
+Every active body uses a `PhysicsMaterial` and defaults to the animal profile:
+
+- bounce `0.0`
+- friction `0.9`
+- rough enabled
+- absorbent disabled by default
+
+The development HUD exposes bounce, friction, rough, angular damping, linear
+damping, face snapping, and a non-liquid material density dropdown. Body mass
+is recalculated from estimated collision volume multiplied by density. Invented
+and astronomical materials remain commented out in
+`physics_material_catalog.gd`.
+
+Validate native generation and physics:
+
+```bash
+HOME=/tmp/stackem-godot-home godot --headless --path . \
+  --script res://scripts/validate_native_piece_physics.gd
+```
 
 ## Basics of Levels and level design
 

@@ -14,7 +14,6 @@ const RING_RADIUS = 1.65
 
 var target: Node3D
 var camera: Camera3D
-var editor_navigation_enabled = true
 var active_handle_type = -1
 var active_axis_index = -1
 var drag_plane = Plane()
@@ -22,6 +21,8 @@ var drag_start_point = Vector3.ZERO
 var drag_start_vector = Vector3.ZERO
 var target_start_transform = Transform3D.IDENTITY
 var selection_box: MeshInstance3D
+var enabled_translation_axes = [true, true, true]
+var enabled_rotation_axes = [true, true, true]
 
 
 func setup(p_target: Node3D, p_camera: Camera3D) -> void:
@@ -33,13 +34,27 @@ func setup(p_target: Node3D, p_camera: Camera3D) -> void:
 	set_selected(true)
 
 
-func set_editor_navigation_enabled(enabled: bool) -> void:
-	editor_navigation_enabled = enabled
-
-
 func set_selected(selected: bool) -> void:
 	visible = selected
 	set_process_unhandled_input(selected)
+
+
+func configure_axes(translation_axes: Array, rotation_axes: Array) -> void:
+	enabled_translation_axes = translation_axes.duplicate()
+	enabled_rotation_axes = rotation_axes.duplicate()
+	for axis_index in AXES.size():
+		var translate_visible = bool(enabled_translation_axes[axis_index])
+		var rotate_visible = bool(enabled_rotation_axes[axis_index])
+		for child_name in [
+			"TranslateAxis%d" % axis_index,
+			"TranslateKnob%d" % axis_index,
+		]:
+			var child = get_node_or_null(child_name)
+			if child:
+				child.visible = translate_visible
+		var ring = get_node_or_null("RotateAxis%d" % axis_index)
+		if ring:
+			ring.visible = rotate_visible
 
 
 func refresh_selection_bounds() -> void:
@@ -72,7 +87,7 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not editor_navigation_enabled or not visible or not camera:
+	if not visible or not camera:
 		return
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -100,6 +115,8 @@ func _pick_handle(mouse_position: Vector2) -> Vector2i:
 	var best = Vector2i(-1, -1)
 
 	for axis_index in AXES.size():
+		if not enabled_translation_axes[axis_index]:
+			continue
 		var axis_end = camera.unproject_position(
 			global_position + AXES[axis_index] * AXIS_LENGTH * scale.x
 		)
@@ -109,6 +126,8 @@ func _pick_handle(mouse_position: Vector2) -> Vector2i:
 			best = Vector2i(HANDLE_TRANSLATE, axis_index)
 
 	for axis_index in AXES.size():
+		if not enabled_rotation_axes[axis_index]:
+			continue
 		var points = _project_ring(axis_index)
 		for point_index in points.size():
 			var next_index = (point_index + 1) % points.size()

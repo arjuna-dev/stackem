@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
 
 
 COLLISION_SUFFIX = "-convcolonly"
@@ -25,6 +26,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--output-suffix", default="")
     parser.add_argument("--names", nargs="*", default=[])
     parser.add_argument("--skip-decomposition", action="store_true")
+    parser.add_argument("--skip-center-of-mass", action="store_true")
     return parser.parse_args(blender_args)
 
 
@@ -126,11 +128,56 @@ def decimate_visual_meshes(
         bpy.ops.object.modifier_apply(modifier=modifier.name)
 
 
+def mesh_volume_and_centroid(obj: bpy.types.Object) -> tuple[float, Vector]:
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    try:
+        mesh.transform(obj.matrix_world)
+        mesh.calc_loop_triangles()
+        signed_volume = 0.0
+        weighted_centroid = Vector()
+        for triangle in mesh.loop_triangles:
+            a, b, c = (mesh.vertices[index].co for index in triangle.vertices)
+            tetra_volume = a.dot(b.cross(c)) / 6.0
+            signed_volume += tetra_volume
+            weighted_centroid += (a + b + c) * (tetra_volume / 4.0)
+        if abs(signed_volume) < 1e-9:
+            return 0.0, obj.matrix_world.translation.copy()
+        return abs(signed_volume), weighted_centroid / signed_volume
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def recenter_on_volume_centroid(
+    visual_meshes: list[bpy.types.Object],
+    collision_parts: list[bpy.types.Object],
+) -> tuple[Vector, float]:
+    total_volume = 0.0
+    weighted_center = Vector()
+    for obj in collision_parts:
+        volume, center = mesh_volume_and_centroid(obj)
+        total_volume += volume
+        weighted_center += center * volume
+    center_of_mass = (
+        weighted_center / total_volume
+        if total_volume > 1e-9
+        else Vector()
+    )
+    for obj in visual_meshes + collision_parts:
+        world_matrix = obj.matrix_world.copy()
+        world_matrix.translation -= center_of_mass
+        obj.matrix_world = world_matrix
+        obj["stackem_source_center_of_mass"] = list(center_of_mass)
+        obj["stackem_volume_m3"] = total_volume
+    return center_of_mass, total_volume
+
+
 def export_combined_glb(
     visual_path: Path,
     collision_path: Path,
     output_path: Path,
     visual_decimate_ratio: float,
+    recenter: bool,
 ) -> int:
     clear_scene()
     visual_meshes = import_glb(visual_path)
@@ -139,6 +186,11 @@ def export_combined_glb(
     decimate_visual_meshes(visual_meshes, visual_decimate_ratio)
 
     collision_parts = import_collision_parts(collision_path, visual_path.stem)
+    center_of_mass, volume = (
+        recenter_on_volume_centroid(visual_meshes, collision_parts)
+        if recenter
+        else (Vector(), 0.0)
+    )
     bpy.ops.object.select_all(action="DESELECT")
     for obj in visual_meshes + collision_parts:
         obj.select_set(True)
@@ -152,7 +204,9 @@ def export_combined_glb(
     )
     print(
         f"[export] {output_path.name}: "
-        f"{len(visual_meshes)} visual meshes, {len(collision_parts)} collision hulls"
+        f"{len(visual_meshes)} visual meshes, {len(collision_parts)} collision hulls, "
+        f"center={tuple(round(value, 5) for value in center_of_mass)}, "
+        f"volume={volume:.5f} m3"
     )
     return len(collision_parts)
 
@@ -205,6 +259,7 @@ def main() -> int:
                 collision_mesh,
                 output_directory / f"{visual_path.stem}{args.output_suffix}.glb",
                 args.visual_decimate_ratio,
+                not args.skip_center_of_mass,
             )
         except Exception as exc:
             failures.append(f"{visual_path.stem}: {exc}")

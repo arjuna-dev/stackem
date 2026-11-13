@@ -5,6 +5,7 @@ signal continue_requested(mode: String)
 
 const GoogleAdapter = preload("res://frontend/auth/google_auth_adapter.gd")
 const SteamAdapter = preload("res://frontend/auth/steam_auth_adapter.gd")
+const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
 
 @onready var auth = $NakamaAuth
 @onready var google_button: Button = $Layout/Card/Content/GoogleButton
@@ -18,9 +19,11 @@ const SteamAdapter = preload("res://frontend/auth/steam_auth_adapter.gd")
 
 var _google_adapter = GoogleAdapter.new()
 var _steam_adapter = SteamAdapter.new()
+var _continuing = false
 
 
 func _ready() -> void:
+	theme = StackTheme.create()
 	google_button.pressed.connect(_google_adapter.begin_sign_in.bind(self))
 	steam_button.pressed.connect(_steam_adapter.begin_sign_in.bind(self))
 	guest_button.pressed.connect(_continue_as_guest)
@@ -37,13 +40,19 @@ func _ready() -> void:
 
 	if auth.is_authenticated():
 		status_label.text = "Welcome back. Restoring your session..."
-		continue_requested.emit.call_deferred("authenticated")
+		_continue.call_deferred("authenticated")
+	else:
+		google_button.grab_focus.call_deferred()
 
 
 func submit_provider_token(provider: String, token: String) -> void:
+	var clean_token = token.strip_edges()
+	if clean_token.is_empty():
+		_set_busy(false, "Paste a provider token before authenticating.")
+		return
 	_set_busy(true, "Signing in with %s..." % provider.capitalize())
 	var username = username_input.text.strip_edges()
-	var error = auth.authenticate(provider, token, username)
+	var error = auth.authenticate(provider, clean_token, username)
 	if error != OK:
 		_set_busy(false, "Could not start sign-in: %s" % error_string(error))
 
@@ -58,12 +67,12 @@ func _submit_development_token() -> void:
 
 
 func _continue_as_guest() -> void:
-	continue_requested.emit("guest")
+	_continue("guest")
 
 
 func _on_authentication_succeeded(_session: Dictionary) -> void:
 	_set_busy(false, "Signed in. Loading the game...")
-	continue_requested.emit("authenticated")
+	_continue("authenticated")
 
 
 func _on_authentication_failed(message: String) -> void:
@@ -74,4 +83,14 @@ func _set_busy(busy: bool, message: String) -> void:
 	google_button.disabled = busy
 	steam_button.disabled = busy
 	guest_button.disabled = busy
+	$Layout/Card/Content/DeveloperToggle.disabled = busy
+	$Layout/Card/Content/DeveloperPanel/Submit.disabled = busy
 	status_label.text = message
+
+
+func _continue(mode: String) -> void:
+	if _continuing:
+		return
+	_continuing = true
+	_set_busy(true, "Opening the stacking table...")
+	continue_requested.emit(mode)

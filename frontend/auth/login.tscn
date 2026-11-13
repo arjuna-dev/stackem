@@ -1,46 +1,8 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://frontend/auth/login.gd" id="1_login"]
 [ext_resource type="Script" path="res://backend/client/nakama_auth.gd" id="2_auth"]
-[ext_resource type="FontFile" path="res://fonts/Montserrat-Medium.ttf" id="3_font"]
-
-[sub_resource type="Gradient" id="Gradient_bg"]
-colors = PackedColorArray(0.035, 0.055, 0.075, 1, 0.15, 0.24, 0.25, 1)
-
-[sub_resource type="GradientTexture2D" id="GradientTexture_bg"]
-gradient = SubResource("Gradient_bg")
-width = 1920
-height = 1080
-fill_from = Vector2(0, 0)
-fill_to = Vector2(1, 1)
-
-[sub_resource type="StyleBoxFlat" id="Style_card"]
-bg_color = Color(0.965, 0.94, 0.86, 0.97)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.98, 0.49, 0.17, 1)
-corner_radius_top_left = 24
-corner_radius_top_right = 24
-corner_radius_bottom_right = 24
-corner_radius_bottom_left = 24
-shadow_color = Color(0, 0, 0, 0.35)
-shadow_size = 18
-
-[sub_resource type="StyleBoxFlat" id="Style_primary"]
-bg_color = Color(0.94, 0.31, 0.12, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="Style_secondary"]
-bg_color = Color(0.12, 0.19, 0.2, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
+[ext_resource type="Script" path="res://frontend/menu/stacked_backdrop.gd" id="3_backdrop"]
 
 [node name="Login" type="Control"]
 layout_mode = 3
@@ -49,18 +11,16 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_fonts/font = ExtResource("3_font")
 script = ExtResource("1_login")
 
-[node name="Background" type="TextureRect" parent="."]
+[node name="Background" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = SubResource("GradientTexture_bg")
-expand_mode = 1
+script = ExtResource("3_backdrop")
 
 [node name="NakamaAuth" type="Node" parent="."]
 script = ExtResource("2_auth")
@@ -74,75 +34,76 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Card" type="PanelContainer" parent="Layout"]
-custom_minimum_size = Vector2(560, 0)
+custom_minimum_size = Vector2(680, 0)
 layout_mode = 2
-theme_override_styles/panel = SubResource("Style_card")
 
 [node name="Content" type="VBoxContainer" parent="Layout/Card"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 14
+
+[node name="Eyebrow" type="Label" parent="Layout/Card/Content"]
+layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "PHYSICS, PATIENCE, ONE MORE PIECE"
 
 [node name="Title" type="Label" parent="Layout/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.08, 0.13, 0.14, 1)
-theme_override_font_sizes/font_size = 52
-text = "STACK'EM"
-horizontal_alignment = 1
+theme_type_variation = &"H1"
+text = "Stack 'em."
 
 [node name="Subtitle" type="Label" parent="Layout/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.25, 0.3, 0.29, 1)
-theme_override_font_sizes/font_size = 18
-text = "Build impossible towers. Keep your nerve."
-horizontal_alignment = 1
+theme_type_variation = &"MutedLabel"
+text = "Build impossible towers. Keep your nerve when the whole thing starts to lean."
+autowrap_mode = 2
 
-[node name="Spacer" type="Control" parent="Layout/Card/Content"]
-custom_minimum_size = Vector2(0, 10)
+[node name="SignInLabel" type="Label" parent="Layout/Card/Content"]
 layout_mode = 2
+theme_type_variation = &"Eyebrow"
+text = "PLAY ONLINE"
 
 [node name="GoogleButton" type="Button" parent="Layout/Card/Content"]
 custom_minimum_size = Vector2(0, 58)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 19
-theme_override_styles/normal = SubResource("Style_primary")
+theme_type_variation = &"PrimaryButton"
 text = "Continue with Google"
 
 [node name="SteamButton" type="Button" parent="Layout/Card/Content"]
 custom_minimum_size = Vector2(0, 58)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 19
-theme_override_styles/normal = SubResource("Style_secondary")
+theme_type_variation = &"ModeButton"
 text = "Continue with Steam"
 
 [node name="GuestButton" type="Button" parent="Layout/Card/Content"]
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.1, 0.16, 0.16, 1)
-theme_override_font_sizes/font_size = 17
+theme_type_variation = &"QuietButton"
 text = "Play offline as guest"
 
 [node name="Status" type="Label" parent="Layout/Card/Content"]
-custom_minimum_size = Vector2(0, 48)
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.47, 0.18, 0.08, 1)
-text = "Sign in to sync scores and play online."
-horizontal_alignment = 1
+theme_type_variation = &"StatusLabel"
+text = "Sign in to sync scores and play online. Guest mode stays on this device."
 vertical_alignment = 1
 autowrap_mode = 2
 
 [node name="DeveloperToggle" type="CheckButton" parent="Layout/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.25, 0.3, 0.29, 1)
-text = "Development token"
+text = "Developer sign-in tools"
 
 [node name="DeveloperPanel" type="VBoxContainer" parent="Layout/Card/Content"]
 visible = false
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 10
+
+[node name="ProviderLabel" type="Label" parent="Layout/Card/Content/DeveloperPanel"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Provider"
 
 [node name="Provider" type="OptionButton" parent="Layout/Card/Content/DeveloperPanel"]
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 item_count = 2
 selected = 0
@@ -151,16 +112,30 @@ popup/item_0/id = 0
 popup/item_1/text = "Steam session ticket"
 popup/item_1/id = 1
 
-[node name="Username" type="LineEdit" parent="Layout/Card/Content/DeveloperPanel"]
+[node name="UsernameLabel" type="Label" parent="Layout/Card/Content/DeveloperPanel"]
 layout_mode = 2
-placeholder_text = "Username (optional)"
+theme_type_variation = &"MutedLabel"
+text = "Username (optional)"
+
+[node name="Username" type="LineEdit" parent="Layout/Card/Content/DeveloperPanel"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+placeholder_text = "Player name"
 max_length = 128
 
-[node name="Token" type="LineEdit" parent="Layout/Card/Content/DeveloperPanel"]
+[node name="TokenLabel" type="Label" parent="Layout/Card/Content/DeveloperPanel"]
 layout_mode = 2
-placeholder_text = "Paste provider token"
+theme_type_variation = &"MutedLabel"
+text = "Provider token"
+
+[node name="Token" type="LineEdit" parent="Layout/Card/Content/DeveloperPanel"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+placeholder_text = "Paste token"
 secret = true
 
 [node name="Submit" type="Button" parent="Layout/Card/Content/DeveloperPanel"]
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
+theme_type_variation = &"PrimaryButton"
 text = "Authenticate token"

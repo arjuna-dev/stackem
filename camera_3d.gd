@@ -1,36 +1,44 @@
 extends Camera3D
 
-signal control_mode_changed(editor_navigation_enabled: bool)
-
 @export var target_node_path: NodePath
 @export var distance_from_target = 20.0
 @export var rotation_speed = 180.0
-@export var height_offset = 10.0
 @export var mouse_orbit_sensitivity = 0.25
 @export var mouse_pan_sensitivity = 0.015
 @export var zoom_step = 1.5
 @export var initial_pivot_height = 6.0
+@export var focus_transition_duration = 0.8
 
 var target: Node3D
 var focus_position = Vector3.ZERO
+var focus_target: Node3D
+var focus_offset = Vector3.ZERO
 var current_yaw = 0.0
 var target_yaw = 0.0
 var pitch = -25.0
-var editor_navigation_enabled = true
 var is_rotating = false
+var default_size = 30.0
+var focus_tween: Tween
+var fixed_25d_mode = false
 
 
 func _ready() -> void:
 	target = get_node(target_node_path)
+	default_size = size
 	focus_position = target.global_position + Vector3.UP * initial_pivot_height
 	_update_camera()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
-		editor_navigation_enabled = not editor_navigation_enabled
-		control_mode_changed.emit(editor_navigation_enabled)
-		get_viewport().set_input_as_handled()
+	if fixed_25d_mode:
+		if event is InputEventMagnifyGesture:
+			size = clamp(size / event.factor, 8.0, 80.0)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				size = max(8.0, size - zoom_step)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				size = min(80.0, size + zoom_step)
 		return
 
 	if event.is_action_pressed("rotate_camera_right"):
@@ -39,9 +47,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("rotate_camera_left"):
 		target_yaw -= 90.0
 		is_rotating = true
-
-	if not editor_navigation_enabled:
-		return
 
 	if event is InputEventMagnifyGesture:
 		size = clamp(size / event.factor, 4.0, 80.0)
@@ -63,10 +68,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			size = min(80.0, size + zoom_step)
 		elif event.button_index == MOUSE_BUTTON_MIDDLE and event.double_click:
-			focus_position = target.global_position + Vector3.UP * initial_pivot_height
+			_reset_focus()
 
 
 func _process(delta: float) -> void:
+	if fixed_25d_mode:
+		_update_25d_camera()
+		return
+	if focus_target and is_instance_valid(focus_target):
+		focus_position = focus_target.global_position + focus_offset
 	if is_rotating:
 		var angle_difference = wrapf(target_yaw - current_yaw, -180.0, 180.0)
 		var angle_step = rotation_speed * delta
@@ -81,29 +91,104 @@ func _process(delta: float) -> void:
 func _pan(mouse_delta: Vector2) -> void:
 	var right = global_transform.basis.x.normalized()
 	var up = global_transform.basis.y.normalized()
-	focus_position += (
+	var pan_offset = (
 		-right * mouse_delta.x + up * mouse_delta.y
 	) * mouse_pan_sensitivity * size
+	focus_offset += pan_offset
+	focus_position += pan_offset
 
 
 func _orbit(mouse_delta: Vector2) -> void:
 	target_yaw -= mouse_delta.x * mouse_orbit_sensitivity
 	current_yaw = target_yaw
-	pitch = clamp(
+	pitch = wrapf(
 		pitch - mouse_delta.y * mouse_orbit_sensitivity,
-		-80.0,
-		-5.0
+		-180.0,
+		180.0
 	)
 
 
 func _update_camera() -> void:
 	var yaw = deg_to_rad(current_yaw)
 	var pitch_radians = deg_to_rad(pitch)
-	var horizontal_distance = distance_from_target * cos(pitch_radians)
-	var offset = Vector3(
-		horizontal_distance * sin(yaw),
-		-distance_from_target * sin(pitch_radians) + height_offset,
-		horizontal_distance * cos(yaw)
-	)
+	var orbit_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch_radians)
+	var offset = orbit_basis * Vector3(0.0, 0.0, distance_from_target)
 	global_position = focus_position + offset
-	look_at(focus_position, Vector3.UP)
+	global_basis = Basis.looking_at(
+		focus_position - global_position,
+		orbit_basis.y
+	)
+
+
+func set_focus_target(new_target: Node3D) -> void:
+	if focus_tween:
+		focus_tween.kill()
+	focus_target = new_target
+	focus_offset = Vector3.ZERO
+	if focus_target and is_instance_valid(focus_target):
+		focus_position = focus_target.global_position
+	_update_camera()
+
+
+func transition_to_target(new_target: Node3D) -> void:
+	if new_target == null or not is_instance_valid(new_target):
+		return
+	if focus_tween:
+		focus_tween.kill()
+	focus_target = null
+	focus_offset = Vector3.ZERO
+	focus_tween = create_tween()
+	focus_tween.set_trans(Tween.TRANS_CUBIC)
+	focus_tween.set_ease(Tween.EASE_IN_OUT)
+	focus_tween.set_parallel(true)
+	focus_tween.tween_property(
+		self,
+		"focus_position",
+		new_target.global_position,
+		focus_transition_duration
+	)
+	focus_tween.tween_property(
+		self,
+		"size",
+		default_size,
+		focus_transition_duration
+	)
+	focus_tween.set_parallel(false)
+	focus_tween.tween_callback(
+		func():
+			focus_target = new_target
+			focus_position = new_target.global_position
+	)
+
+
+func set_25d_mode(enabled: bool) -> void:
+	fixed_25d_mode = enabled
+	projection = (
+		Camera3D.PROJECTION_ORTHOGONAL
+		if enabled
+		else Camera3D.PROJECTION_PERSPECTIVE
+	)
+	if enabled:
+		current_yaw = 0.0
+		target_yaw = 0.0
+		pitch = 0.0
+		size = default_size
+		_update_25d_camera()
+	else:
+		_update_camera()
+
+
+func _update_25d_camera() -> void:
+	var target_position = focus_position
+	if focus_target and is_instance_valid(focus_target):
+		target_position = focus_target.global_position + focus_offset
+	global_position = Vector3(target_position.x, target_position.y, 35.0)
+	global_basis = Basis.looking_at(Vector3.FORWARD, Vector3.UP)
+
+
+func _reset_focus() -> void:
+	if focus_target and is_instance_valid(focus_target):
+		focus_offset = Vector3.ZERO
+		focus_position = focus_target.global_position
+	else:
+		focus_position = target.global_position + Vector3.UP * initial_pivot_height
