@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cqjqjgo6ricvr"
+path="res://.godot/imported/Dog.obj-2d116c16e9b7bbce48e4353438e57b25.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Dog.obj-2d116c16e9b7bbce48e4353438e57b25.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/Dog.obj"
+dest_files=["res://.godot/imported/Dog.obj-2d116c16e9b7bbce48e4353438e57b25.mesh", "res://.godot/imported/Dog.obj-2d116c16e9b7bbce48e4353438e57b25.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

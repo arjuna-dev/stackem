@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://b47k68kpbw31c"
+path="res://.godot/imported/Cow.obj-6ec6e2054b62e44322f5fc3fa32dc657.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Cow.obj-6ec6e2054b62e44322f5fc3fa32dc657.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/Cow.obj"
+dest_files=["res://.godot/imported/Cow.obj-6ec6e2054b62e44322f5fc3fa32dc657.mesh", "res://.godot/imported/Cow.obj-6ec6e2054b62e44322f5fc3fa32dc657.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

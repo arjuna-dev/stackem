@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cfnl1b2vqcssa"
+path="res://.godot/imported/Bear.obj-e0860292deee0c9c3ce168bc5a99d97d.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Bear.obj-e0860292deee0c9c3ce168bc5a99d97d.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/Bear.obj"
+dest_files=["res://.godot/imported/Bear.obj-e0860292deee0c9c3ce168bc5a99d97d.mesh", "res://.godot/imported/Bear.obj-e0860292deee0c9c3ce168bc5a99d97d.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false
