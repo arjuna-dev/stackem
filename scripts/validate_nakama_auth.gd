@@ -28,7 +28,7 @@ func _run() -> void:
 	)
 	_assert(
 		auth_service.get_authorization_header()
-		== "Authorization: Basic c3RhY2tlbS1sb2NhbC1zZXJ2ZXIta2V5Og==",
+		== "Authorization: Basic " + Marshalls.utf8_to_base64("stackem-local-server-key:"),
 		"Nakama requests must authenticate with the configured server key"
 	)
 
