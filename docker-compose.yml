@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: nakama
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
     command:
       - postgres
       - -c
@@ -42,10 +42,10 @@ services:
           --session.refresh_encryption_key "${NAKAMA_REFRESH_ENCRYPTION_KEY}" \
           --console.password "${NAKAMA_CONSOLE_PASSWORD}"
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      NAKAMA_SERVER_KEY: ${NAKAMA_SERVER_KEY:?Set NAKAMA_SERVER_KEY in .env}
-      NAKAMA_REFRESH_ENCRYPTION_KEY: ${NAKAMA_REFRESH_ENCRYPTION_KEY:?Set NAKAMA_REFRESH_ENCRYPTION_KEY in .env}
-      NAKAMA_CONSOLE_PASSWORD: ${NAKAMA_CONSOLE_PASSWORD:?Set NAKAMA_CONSOLE_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      NAKAMA_SERVER_KEY: ${NAKAMA_SERVER_KEY:?required}
+      NAKAMA_REFRESH_ENCRYPTION_KEY: ${NAKAMA_REFRESH_ENCRYPTION_KEY:?required}
+      NAKAMA_CONSOLE_PASSWORD: ${NAKAMA_CONSOLE_PASSWORD:?required}
     ports:
       - "127.0.0.1:7349:7349"
       - "127.0.0.1:7350:7350"
