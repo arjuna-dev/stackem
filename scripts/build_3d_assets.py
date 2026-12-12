@@ -12,7 +12,7 @@ from pathlib import Path
 
 COLLISION_SUFFIX = "-convcolonly"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SOURCE_ROOT = PROJECT_ROOT.parent / "collision-experiments" / "Animals_Pack"
+DEFAULT_SOURCE_ROOT = PROJECT_ROOT / "collision-experiments" / "collision-experiments" / "Animals_Pack"
 
 
 def find_executable(explicit: str | None, candidates: list[str]) -> str:
@@ -194,7 +194,8 @@ def main() -> int:
             f"{asset['collision_hulls']} collision hulls"
         )
 
-    godot = find_executable(args.godot, ["godot"])
+    mac_godot = sorted(Path("/Applications").glob("Godot*.app/Contents/MacOS/Godot"))
+    godot = find_executable(args.godot, ["godot", *map(str, mac_godot)])
     subprocess.run(
         [
             godot,

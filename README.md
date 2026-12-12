@@ -2,6 +2,17 @@
 
 Godot prototype for a 3D stacking game using downloadable animal assets and custom convex collision decomposition.
 
+## Getting started
+
+Open `project.godot` in Godot 4.3 or later and run the project. The default
+scene is `app.tscn`. The game can use online assets; a network connection may
+be needed for modes that download models. Online multiplayer also needs the
+backend described below.
+
+The animal sources and earlier collision experiments are included in
+`collision-experiments/`. That folder is excluded from Godot's asset scan; the
+pipeline reads it directly. See the automated 3D asset pipeline section below.
+
 ## Basic game premise
 
 The general rule is that only the first piece can touch the ground, if another piece touches the ground the player looses and the match/game is over.
@@ -21,9 +32,9 @@ godot --path . "res://main.tscn"
 ## Current project status
 
 - GitHub remote: [arjuna-dev/stackem](https://github.com/arjuna-dev/stackem)
-- Current asset flow is implemented in [main.gd](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/main.gd).
-- The current local asset list is defined in [utils/available_objects.gd](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/utils/available_objects.gd).
-- The repo contains local collision-generation experiments in [../collision-experiments](/Users/alejandrocamus/Documents/dev/stack'em/collision-experiments).
+- Current asset flow is implemented in [main.gd](main.gd).
+- The current local asset list is defined in [utils/available_objects.gd](utils/available_objects.gd).
+- The repo contains local collision-generation experiments in [collision experiments](collision-experiments/).
 
 ## Working plan
 
@@ -554,7 +565,7 @@ state.
 
 ## Running
 
-Android install and debug shortcuts are also listed in [cheatsheet.md](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/cheatsheet.md).
+Android install and debug shortcuts are also listed in [cheatsheet.md](cheatsheet.md).
 
 ```bash
 adb install "stack'em.apk"
@@ -700,12 +711,12 @@ The decomposition tools mentioned there were:
 
 ## Repo evidence related to that workflow
 
-- [Horse-coacd.glb](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/Horse-coacd.glb)
-- [Horse.tscn](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/Horse.tscn)
-- [main.tscn](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/main.tscn)
-- [../collision-experiments](/Users/alejandrocamus/Documents/dev/stack'em/collision-experiments)
+- [Horse-coacd.glb](Horse-coacd.glb)
+- [Horse.tscn](Horse.tscn)
+- [main.tscn](main.tscn)
+- [collision experiments](collision-experiments/)
 
-The current local uncommitted collision experiment in `main.tscn` contains a large set of `ConvexPolygonShape3D` pieces under a `RigidBody3D`, which matches the recovered workflow above.
+The included experiment files preserve earlier collision tests and generated models.
 
 ## Automated 3D asset pipeline
 
@@ -715,7 +726,7 @@ We vendored a cleaned-up version of the Blender script originally referenced her
 
 Local copy:
 
-- [scripts/process_decomposed_meshes.py](/Users/alejandrocamus/Documents/dev/stack'em/stack'em/scripts/process_decomposed_meshes.py)
+- [scripts/process_decomposed_meshes.py](scripts/process_decomposed_meshes.py)
 
 The pipeline now runs end-to-end from the CLI and supports one asset or a batch:
 
@@ -734,6 +745,13 @@ At runtime, `obj_x.gd` finds the tagged hull meshes, turns them into
 geometry, and disables the placeholder box collision.
 
 ### Example CLI usage
+
+Install Blender, the CoACD command line tool, and Godot, and make them available
+on your PATH. On macOS, the script can also find Blender and Godot in
+`/Applications`. Use `--blender`, `--coacd`, or `--godot` to select a specific
+executable. The included animal pack is the default source. For other models,
+provide a source root with matching `GLTF/<name>.glb` and `OBJ/<name>.obj`
+files using `--source-root`.
 
 Build all animals:
 
