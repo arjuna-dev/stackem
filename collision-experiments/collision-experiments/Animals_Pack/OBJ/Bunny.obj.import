@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://b6rudhbg20k5m"
+path="res://.godot/imported/Bunny.obj-778d5acaab507a7f94b1a9ee08dbc58e.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Bunny.obj-778d5acaab507a7f94b1a9ee08dbc58e.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/Bunny.obj"
+dest_files=["res://.godot/imported/Bunny.obj-778d5acaab507a7f94b1a9ee08dbc58e.mesh", "res://.godot/imported/Bunny.obj-778d5acaab507a7f94b1a9ee08dbc58e.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

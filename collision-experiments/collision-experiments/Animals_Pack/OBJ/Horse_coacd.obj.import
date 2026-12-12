@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://yj76j5wfcoxg"
+path="res://.godot/imported/Horse_coacd.obj-9f87a6b5ea50f06f87b60d8c9751974c.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Horse_coacd.obj-9f87a6b5ea50f06f87b60d8c9751974c.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/Horse_coacd.obj"
+dest_files=["res://.godot/imported/Horse_coacd.obj-9f87a6b5ea50f06f87b60d8c9751974c.mesh", "res://.godot/imported/Horse_coacd.obj-9f87a6b5ea50f06f87b60d8c9751974c.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

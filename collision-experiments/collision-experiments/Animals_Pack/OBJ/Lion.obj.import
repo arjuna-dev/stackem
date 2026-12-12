@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cwveft17nf8m5"
+path="res://.godot/imported/Lion.obj-a85a8252d5ed37a1bafedaaaed0b8cfa.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Lion.obj-a85a8252d5ed37a1bafedaaaed0b8cfa.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/Lion.obj"
+dest_files=["res://.godot/imported/Lion.obj-a85a8252d5ed37a1bafedaaaed0b8cfa.mesh", "res://.godot/imported/Lion.obj-a85a8252d5ed37a1bafedaaaed0b8cfa.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

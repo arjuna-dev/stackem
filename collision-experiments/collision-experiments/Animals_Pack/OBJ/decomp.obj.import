@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://b450r87y5uwrh"
+path="res://.godot/imported/decomp.obj-a0309cb583a4f75ebf5a5f6112d41851.mesh"
+
+[deps]
+
+files=["res://.godot/imported/decomp.obj-a0309cb583a4f75ebf5a5f6112d41851.mesh"]
+
+source_file="res://collision-experiments/Animals_Pack/OBJ/decomp.obj"
+dest_files=["res://.godot/imported/decomp.obj-a0309cb583a4f75ebf5a5f6112d41851.mesh", "res://.godot/imported/decomp.obj-a0309cb583a4f75ebf5a5f6112d41851.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false
