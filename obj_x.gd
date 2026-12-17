@@ -36,6 +36,11 @@ var has_contacted = false
 var piece_name = "Unknown piece"
 var density_kg_m3 = 1040.0
 var face_snapping = false
+var infinite_piece := false
+var solo_experiment := false
+var solid_volume := 0.0
+var restore_until := -1
+var load_pose: Transform3D
 var stackem_physics_material: PhysicsMaterial
 var plane_25d_enabled = false
 var gameplay_plane_depth = 0.0
@@ -179,11 +184,44 @@ func _mesh_volume(mesh: ArrayMesh, transform: Transform3D) -> float:
 
 
 func _recalculate_mass() -> void:
-	mass = maxf(_estimate_collision_volume() * density_kg_m3, 0.05)
+	var volume = solid_volume if infinite_piece and solid_volume > 0 else _estimate_collision_volume()
+	mass = maxf(volume * density_kg_m3, 0.05)
+	if infinite_piece and not solo_experiment:
+		# Preserve relative weight but soften extreme ratios on thin supports.
+		mass = 4000.0 * pow(mass / 4000.0, 0.75)
+
+
+# Integrate uniform solids from the closed triangles of each convex part.
+# The debug wireframe used by the general mass estimate has no solid faces.
+func _measure_solid(parts: Array[MeshInstance3D]) -> void:
+	var moment := Vector3.ZERO
+	solid_volume = 0.0
+	for part in parts:
+		var faces := part.mesh.get_faces()
+		if faces.is_empty():
+			continue
+		var tr := global_transform.affine_inverse() * part.global_transform
+		var inside := Vector3.ZERO
+		for vertex in faces:
+			inside += vertex
+		inside = tr * (inside / faces.size())
+		for i in range(0, faces.size(), 3):
+			var a := tr * faces[i]
+			var b := tr * faces[i+1]
+			var c := tr * faces[i+2]
+			var volume := absf((a-inside).dot((b-inside).cross(c-inside))) / 6.0
+			moment += (inside + a + b + c) * (volume * 0.25)
+			solid_volume += volume
+	if solid_volume > 0:
+		center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
+		center_of_mass = moment / solid_volume
+
 
 func _install_downloaded_collisions(root: Node) -> int:
 	var collision_meshes: Array[MeshInstance3D] = []
 	_find_collision_meshes(root, collision_meshes)
+	if infinite_piece:
+		_measure_solid(collision_meshes)
 
 	for mesh_instance in collision_meshes:
 		if mesh_instance.mesh == null:
@@ -194,6 +232,8 @@ func _install_downloaded_collisions(root: Node) -> int:
 		collision_shape.shape = mesh_instance.mesh.create_convex_shape()
 		collision_shape.transform = global_transform.affine_inverse() * mesh_instance.global_transform
 		add_child(collision_shape)
+		if infinite_piece:
+			_add_face_contacts(collision_shape)
 		mesh_instance.visible = false
 		mesh_instance.queue_free()
 
@@ -203,13 +243,67 @@ func _install_downloaded_collisions(root: Node) -> int:
 			installed_count += 1
 	return installed_count
 
+# Sample just inside the perimeter of the two broad stacking faces.
+# A single hull can alternate contacts between opposite edges each tick.
+func _add_face_contacts(hull: CollisionShape3D) -> void:
+	var axis := preload("res://scripts/infinite_faces.gd").preferred_axis(self)
+	var pad := SphereShape3D.new()
+	pad.radius = 0.004
+	for sign_y in [-1, 1]:
+		var normal: Vector3 = hull.transform.basis.inverse() * axis * sign_y
+		var high := -INF
+		for v in hull.shape.points:
+			high = maxf(high, v.dot(normal))
+		var points := PackedVector3Array()
+		var center := Vector3.ZERO
+		for v in hull.shape.points:
+			if high - v.dot(normal) < 0.002:
+				points.append(v)
+				center += v
+		if points.size() < 3:
+			continue
+		center /= points.size()
+		for v in points:
+			var inset := v.lerp(center, 0.14)
+			_add_contact(hull, pad, inset)
+			# The ends of the long beam often both overhang its support.
+			if piece_name == "Beam":
+				_add_contact(hull, pad, Vector3(inset.x * 0.35, inset.y, inset.z))
+
+
+func _add_contact(hull: CollisionShape3D, pad: SphereShape3D, at: Vector3) -> void:
+	var point := CollisionShape3D.new()
+	point.shape = pad
+	point.transform = hull.transform.translated_local(at)
+	add_child(point)
+
+
 func _find_collision_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D and node.name.to_lower().ends_with("-convcolonly"):
 		result.append(node)
 	for child in node.get_children():
 		_find_collision_meshes(child, result)
 
+func bottom_offset(basis: Basis) -> float:
+	var low := INF
+	for part in get_children():
+		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
+			for point in part.shape.points:
+				low = minf(low, (basis * (part.transform * point)).y)
+	return low
+
+
 func get_world_top_y() -> float:
+	# Rotated polyhedra often have empty space at the corners of their AABB.
+	if infinite_piece:
+		var high := -INF
+		for part in get_children():
+			if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
+				var tr: Transform3D = part.global_transform
+				for point in part.shape.points:
+					high = maxf(high, (tr * point).y)
+		if is_finite(high):
+			return high
 	return get_world_bounds(global_transform).end.y
 
 
@@ -334,7 +428,12 @@ func _physics_process(delta):
 				rotate(forward, -rotation_speed)
 				transform_changed = true
 		if Input.is_action_just_pressed("drop_object"):
+			# Simultaneous rotation and release bypass the normal movement pass.
+			if solo_experiment and transform_changed:
+				apply_manual_transform(global_transform)
 			_on_drop_button_pressed()
+			if is_dropped or not input_enabled:
+				return
 			
 		move_vector = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 		input_vector.x += move_vector.x
@@ -378,6 +477,8 @@ func commit_drop():
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	ray_cast.visible = false
+	if solo_experiment:
+		ray_cast.enabled = false
 	ray_cast.set_process(false)
 	if transform_gizmo:
 		transform_gizmo.set_selected(false)
@@ -408,3 +509,13 @@ func _on_body_entered(body: Node) -> void:
 		return
 	has_contacted = true
 	first_contact.emit()
+
+# A new physics world can wake a sleeping island while creating contacts.
+# Initialize its saved rest state once. A real drop cancels this immediately.
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if Engine.get_physics_frames() <= restore_until:
+		restore_until = -1
+		state.transform = load_pose
+		state.linear_velocity = Vector3.ZERO
+		state.angular_velocity = Vector3.ZERO
+		state.sleeping = true

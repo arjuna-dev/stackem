@@ -1,0 +1,11 @@
+[
+  {"height_cm": 0, "support": 0.0, "pieces": ["Rectangular slab", "Hexagonal slab", "Octagonal slab"]},
+  {"height_cm": 0, "support": 0.48, "pieces": ["Cube"]},
+  {"height_cm": 400, "support": 0.48, "pieces": ["Octagonal prism", "Hexagonal prism", "Cylinder", "Decagonal prism", "square prism"]},
+  {"height_cm": 900, "support": 0.57, "pieces": ["Pentagonal prism", "Brick", "square antiprism", "truncated cube", "pentagonal antiprism", "octagonal antiprism"]},
+  {"height_cm": 1800, "support": 0.65, "pieces": ["Beam", "Triangular prism", "cross prism", "hexagonal antiprism"]},
+  {"height_cm": 3300, "support": 0.65, "pieces": ["rhombicuboctahedron", "truncated cuboctahedron", "square cupola", "pentagonal cupola"]},
+  {"height_cm": 5200, "support": 0.76, "pieces": ["star prism", "hexagrammic prism", "cuboctahedron", "truncated octahedron"]},
+  {"height_cm": 8000, "support": 0.76, "pieces": ["dodecahedron", "octahedron", "truncated hexagonal pyramid", "snub cube"]},
+  {"height_cm": 11500, "support": 0.76, "pieces": ["truncated dodecahedron", "icosidodecahedron", "rhombic dodecahedron"]}
+]

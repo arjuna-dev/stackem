@@ -54,6 +54,7 @@ async def match(mode, size):
                 result = await read(group[-1],phase="finished")
                 assert "P0 stacked all 20" in result["result"]
             else:
+                await send(group[0],"settled",count=21,height=3000,attempt=0)
                 for count in range(1,11):
                     await send(group[1],"settled",count=count,height=250*count,attempt=0)
                 await send(group[1],"lost",attempt=0)
@@ -61,7 +62,8 @@ async def match(mode, size):
                     await send(group[2],"lost",attempt=attempt)
                 result = await read(group[0],phase="finished")
                 assert 119 <= time.monotonic()-start <= 126
-                assert result["result"] == "Winner: P1" and result["players"][2]["lives"] == 0, result
+                assert result["players"][0]["current"] == 21 and result["players"][0]["attempt"] == 0
+                assert result["result"] == "Winner: P0" and result["players"][2]["lives"] == 0, result
         else:
             for revision in range(20):
                 i = next(i for i,p in enumerate(state["players"]) if p["id"]==state["turn"])

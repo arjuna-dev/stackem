@@ -8,6 +8,21 @@ const EDGE_NORMAL_DOT_THRESHOLD := 0.92
 const EDGE_LINE_OFFSET_SCALE := 1.003
 
 
+static func create_infinite(piece_name: String) -> Node3D:
+	var model := create(piece_name)
+	if piece_name.to_lower() == "cross prism":
+		# Split the visible cross into three non-overlapping bars. One hull
+		# would put invisible diagonal ramps across the four inside corners.
+		for child in model.get_children():
+			if child.name.ends_with("-convcolonly"):
+				child.free()
+		for side in [-1, 0, 1]:
+			var bar := BoxMesh.new()
+			bar.size = Vector3(0.7, 2.2, 0.7) if side == 0 else Vector3(0.75, 0.7, 0.7)
+			_add_collision(model, bar, Transform3D(Basis.IDENTITY, Vector3(side * 0.725, 0, 0)), "arm_%d" % side)
+	return model
+
+
 static func create(piece_name: String) -> Node3D:
 	var root = Node3D.new()
 	root.name = piece_name
@@ -137,6 +152,11 @@ static func _add_collision(root: Node3D, mesh: Mesh, transform: Transform3D, pie
 
 static func _special_mesh_for(piece_name: String) -> ArrayMesh:
 	var name = piece_name.to_lower()
+	# Low-profile Infinite alternatives with a broad flat face on both sides.
+	if name == "hexagonal slab":
+		return _build_prism(6, 1.4, 0.55)
+	if name == "octagonal slab":
+		return _build_prism(8, 1.3, 0.55)
 	var curved = _curved_mesh_for(name)
 	if curved != null:
 		return curved

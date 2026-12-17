@@ -1,7 +1,7 @@
 extends CanvasLayer
 
 signal try_piece_requested(piece_name: String)
-signal local_game_requested
+signal local_game_requested(version: int)
 signal campaign_level_requested(level_index: int, piece_order: Array)
 signal online_mode_requested(mode_index: int)
 signal ui_sfx_requested(name: String)
@@ -32,10 +32,15 @@ func _ready() -> void:
 		config.save(SETTINGS)
 	)
 	$Backdrop/Panel/Content/QuickPlay/Library.pressed.connect(open_library)
-	$Backdrop/Panel/Content/LocalGame.pressed.connect(
+	$Backdrop/Panel/Content/Infinite/LocalGame.pressed.connect(
 		func():
 			ui_sfx_requested.emit("select")
-			local_game_requested.emit()
+			local_game_requested.emit(1)
+	)
+	$Backdrop/Panel/Content/Infinite/V2.pressed.connect(
+		func():
+			ui_sfx_requested.emit("select")
+			local_game_requested.emit(2)
 	)
 	main_content.get_node("Multiplayer").pressed.connect(func():
 		main_content.get_node("Options").hide()
@@ -94,7 +99,7 @@ func _request_online_mode(index: int) -> void:
 func show_main_menu() -> void:
 	main_content.visible = true
 	level_content.visible = false
-	$Backdrop/Panel/Content/LocalGame.grab_focus.call_deferred()
+	$Backdrop/Panel/Content/Infinite/LocalGame.grab_focus.call_deferred()
 
 
 func show_campaign_levels(completed_level_count := 0) -> void:

@@ -50,10 +50,21 @@ theme_type_variation = &"MutedLabel"
 text = "Choose a game. Build a tower. Keep it standing."
 autowrap_mode = 2
 
-[node name="LocalGame" type="Button" parent="Backdrop/Panel/Content"]
+[node name="Infinite" type="HBoxContainer" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+
+[node name="LocalGame" type="Button" parent="Backdrop/Panel/Content/Infinite"]
+size_flags_horizontal = 3
 layout_mode = 2
 custom_minimum_size = Vector2(0, 78)
-text = "Infinite   ·   Random pieces and global high scores"
+text = "Infinite V1"
+theme_type_variation = &"PrimaryButton"
+
+[node name="V2" type="Button" parent="Backdrop/Panel/Content/Infinite"]
+size_flags_horizontal = 3
+layout_mode = 2
+custom_minimum_size = Vector2(0, 78)
+text = "Infinite V2"
 theme_type_variation = &"PrimaryButton"
 
 [node name="Campaign" type="Button" parent="Backdrop/Panel/Content"]

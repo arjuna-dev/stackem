@@ -3,6 +3,7 @@ extends Node3D
 const Factory = preload("res://native_piece_factory.gd")
 const PAD_HEIGHT = 0.32
 var game
+var refill_enabled := false
 var waiting := {}
 var busy := false
 var zones: Array
@@ -38,6 +39,12 @@ func setup(owner_game, areas: Array) -> void:
 	game.camera.focus_position = Vector3(0, 1, 0)
 	game.camera.size = 37 if game.piece_queue.size() > 12 else 31
 	game.camera._update_camera()
+	_fill_ground()
+	game.piece_name_label.text = "Click a piece, then drop it on a glowing base"
+	game.drop_hud_button.disabled = true
+
+
+func _fill_ground() -> void:
 	for index in game.piece_queue.size():
 		game.current_asset = game.piece_queue[index]
 		var piece = game.create_stackable_object(false)
@@ -53,8 +60,6 @@ func setup(owner_game, areas: Array) -> void:
 		piece.collision_layer = 2
 		piece.collision_mask = 0
 		waiting[piece] = index
-	game.piece_name_label.text = "Click a piece, then drop it on a glowing base"
-	game.drop_hud_button.disabled = true
 
 
 func pick(screen: Vector2) -> void:
@@ -115,6 +120,8 @@ func landed() -> void:
 	busy = false
 	game.piece_name_label.text = "Click the next piece"
 	var height = maxi(0, game.get_tower_height_cm() - 32)
+	if refill_enabled and waiting.is_empty():
+		_fill_ground()
 	game.stack_settled.emit(game.dropped_count, height)
 	if game.local_mode == "campaign":
 		if height >= game.campaign_target_cm:

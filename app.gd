@@ -15,16 +15,18 @@ var completed_campaign_levels = 0
 var current_piece_order: Array = []
 
 
+var infinite_menu = preload("res://frontend/menu/infinite_menu.gd").new()
 var arena = preload("res://frontend/multiplayer/arena.gd").new()
 
 
 func _ready() -> void:
 	add_child(arena)
+	add_child(infinite_menu)
 	$LeaderboardPanel.connect_arena(arena)
 	menu.get_node("Backdrop/Panel/Content/QuickPlay/Screen").pressed.connect(_toggle_screen)
 	login.continue_requested.connect(_enter_game)
 	menu.try_piece_requested.connect(_try_piece)
-	menu.local_game_requested.connect(_start_local_game)
+	menu.local_game_requested.connect(infinite_menu.choose)
 	menu.campaign_level_requested.connect(_start_campaign_level)
 	menu.online_mode_requested.connect(_open_online_mode)
 	menu.ui_sfx_requested.connect(_play_ui_sfx)
@@ -108,7 +110,16 @@ func _replace_game(
 	game.mouse_controls = menu.gizmo.button_pressed
 	add_child(game)
 	if mode == "infinite":
-		game.stack_settled.connect(func(_count, height): arena.submit(height))
+		game.run.variant = infinite_menu.variant
+		var scope := "infinite_v%d" % game.run.variant
+		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
+		game.stack_settled.connect(func(count, height):
+			if height >= game.run.CAP_CM:
+				arena.record_result(scope, count, height)
+		)
+		game.tower_lost.connect(func(_reason):
+			arena.record_result(scope, game.run.count, game.best_height)
+		)
 	game.exit_requested.connect(_exit_to_menu)
 	game.restart_requested.connect(_restart_game)
 	game.campaign_level_completed.connect(_on_campaign_level_completed)

@@ -20,6 +20,20 @@ func wait_until(condition: Callable, message: String, seconds := 6.0) -> void:
 		await process_frame
 
 
+func capture(client, filename: String) -> void:
+	var folder := OS.get_environment("STACKEM_CAPTURE")
+	if folder.is_empty():
+		return
+	var vp = client.app.get_parent()
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for frame in 5:
+		await RenderingServer.frame_post_draw
+	var image = vp.get_texture().get_image()
+	image.save_png(folder.path_join(filename))
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	await process_frame
+
+
 func run() -> void:
 	if OS.get_environment("STACKEM_URL").is_empty():
 		push_error("Set STACKEM_URL to a test server.")
@@ -39,19 +53,46 @@ func run() -> void:
 		clients.append(client)
 	var a = clients[0]
 	var b = clients[1]
-	a.app._start_local_game()
-	await process_frame
-	await process_frame
-	var solo = a.app.get_node("Main")
-	var first = solo.current_stackable
-	solo._request_drop()
-	await wait_until(func():return solo.current_stackable != first, "Missing random successor")
-	await wait_until(func():return solo.best_height > 0 and a.config.get_value("user","pending",0) == 0, "No Infinite score", 22.0)
-	b.send({"action":"scores"})
-	await wait_until(func():return scores.any(func(r):return r.username=="Tester0" and r.score >= solo.best_height), "Missing remote score")
-	print("Infinite and shared scoreboard passed")
-	a.app._exit_to_menu()
-	await process_frame
+	var save = preload("res://scripts/infinite_save.gd")
+	var menu = a.app.infinite_menu
+	var buttons = a.app.menu.main_content.get_node("Infinite")
+	for version in [1,2]:
+		assert(not FileAccess.file_exists(save.slot(version)))
+		var button = buttons.get_child(version-1)
+		assert(button.text=="Infinite V%d" % version)
+		button.pressed.emit()
+		await process_frame
+		await process_frame
+		var solo = a.app.get_node("Main")
+		assert(solo.run.variant==version)
+		var first = solo.current_stackable
+		var axis = solo.Faces.preferred_axis(first)
+		first.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.ZERO))
+		solo._request_drop()
+		await wait_until(func():return solo.current_stackable != first, "Missing random successor")
+		assert(solo.stats_label.text == "HEIGHT  %.2f m" % (solo.best_height/100.0))
+		await capture(a,"solo.png")
+		solo.get_node("GameHUD/ExitButton").pressed.emit()
+		assert(paused and menu.visible)
+		menu.body.get_child(3).pressed.emit()
+		await process_frame
+		assert(not paused and FileAccess.file_exists(save.slot(version)))
+	for version in [1,2]:
+		buttons.get_child(version-1).pressed.emit()
+		assert(menu.visible and menu.body.get_child(2).text == "Continue")
+		menu.body.get_child(2).pressed.emit()
+		assert(not paused and not FileAccess.file_exists(save.slot(version)))
+		var solo = a.app.get_node("Main")
+		assert(solo.run.count == 1 and solo.run.variant == version)
+		solo._fail_local_game("test")
+		assert(a.config.get_value("infinite_v%d" % version,"last_height_cm")==solo.best_height)
+		assert(a.config.get_value("user","pending",0)==0)
+		a.app._exit_to_menu()
+		await process_frame
+	print("Both solo buttons, independent saves and local results passed")
+	if "--solo-only" in OS.get_cmdline_user_args():
+		quit()
+		return
 	for mode in [0,1,2,3]:
 		a.app._open_online_mode(mode)
 		b.app._open_online_mode(mode)
@@ -63,19 +104,50 @@ func run() -> void:
 		a.start_button.pressed.emit()
 		await wait_until(func():return a.phase=="playing" and b.phase=="playing","Start failed")
 		if mode in [0,3]:
+			if mode == 0:
+				a.game.get_node("GameHUD/PhysicsPanel/Controls/Friction").value = 0.65
+				var opening = a.game.current_stackable
+				opening.apply_manual_transform(Transform3D(Basis.IDENTITY, opening.position))
 			a.game._request_drop()
 			await wait_until(func():return a.revision==1 and b.revision==1, "Turn did not advance", 19.0)
 			if not b.game.local_turn or a.game.current_asset != b.game.current_asset:
 				push_error("Different shared boards")
 				quit(1)
 				return
+			if mode == 0:
+				for client in [a,b]:
+					assert(is_equal_approx(client.game.stackable_objects[0].physics_material_override.friction,0.65))
+				await capture(b,"coop-opening.png")
+				for index in range(1, 13):
+					var actor = a if a.game.local_turn else b
+					var active = actor.game.current_stackable
+					assert(active.piece_name != actor.game.stackable_objects[-2].piece_name)
+					assert(a.game.current_stackable.global_transform.is_equal_approx(b.game.current_stackable.global_transform))
+					var axis = actor.game.Faces.preferred_axis(active)
+					active.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.ZERO))
+					actor.game._request_drop()
+					await wait_until(func():return a.revision==index+1 and b.revision==index+1, "Coop did not advance", 18.0)
+					print("Cooperative turn ", index+1, " settled")
+				assert(a.game.anchored_count == 1 and b.game.run.count == 13)
+				for client in [a,b]:
+					for index in 13:
+						assert(client.game.stackable_objects[index].freeze == (index == 0))
+				assert(a.game.stats_label.text == b.game.stats_label.text)
+				assert(a.game.stats_label.text == "HEIGHT  %.2f m" % (a.game.best_height/100.0))
+				await capture(b,"coop.png")
+				print("13 alternating cooperative placements, 12 active")
 			var piece = b.game.current_stackable
 			var tr = piece.global_transform
+			if mode == 0:
+				tr.basis = Basis(Vector3.RIGHT,deg_to_rad(47))
 			tr.origin.x = 10
 			piece.apply_manual_transform(tr)
+			var final_height = b.game.best_height
 			b.game._request_drop()
 			if mode == 0:
-				await wait_until(func():return a.phase=="finished" and b.phase=="finished", "Cooperative collapse failed")
+				await wait_until(func():return a.phase=="finished" and b.phase=="finished", "Cooperative collapse failed", 20.0)
+				assert(b.config.get_value("coop","last_height_cm") == final_height)
+				assert("%.2f m" % (final_height/100.0) in b.heading.text)
 			else:
 				await wait_until(func():return a.revision==2 and b.revision==2 and "2 lives" in a.hud.text, "No life lost")
 		else:

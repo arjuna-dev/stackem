@@ -13,10 +13,51 @@ pipeline reads it directly. See the automated 3D asset pipeline section below.
 
 ## Game modes
 
-**Infinite** draws a random shape each turn. Only the first piece may touch
-the floor. The game sends your highest settled height to the shared server.
-The leaderboard keeps the best result per local player identity. If the
-server is unavailable, the game saves the highest pending score and retries.
+**Infinite V1** keeps the newest 18 settled pieces dynamic and the latest
+40 in the scene. Earlier poses are archived. **Infinite V2** retains every
+body and uses the original ground coordinate system. Sleeping bodies wake
+on contact. Very tall V2 towers can slow sharply on impact or collapse.
+
+Both solo tests use full gravity, geometry-based mass and center of gravity,
+0.45 default friction and the same 39-shape pool. Support area and drift
+over the latest 18 placements limit which shapes can appear. Slabs remain
+available for narrow surfaces. As the count grows, smaller faces and
+irregular solids become more likely. The selector avoids immediate repeats.
+
+Rotate with the arrows, move with WASD, raise with R and drop with Space
+at any angle. F lowers a piece within its remaining allowance. The same
+limits apply to the mouse handles. Starting angles and horizontal offsets
+(up to 3.25 m) use their full range from the first piece. The vertical
+gap interpolates between these checkpoints in `scripts/solo_infinite.gd`.
+
+| Settled pieces | Starting gap | Minimum gap |
+|---:|---:|---:|
+| 0 | 1.80 m | 0.20 m |
+| 10 | 2.00 m | 0.45 m |
+| 25 | 2.25 m | 0.84 m |
+| 50 | 2.53 m | 1.36 m |
+| 100 | 2.84 m | 2.10 m |
+| 250+ | 3.25 m | 3.25 m |
+
+From piece 251 onward you can still raise the piece, but you cannot lower
+it again. Only the first piece may touch the floor.
+
+Press Esc or Pause between drops for **Save & Quit**. Each button has its
+own local Continue slot and local results. Neither version submits scores
+to the shared leaderboard. Continuing consumes the save. A crash after
+that point loses the run unless saved again. The older `user://infinite.run`
+slot stays untouched and is not offered by either experimental button.
+
+**Infinite Together** retains the original 12 dynamic pieces, 40-piece
+window, softened mass ratios, 34 shapes and height-based unlocks. It has
+no save option. Both solo experiments and Together share the scoring rules.
+
+The upper-left HEIGHT score is the highest confirmed settled height,
+rounded to the nearest centimetre, shown in metres. ELITE appears only
+on the first exact score of 1,337.00 m and disappears on the next settled
+placement, even when the score stays the same. Skipping that height skips
+the badge. The run ends successfully at or above 9,999.00 m and retains
+the full result. Neither milestone depends on the number of pieces.
 
 **Campaign** has five terrain layouts. Click a piece, move it above the
 glowing base or tower and press Space. A released piece touching the dark
@@ -30,7 +71,7 @@ press Start when friends have joined. Everyone must use the same server.
   and two minutes. Placing all 20 wins immediately. Otherwise the highest
   piece count reached wins, with maximum height breaking ties.
 - Highest tower uses the same layout, lives and clock. Only the best
-  settled height matters. A complete set starts a fresh attempt.
+  settled height matters. After every 20 placements the ground refills with the same set while the tower stays in place.
 - Last standing uses one tower and two to four players. A collapse costs
   the active player one of three lives. The last remaining player wins.
 
@@ -55,7 +96,24 @@ account integration. It does not host these four modes.
 
 ## Testing gameplay
 
+Run `godot --headless --fixed-fps 60 -s scripts/validate_solo_versions.gd`
+for the experimental solo modes. For synthetic performance measurements,
+run `VERSION=2 COUNT=1000 godot -s scripts/benchmark_solo.gd` and repeat
+with VERSION=1. This constructs an ideal cube stack and measures idle,
+save, load and impact costs. It does not simulate building the whole stack.
+The older Infinite tests below cover the original rules.
+
 Run `godot --headless --fixed-fps 60 -s scripts/validate_terrain.gd`.
+For 100 centered drops using the rotation controls and lowering each piece, run
+`godot --headless --fixed-fps 60 -s scripts/validate_tall_infinite.gd`.
+Append `-- --full` to try 1,338 placements or `-- --cap` to attempt 9,999 metres. Run `validate_infinite_limits.gd` for
+short boundary fixtures, `validate_infinite_restore.gd` for a temporary
+single-use slot and `validate_infinite_progression.gd` for shape trials.
+Run `validate_infinite_spawn.gd` for selection, camera framing, offsets,
+sliding, tipping and impact response in both Infinite modes.
+`survey_infinite_faces.gd` measures candidate orientations for all models.
+With the server dependencies available, `python3 scripts/verify_infinite.py`
+tests score and turn limits using synthetic poses.
 For network tests use a separate test database and port. Point
 `STACKEM_URL` at that server, then run `uv run scripts/verify_arena.py`
 and `godot --headless -s scripts/validate_arena.gd` with an isolated user
@@ -631,7 +689,7 @@ adb logcat -s godot
   and the Left and Right arrows to rotate.
 - Hold Command to double piece movement from 6 to 12 metres per second
   and rotation from 90 to 180 degrees per second.
-- Space drops the piece. Esc leaves solo play and returns to the menu.
+- Space drops the piece. Esc pauses Infinite and leaves other solo modes.
 - Trackpad pinch or the mouse wheel zooms. Two-finger movement or
   middle-mouse drag orbits fully around the current active piece,
   `Shift` + gesture or `Shift` + middle-mouse drag pans, and double
@@ -639,7 +697,7 @@ adb logcat -s godot
 - Mouse handles are off by default. Enable them under Settings to drag
   and rotate the selected piece. Trackpad gestures work independently.
 - F11 toggles full screen. Esc closes the current screen.
-- Infinite gives control of the next piece on contact. In terrain modes
+- Infinite gives control of the next piece after settling. In terrain modes
   click another piece after the previous drop settles.
 
 ## Audio
@@ -833,7 +891,7 @@ Open **Piece library** from the main menu to browse and search all 206 shapes.
 Drag to rotate the preview and scroll to zoom. **Play this piece first** starts
 a 3D game with the selected shape. Esc brings you back to that preview.
 
-Infinite draws from the full catalog. The campaign uses explicit layouts
+Infinite uses the flat-faced subset in `infinite_pieces.json`. The campaign uses explicit layouts
 in `game_levels.gd`. The room server sends a common order for races.
 
 The animal models remain available for separate asset experiments.

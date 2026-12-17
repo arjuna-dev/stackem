@@ -175,6 +175,14 @@ func send(data: Dictionary) -> void:
 		_offline()
 
 
+func record_result(scope: String, count: int, height: int) -> void:
+	config.set_value(scope, "last_count", count)
+	config.set_value(scope, "last_height_cm", height)
+	config.set_value(scope, "best_height_cm", maxi(height, config.get_value(scope, "best_height_cm", 0)))
+	if config.save(PROFILE) != OK:
+		push_warning("Unable to store the final Infinite score.")
+
+
 func submit(height: int) -> void:
 	if height <= 0:
 		return
@@ -278,6 +286,8 @@ func _state(data: Dictionary) -> void:
 		lobby.text = "Share the code with friends on this server.\n" + "    /    ".join(names)
 		return
 	if phase == "finished":
+		if mode == "coop":
+			record_result("coop", int(data.get("settled_count",0)), int(data.best))
 		hud.hide()
 		panel.show()
 		start_button.hide()
@@ -298,6 +308,7 @@ func _state(data: Dictionary) -> void:
 			if me.lives > 0:
 				_new_game()
 				game.start_local_game("race",0,0,order)
+				game.terrain.refill_enabled = mode == "height"
 				game.stack_settled.connect(_race_settled)
 			elif is_instance_valid(game):
 				game._fail_local_game("Out of lives")
@@ -306,10 +317,14 @@ func _state(data: Dictionary) -> void:
 			hud.text += "\nOut of lives. Waiting for results."
 		return
 	hud.text = "Turn: %s     Best: %.2f m\n%s" % [active,data.best/100.0,"    /    ".join(names)]
+	if mode == "coop":
+		hud.text = "Turn: %s\n%s" % [active, "    /    ".join(names)]
 	if data.has("start") or data.has("tower"):
 		_new_game()
-		game.begin_shared(data.get("tower",[]), order[0], pid == data.turn, self)
+		game.begin_shared(data.get("tower",[]), order[0], pid == data.turn, self, mode == "coop", int(data.get("settled_count", -1)), int(data.get("origin_y",0)), int(data.best), int(data.get("elite_at",0)))
 	elif data.has("drop") and is_instance_valid(game):
+		if game.infinite_together and data.drop.has("physics"):
+			game.run.apply_physics(game.current_stackable, data.drop.physics)
 		game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.drop))
 		game.current_stackable.commit_drop()
 		if pid == data.turn:
@@ -337,21 +352,35 @@ func request_local_drop(_index, _asset, transform) -> void:
 	if not game.round_locked and game.local_turn:
 		game.round_locked = true
 		game.current_stackable.set_input_enabled(false)
-		send({"action":"drop","pose":game._transform_to_dictionary(transform),"revision":revision})
+		var pose = game._transform_to_dictionary(transform)
+		if game.infinite_together:
+			pose.physics = game.run.physics(game.current_stackable)
+		send({"action":"drop","pose":pose,"revision":revision})
 
 
 func _settle_shared(board, turn: int) -> void:
 	var stable = 0
-	for frame in 900:
+	for frame in (15 * Engine.physics_ticks_per_second if board.infinite_together else 900):
 		await get_tree().physics_frame
 		if not is_instance_valid(board) or game != board or board.game_over or revision != turn:
 			return
-		stable = stable + 1 if board.current_stackable.has_contacted and board.is_tower_settled(0.22) else 0
-		if stable >= 25:
+		if not board.current_stackable.has_contacted:
+			continue
+		stable = stable + 1 if board.is_tower_settled(0.22) else 0
+		if (board.run.settled(board) if board.infinite_together else stable >= 25):
+			if board.infinite_together:
+				board.secure_settled_layers(board.dropped_count)
 			var poses = []
 			for piece in board.stackable_objects:
-				poses.append(board._transform_to_dictionary(piece.global_transform))
-			send({"action":"settled","revision":turn,"height":board.get_tower_height_cm(),"poses":poses})
+				var pose = board._transform_to_dictionary(piece.global_transform)
+				if board.infinite_together and not piece.freeze:
+					pose.physics = board.run.physics(piece)
+				poses.append(pose)
+			var message = {"action":"settled","revision":turn,"height":board.get_tower_height_cm(),"poses":poses}
+			if board.infinite_together:
+				message.origin_y = board.run.origin_y
+				message.support = board.Faces.available(board)
+			send(message)
 			return
 	_lost("Unstable tower")
 

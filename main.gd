@@ -8,7 +8,15 @@ var best_height := 0
 var network_round := false
 var local_turn := false
 var round_locked := false
-const Catalog = preload("res://native_piece_catalog.gd")
+const Solo = preload("res://scripts/solo_infinite.gd")
+const Faces = preload("res://scripts/infinite_faces.gd")
+const INFINITE_TIERS = preload("res://infinite_pieces.json")
+var infinite_together := false
+const InfiniteTower = preload("res://scripts/infinite_tower.gd")
+var run = InfiniteTower.new()
+var anchored_count := 0
+var anchored_top := 0.0
+signal pause_requested
 signal exit_requested
 signal restart_requested
 signal campaign_level_completed(level_number: int)
@@ -75,7 +83,7 @@ func _ready():
 	start_button.pressed.connect(start_local_game)
 	drop_hud_button.pressed.connect(_request_drop)
 	$GameHUD/RestartButton.pressed.connect(func(): restart_requested.emit())
-	$GameHUD/ExitButton.pressed.connect(func(): exit_requested.emit())
+	$GameHUD/ExitButton.pressed.connect(_exit_or_pause)
 	$GameHUD/ResultPanel/Content/Restart.pressed.connect(func(): restart_requested.emit())
 	$GameHUD/ResultPanel/Content/Menu.pressed.connect(func(): exit_requested.emit())
 	_setup_physics_hud()
@@ -102,6 +110,8 @@ func _initialize_asset_preloader() -> void:
 func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
 	add_child(new_object)
+	new_object.infinite_piece = _is_infinite()
+	new_object.solo_experiment = run.variant != 0
 	new_object.mouse_controls = mouse_controls
 	new_object.set_camera(camera)
 	new_object.set_25d_constraints(mode_25d_enabled, GAMEPLAY_PLANE_DEPTH)
@@ -131,7 +141,8 @@ func start_local_game(
 	target_height_cm := 0,
 	level_number := 0,
 	configured_pieces: Array = [],
-	level_name := ""
+	level_name := "",
+	resuming := false
 ) -> void:
 	_initialize_asset_preloader()
 	game_over = false
@@ -148,7 +159,9 @@ func start_local_game(
 		_fail_local_game("This level has no pieces configured.")
 		return
 	if mode == "infinite":
-		piece_queue = [_random_shape()]
+		$GameHUD/ExitButton.text = "PAUSE"
+		if not resuming:
+			piece_queue = [_random_shape()]
 	if mode in ["campaign", "race"]:
 		start_button.hide()
 		_apply_mode_camera_and_world()
@@ -279,14 +292,16 @@ func capture_tower_snapshot(after_piece_index: int) -> Dictionary:
 	}
 
 func get_tower_height_cm() -> int:
-	var top_y = 0.0
-	for stackable in stackable_objects:
+	var top_y := anchored_top
+	for index in range(anchored_count, stackable_objects.size()):
+		var stackable = stackable_objects[index]
 		if is_instance_valid(stackable) and stackable.is_dropped:
 			top_y = max(top_y, stackable.get_world_top_y())
-	return maxi(0, roundi(top_y * 100.0))
+	return maxi(0, roundi((top_y + run.origin_y) * 100.0))
 
 func is_tower_settled(tolerance := 0.05) -> bool:
-	for stackable in stackable_objects:
+	for index in range(anchored_count, stackable_objects.size()):
+		var stackable = stackable_objects[index]
 		if not is_instance_valid(stackable) or not stackable.is_dropped:
 			continue
 		if (
@@ -350,7 +365,14 @@ func _dictionary_to_transform(data: Dictionary) -> Transform3D:
 		)
 	)
 
+func _clear_loaded_rest() -> void:
+	for i in range(anchored_count, stackable_objects.size() - 1):
+		stackable_objects[i].restore_until = -1
+
+
 func _connect_current_stackable() -> void:
+	if _is_infinite():
+		current_stackable.dropped.connect(_clear_loaded_rest)
 	if multiplayer_active:
 		current_stackable.drop_requested.connect(request_local_drop)
 	else:
@@ -371,7 +393,73 @@ func _advance_to_multiplayer_piece(next_index: int) -> void:
 	_prepare_current_asset()
 
 func _random_shape() -> String:
-	return "native:" + Catalog.PIECES.pick_random().name
+	var recent := []
+	for piece in stackable_objects.slice(-3):
+		recent.append(piece.piece_name)
+	if run.variant:
+		return "native:" + Solo.pick(run.count, Faces.available(self), recent, run.rng)
+	return "native:" + _pick_infinite_shape(get_tower_height_cm(), Faces.available(self), recent)
+
+
+func _pick_infinite_shape(height: int, support: float, recent: Array) -> String:
+	var choices := []
+	for tier in INFINITE_TIERS.data:
+		if height >= tier.height_cm and support >= tier.support:
+			choices.append_array(tier.pieces)
+	# The first tier is always available. Keep two possible draws even on
+	# narrow supports, and suppress more recent shapes as the pool expands.
+	for i in range(1, mini(3, recent.size()) + 1):
+		if choices.size() <= 2:
+			break
+		choices.erase(recent[-i])
+	return choices[run.rng.randi_range(0, choices.size()-1)]
+
+
+func _is_infinite() -> bool:
+	return local_mode == "infinite" or infinite_together
+
+
+func _infinite_difficulty() -> float:
+	# A tall build advances faster, but even short pieces count toward practice.
+	return clampf(0.5 * (run.count / 100.0 + get_tower_height_cm() / 16000.0), 0.0, 1.0)
+
+
+func _infinite_spawn_basis() -> Basis:
+	var turn: int = run.count
+	var difficulty := _infinite_difficulty()
+	var sign_x := -1.0 if turn % 4 < 2 else 1.0
+	var sign_z := -1.0 if turn % 3 == 0 else 1.0
+	var primary := 30.0 + 3.0 * (turn % 6) + 1.5 * roundf(8 * difficulty)
+	var secondary := 0.0
+	# Keep rotations reachable in whole keyboard increments at 60 or 120 Hz.
+	if turn >= 2 and (turn * 37) % 100 < 22 + 60 * difficulty:
+		secondary = 12.0 + 1.5 * roundf(16 * difficulty)
+	var x := primary if turn % 2 == 0 else secondary
+	var z := secondary if turn % 2 == 0 else primary
+	var tilt := Basis(Vector3.RIGHT, deg_to_rad(sign_x * x)) * Basis(Vector3.BACK, deg_to_rad(sign_z * z))
+	return tilt * Basis(Quaternion(Faces.preferred_axis(current_stackable), Vector3.UP))
+
+
+func secure_settled_layers(count: int) -> void:
+	run.settle(self, count)
+
+
+func _infinite_offset(bounds: AABB, difficulty: float) -> Vector3:
+	# Derive the same draw on both clients without consuming the shape RNG.
+	if run.count == 0:
+		return Vector3.ZERO
+	var draw := RandomNumberGenerator.new()
+	draw.seed = ("%d/%s" % [run.count, current_asset]).hash()
+	if run.count > 1 and draw.randf() > lerpf(0.55, 0.68, difficulty):
+		return Vector3.ZERO
+	var direction := draw.randf_range(0, TAU)
+	var support := clampf(Faces.available(self), 0.0, 1.0)
+	var span := maxf(bounds.size.x, bounds.size.z)
+	var reach := lerpf(1.65, 3.25, difficulty) * lerpf(0.8, 1.0, support)
+	# Leave room for wide pieces. At 6 m/s even the largest offset
+	# takes just over half a second to correct.
+	var distance := minf(reach, 3.6 - 0.15 * span) * draw.randf_range(0.8, 1.0)
+	return Vector3(cos(direction), 0, sin(direction)) * distance
 
 
 func _on_object_dropped() -> void:
@@ -396,6 +484,9 @@ func _on_object_dropped() -> void:
 		terrain.landed()
 		return
 	if local_mode == "infinite":
+		await _record_settled_height(dropped_count)
+		if game_over:
+			return
 		piece_queue = [_random_shape()]
 	asset_index = (asset_index + 1) % piece_queue.size()
 	current_asset = piece_queue[asset_index]
@@ -404,26 +495,33 @@ func _on_object_dropped() -> void:
 	_preload_window(asset_index)
 	_prepare_current_asset()
 	camera.transition_to_target(current_stackable)
-	if local_mode == "infinite":
-		_record_settled_height(dropped_count)
+
 
 
 func _record_settled_height(count: int) -> void:
-	var stable = 0
-	while not game_over and count == dropped_count:
+	var frames := 0
+	while frames < 15 * Engine.physics_ticks_per_second:
 		await get_tree().physics_frame
-		stable = stable + 1 if is_tower_settled(0.22) else 0
-		if stable >= 12:
-			best_height = maxi(best_height, get_tower_height_cm())
-			stack_settled.emit(count, best_height)
+		if get_tree().paused:
+			continue
+		frames += 1
+		if game_over or count != dropped_count:
 			return
+		if run.settled(self):
+			secure_settled_layers(count)
+			_confirm_solo_height(get_tower_height_cm())
+			return
+	_fail_local_game("The tower did not settle.")
 
 
 func _cleanup_fallen_objects() -> void:
+	var fall_limit := maxf(FALL_CLEANUP_Y, anchored_top - 16.0) if _is_infinite() else FALL_CLEANUP_Y
 	for stackable in stackable_objects.duplicate():
 		if not is_instance_valid(stackable):
 			stackable_objects.erase(stackable)
-		elif stackable.is_dropped and stackable.global_position.y < FALL_CLEANUP_Y:
+		elif stackable.is_dropped and stackable.global_position.y < fall_limit:
+			if _is_infinite() and stackable.freeze:
+				continue
 			stackable_objects.erase(stackable)
 			stackable.queue_free()
 			if (network_round or not multiplayer_active) and not game_over:
@@ -444,14 +542,12 @@ func _process(delta: float) -> void:
 			1 + int(loading_elapsed * 2.0) % 3
 		)
 		drop_hud_button.disabled = round_locked or loading or current_stackable.is_dropped or game_over or campaign_completed
-	if hud_update_elapsed < HUD_UPDATE_INTERVAL:
+	if _is_infinite() or hud_update_elapsed < HUD_UPDATE_INTERVAL:
 		return
 	hud_update_elapsed = 0.0
 	cached_height_cm = get_tower_height_cm()
 	var height_cm = maxi(0, cached_height_cm - 32) if terrain else cached_height_cm
-	if local_mode == "infinite":
-		stats_label.text = "INFINITE    %d pieces\nHeight %.2f m    Best %.2f m" % [dropped_count, height_cm / 100.0, best_height / 100.0]
-	elif local_mode == GameModes.CAMPAIGN:
+	if local_mode == GameModes.CAMPAIGN:
 		stats_label.text = "%s  |  TARGET %.0f m\nPIECES %d  |  HEIGHT %.2f m" % [
 			campaign_level_name,
 			campaign_target_cm / 100.0,
@@ -486,8 +582,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		exit_requested.emit()
+		_exit_or_pause()
 		return
+
+
+func _exit_or_pause() -> void:
+	if local_mode == "infinite" and not game_over:
+		pause_requested.emit()
+	else:
+		exit_requested.emit()
 
 
 func _request_drop() -> void:
@@ -506,28 +609,47 @@ func _preload_window(start_index: int) -> void:
 	asset_preloader.preload_assets(names)
 
 
+func _native_model() -> Node3D:
+	var shape: String = current_asset.trim_prefix("native:")
+	return NativePieceFactory.create_infinite(shape) if _is_infinite() else NativePieceFactory.create(shape)
+
+
 func _prepare_current_asset() -> void:
 	loading_elapsed = 0.0
-	piece_name_label.text = _display_name_for_asset(current_asset)
+	piece_name_label.text = "" if _is_infinite() else _display_name_for_asset(current_asset)
 	if current_asset.begins_with("native:"):
-		current_stackable.set_downloaded_model(
-			NativePieceFactory.create(current_asset.trim_prefix("native:"))
-		)
+		current_stackable.set_downloaded_model(_native_model())
 		var spawn = current_stackable.global_transform
+		if _is_infinite():
+			spawn.basis = Solo.orientation(current_stackable, run.rng) if run.variant else _infinite_spawn_basis()
+			$GameHUD/PhysicsPanel/Controls/FaceSnap.hide()
 		# A perfectly centred vertical drop can sleep on the narrow edge of a tip.
-		if current_asset.to_lower() in ["native:star prism", "native:hexagrammic prism"]:
+		if not _is_infinite() and current_asset.to_lower() in ["native:star prism", "native:hexagrammic prism"]:
 			spawn.basis = Basis(Vector3.BACK, deg_to_rad(1.0))
-		# Alternate sides so centred drops do not drift in one direction.
+		# Start over the last placement, then apply the mode-specific offset.
 		var previous_count = 0
 		for previous in stackable_objects:
 			if is_instance_valid(previous) and previous.is_dropped:
 				previous_count += 1
 				spawn.origin.x = previous.global_position.x
 				spawn.origin.z = previous.global_position.z
-		if previous_count > 0:
+		var height := get_tower_height_cm()
+		var bounds: AABB = current_stackable.get_world_bounds(spawn)
+		var clearance := SPAWN_CLEARANCE
+		if run.variant:
+			spawn.origin += Solo.offset(run.rng)
+			run.spawn_floor = height / 100.0 - run.origin_y
+			spawn.origin.y = run.spawn_floor + Solo.gap(run.count) - current_stackable.bottom_offset(spawn.basis)
+			current_stackable.global_transform = spawn
+			current_stackable.sync_manual_transform()
+			_apply_active_piece_physics()
+			return
+		if _is_infinite():
+			spawn.origin += _infinite_offset(bounds, _infinite_difficulty())
+			clearance = lerpf(1.4, 1.75, smoothstep(0, 1500, height))
+		elif previous_count > 0:
 			spawn.origin.x += SPAWN_OFFSET if previous_count % 2 else -SPAWN_OFFSET
-		var bottom = current_stackable.get_world_bounds(spawn).position.y
-		spawn.origin.y += get_tower_height_cm() / 100.0 + SPAWN_CLEARANCE - bottom
+		spawn.origin.y += height / 100.0 - run.origin_y + clearance - bounds.position.y
 		current_stackable.apply_manual_transform(spawn)
 		_apply_active_piece_physics()
 		return
@@ -609,10 +731,12 @@ func _setup_physics_hud() -> void:
 		if controls.has_node(key + "Label"):
 			controls.get_node(key + "Label").tooltip_text = help[1]
 		var title = Label.new()
+		title.name = key + "Title"
 		title.theme_type_variation = &"Eyebrow"
 		title.text = help[0].to_upper()
 		panel.get_node("Guide").add_child(title)
 		var detail = Label.new()
+		detail.name = key + "Detail"
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		detail.theme_type_variation = &"MutedLabel"
 		detail.text = help[1]
@@ -633,10 +757,15 @@ func _setup_physics_hud() -> void:
 	)
 
 
+func _apply_infinite_defaults(piece) -> void:
+	piece.apply_physics_settings(0, run.FRICTION, false, false, run.ANGULAR, run.LINEAR)
+
+
 func _apply_active_piece_physics(_unused = 0) -> void:
-	if not current_stackable or not is_instance_valid(current_stackable):
+	if not is_instance_valid(current_stackable) or (_is_infinite() and current_stackable.is_dropped):
 		return
 	var controls = $GameHUD/PhysicsPanel/Controls
+	current_stackable.set_face_snapping(not _is_infinite() and controls.get_node("FaceSnap").button_pressed)
 	current_stackable.apply_physics_settings(
 		controls.get_node("Bounce").value,
 		controls.get_node("Friction").value,
@@ -645,13 +774,9 @@ func _apply_active_piece_physics(_unused = 0) -> void:
 		controls.get_node("AngularDamp").value,
 		controls.get_node("LinearDamp").value
 	)
-	current_stackable.set_face_snapping(
-		controls.get_node("FaceSnap").button_pressed
-	)
 	current_stackable.set_density(
 		MaterialCatalog.MATERIALS[density_select.selected].name
 	)
-
 
 func _attach_asset(asset_name: String) -> void:
 	if (
@@ -676,9 +801,22 @@ func _constrain_placement(
 ) -> Transform3D:
 	if mode_25d_enabled:
 		proposed_transform.origin.z = GAMEPLAY_PLANE_DEPTH
+	if run.variant and not stackable.is_dropped:
+		# Shared by keyboard, joystick and gizmo. Rotation must not bring
+		# the lowest vertex below the minimum gap, even away from the tower.
+		var t := Solo.progress(run.count)
+		var min_gap := lerpf(PLACEMENT_HEIGHT_MARGIN, Solo.gap(run.count), t)
+		var floor_y: float = run.spawn_floor + min_gap - stackable.bottom_offset(proposed_transform.basis)
+		if t >= 1.0:
+			floor_y = maxf(floor_y, stackable.global_position.y)
+		proposed_transform.origin.y = maxf(proposed_transform.origin.y, floor_y)
+		return proposed_transform
 	var proposed_bounds = stackable.get_world_bounds(proposed_transform)
-	var support_y = PLACEMENT_HEIGHT_MARGIN + (0.32 if terrain else 0.0)
-	for other in stackable_objects:
+	var support_y = PLACEMENT_HEIGHT_MARGIN - run.origin_y + (0.32 if terrain else 0.0)
+	# Above the fixed portion, only test pieces that are still moving.
+	var start := anchored_count if proposed_bounds.position.y >= anchored_top + PLACEMENT_HEIGHT_MARGIN else 0
+	for index in range(start, stackable_objects.size()):
+		var other = stackable_objects[index]
 		if (
 			not is_instance_valid(other)
 			or other == stackable
@@ -710,7 +848,47 @@ func set_library_hint() -> void:
 	$DesktopUI/CameraGuide.text = $DesktopUI/CameraGuide.text.replace("Return to menu", "Return to library")
 
 
+func _refresh_infinite_score() -> void:
+	stats_label.text = "HEIGHT  %.2f m" % (best_height / 100.0)
+	$GameHUD/InfiniteCount.text = "1 piece" if run.count == 1 else "%d pieces" % run.count
+	$GameHUD/Elite.visible = best_height == InfiniteTower.ELITE_CM and run.elite_at > 0 and run.elite_at == run.count
+
+
+func _confirm_solo_height(height_cm: int) -> void:
+	best_height = maxi(best_height, height_cm)
+	if best_height == InfiniteTower.ELITE_CM and run.elite_at == 0:
+		run.elite_at = run.count
+	_refresh_infinite_score()
+	stack_settled.emit(run.count, best_height)
+	if best_height >= InfiniteTower.CAP_CM:
+		game_over = true
+		drop_hud_button.disabled = true
+		current_stackable.set_input_enabled(false)
+		$GameHUD/ResultPanel/Content/Title.text = "9,999 m · Tower complete!"
+		$GameHUD/ResultPanel/Content/Message.text = "You reached the summit! Final height %.2f m" % (best_height / 100.0)
+		$GameHUD/ResultPanel.show()
+		$GameHUD/ResultPanel/Content/Restart.grab_focus()
+
+
 func _apply_mode_camera_and_world() -> void:
+	if _is_infinite():
+		run.configure(self)
+		var controls = $GameHUD/PhysicsPanel/Controls
+		controls.get_node("Friction").value = Solo.FRICTION if run.variant else run.FRICTION
+		controls.get_node("Rough").button_pressed = false
+		controls.get_node("AngularDamp").value = run.ANGULAR
+		controls.get_node("LinearDamp").value = run.LINEAR
+		piece_name_label.hide()
+		$GameHUD/HelpPanel/Guide/FaceSnapTitle.hide()
+		$GameHUD/HelpPanel/Guide/FaceSnapDetail.hide()
+		$GameHUD/InfiniteCount.show()
+		stats_label.position = Vector2(24, 14)
+		stats_label.size = Vector2(460, 48)
+		stats_label.add_theme_font_size_override("font_size", 34)
+		stats_label.add_theme_color_override("font_outline_color", Color("071219"))
+		stats_label.add_theme_constant_override("outline_size", 6)
+		controls_label.position.y = 106
+		_refresh_infinite_score()
 	camera.set_25d_mode(mode_25d_enabled)
 	controls_label.text = (
 		"A / D   Move left or right        R / F   Raise or lower\nLeft / Right arrows   Rotate        Space   Drop"
@@ -724,7 +902,7 @@ func _apply_mode_camera_and_world() -> void:
 		else "Q / E   Turn camera       Wheel or pinch   Zoom\nMiddle drag or two fingers   Orbit       Hold Shift to pan"
 	)
 	if not multiplayer_active:
-		$DesktopUI/CameraGuide.text += "\nEsc   Return to menu       F11   Full screen"
+		$DesktopUI/CameraGuide.text += "\nEsc   %s       F11   Full screen" % ("Pause" if local_mode == "infinite" else "Return to menu")
 	if mode_25d_enabled:
 		_create_25d_barriers()
 	elif barriers_25d and is_instance_valid(barriers_25d):
@@ -812,7 +990,7 @@ func _race_contact(body: Node) -> void:
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
 	if (multiplayer_active and not network_round) or game_over or campaign_completed or (not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped))):
 		return
-	_fail_local_game("%s touched the platform." % piece.piece_name)
+	_fail_local_game("A piece touched the platform." if _is_infinite() else "%s touched the platform." % piece.piece_name)
 
 
 func _fail_local_game(reason: String) -> void:
@@ -826,13 +1004,18 @@ func _fail_local_game(reason: String) -> void:
 	$GameHUD/ResultPanel/Content/Title.text = "Tower lost"
 	var rule = "Use the glowing base. The surrounding floor is out of bounds." if terrain else "Only the first piece may touch the platform."
 	$GameHUD/ResultPanel/Content/Message.text = reason + "\n" + rule
+	if local_mode == "infinite":
+		$GameHUD/ResultPanel/Content/Message.text += "\nFinal height %.2f m" % (best_height / 100.0)
 	tower_lost.emit(reason)
 	if network_round:
 		return
 	$GameHUD/ResultPanel.visible = true
 	$GameHUD/ResultPanel/Content/Restart.grab_focus.call_deferred()
 
-func begin_shared(tower: Array, next_piece: String, active: bool, controller) -> void:
+func begin_shared(tower: Array, next_piece: String, active: bool, controller, coop := false, total := -1, origin := 0, confirmed_cm := 0, elite_at := 0) -> void:
+	infinite_together = coop
+	run.origin_y = origin
+	$Ground.position.y = -origin
 	multiplayer_active = true
 	multiplayer_controller = controller
 	local_turn = active
@@ -842,12 +1025,23 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller) ->
 	for body in tower:
 		current_asset = body.piece
 		var placed = create_stackable_object(false)
-		placed.set_downloaded_model(NativePieceFactory.create(current_asset.trim_prefix("native:")))
+		placed.set_downloaded_model(_native_model())
 		placed.global_transform = _dictionary_to_transform(body.pose)
 		placed.sync_manual_transform()
+		if coop:
+			if body.pose.has("physics"):
+				run.apply_physics(placed, body.pose.physics)
+			else:
+				_apply_infinite_defaults(placed)
 		placed.commit_drop()
 		placed.sleeping = true
-	dropped_count = tower.size()
+	dropped_count = total if coop and total >= 0 else tower.size()
+	if infinite_together:
+		run.settle(self, dropped_count)
+		run.restore_sleep(self)
+		best_height = confirmed_cm
+		run.elite_at = elite_at
+		_refresh_infinite_score()
 	current_asset = next_piece
 	current_stackable = create_stackable_object()
 	_connect_current_stackable()

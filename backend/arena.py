@@ -20,6 +20,28 @@ from websockets.exceptions import ConnectionClosed
 CATALOG = [json.loads(line.strip().rstrip(","))["name"] for line in
            (Path(__file__).resolve().parents[1] / "native_piece_catalog.gd").read_text().splitlines()
            if line.strip().startswith('{"name"')]
+INFINITE_TIERS = json.loads((Path(__file__).resolve().parents[1] / "infinite_pieces.json").read_text())
+
+
+COOP_WINDOW = 40
+INFINITE_CAP_CM = 999_900
+ELITE_CM = 133_700
+MAX_SCORE_CM = 5_999_400  # Accept pending results from earlier versions.
+
+
+def infinite_piece(height, support=1.0, tower=()):
+    choices = [name for tier in INFINITE_TIERS
+               if height >= tier["height_cm"] and support >= tier["support"]
+               for name in tier["pieces"]]
+    for body in reversed(tower[-3:]):
+        if len(choices) <= 2:
+            break
+        name = body["piece"].removeprefix("native:")
+        if name in choices:
+            choices.remove(name)
+    return secrets.choice(choices)
+
+
 RACES = ("pieces", "height")
 MODES = (*RACES, "coop", "survival")
 rooms = {}
@@ -31,8 +53,17 @@ def send(peers, event, **fields):
     broadcast(peers, json.dumps(dict(event=event, **fields)))
 
 
+def valid_physics(settings):
+    limits = {"mass": 1e7, "bounce": 1, "friction": 1, "linear": 10, "angular": 10}
+    return (isinstance(settings, dict) and type(settings.get("rough")) is bool
+            and all(type(settings.get(k)) in (int, float) and 0 <= settings[k] <= limit
+                    for k, limit in limits.items())
+            and settings["mass"] > 0)
+
+
 def valid_pose(p):
     return (isinstance(p, dict) and isinstance(p.get("origin"), list)
+            and ("physics" not in p or valid_physics(p["physics"]))
             and isinstance(p.get("quaternion"), list) and len(p["origin"]) == 3
             and len(p["quaternion"]) == 4
             and all(type(x) in (int, float) and abs(x) < 10000
@@ -54,9 +85,12 @@ class Room:
         self.turn = ""
         self.order = []
         self.tower = []
+        self.settled_count = 0
+        self.origin_y = 0
         self.revision = 0
         self.pending = False
         self.best = 0
+        self.elite_at = 0
         self.result = ""
         self.task = None
 
@@ -73,7 +107,8 @@ class Room:
     def update(self, **extra):
         send(self.players, "state", players=list(self.players.values()), phase=self.phase,
              turn=self.turn, seconds=max(0, math.ceil(self.deadline-time.monotonic())),
-             revision=self.revision, best=self.best, result=self.result, **extra)
+             revision=self.revision, best=self.best, result=self.result,
+             settled_count=self.settled_count, origin_y=self.origin_y, elite_at=self.elite_at, **extra)
 
     def alive(self):
         return [p for p in self.players.values() if p["lives"]]
@@ -122,7 +157,7 @@ class Room:
             self.task = asyncio.create_task(self.countdown())
         else:
             self.turn = self.players[ws]["id"]
-            self.order = ["native:" + secrets.choice(CATALOG)]
+            self.order = ["native:" + (infinite_piece(self.best) if self.mode == "coop" else secrets.choice(CATALOG))]
         self.update(start=True, order=self.order)
 
     def race(self, p, data):
@@ -140,7 +175,8 @@ class Room:
                 return
         elif data.get("action") == "settled":
             count, height = data.get("count"), data.get("height")
-            if not number(count, 20) or count != p["current"] + 1 or not number(height, count * 600):
+            expected = p["current"] + 1
+            if not number(count, expected) or count != expected or not number(height, expected * 600):
                 return
             p["current"] = int(count)
             p["count"] = max(p["count"], int(count))
@@ -148,9 +184,6 @@ class Room:
             if count == 20 and self.mode == "pieces":
                 self.finish("Winner: " + p["name"] + " stacked all 20 pieces")
                 return
-            if count == 20:
-                p["current"] = 0
-                p["attempt"] += 1
         else:
             return
         self.update()
@@ -176,20 +209,40 @@ class Room:
                 return
         elif action == "settled":
             poses = data.get("poses")
-            if not isinstance(poses, list) or len(poses) != len(self.tower)+1 or not all(map(valid_pose, poses)):
+            coop = self.mode == "coop"
+            count = self.settled_count + 1 if coop else len(self.tower) + 1
+            expected = min(COOP_WINDOW, count) if coop else count
+            if not isinstance(poses, list) or len(poses) != expected or not all(map(valid_pose, poses)):
                 return
-            if not number(data.get("height"), len(poses)*600):
+            if not number(data.get("height"), count * 600):
                 return
+            if coop:
+                origin = data.get("origin_y", 0)
+                support = data.get("support", 1)
+                if origin not in (self.origin_y, self.origin_y + 32):
+                    return
+                if type(support) not in (float, int) or not 0 <= support <= 4:
+                    return
+                self.origin_y = origin
+                self.settled_count = count
+                if len(self.tower) == COOP_WINDOW:
+                    self.tower.pop(0)
             self.tower.append(dict(piece=self.order[0]))
             for body, pose in zip(self.tower, poses):
                 body["pose"] = pose
             self.best = max(self.best, int(data["height"]))
+            if coop and self.best == ELITE_CM and not self.elite_at:
+                self.elite_at = count
+            if coop and self.best >= INFINITE_CAP_CM:
+                self.pending = False
+                self.finish("9,999 m · Tower complete! Team best: %.2f m" % (self.best/100))
+                return
         else:
             return
         self.pending = False
         self.advance(p["id"])
         self.revision += 1
-        self.order = ["native:" + secrets.choice(CATALOG)]
+        self.order = ["native:" + (infinite_piece(self.best, support, self.tower) if self.mode == "coop" else secrets.choice(CATALOG))]
         self.update(tower=self.tower, order=self.order)
 
     def leave(self, ws):
@@ -219,7 +272,7 @@ def dispatch(ws, d):
     if action == "score":
         token = str(d.get("token", ""))
         height = d.get("height")
-        if len(token) < 24 or not number(height) or height == 0:
+        if len(token) < 24 or not number(height, MAX_SCORE_CM) or height == 0:
             return
         key = hashlib.sha256(token.encode()).hexdigest()
         with db:
