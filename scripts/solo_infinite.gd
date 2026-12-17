@@ -3,6 +3,7 @@ extends RefCounted
 # A count is the number already settled, so 250 is the start of piece 251.
 const COUNTS := [0, 10, 25, 50, 100, 250]
 const PROGRESS := [0.0, 0.14, 0.31, 0.5, 0.72, 1.0]
+const MOUSE_ORBIT_SCALE := 0.6
 const START_GAP := 1.8
 const MAX_GAP := 3.25
 const FRICTION := 0.45

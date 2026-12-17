@@ -111,17 +111,19 @@ func _replace_game(
 	add_child(game)
 	if mode == "infinite":
 		game.run.variant = infinite_menu.variant
-		var scope := "infinite_v%d" % game.run.variant
 		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
-		game.stack_settled.connect(func(count, height):
+		game.stack_settled.connect(func(_count, height):
 			if height >= game.run.CAP_CM:
-				arena.record_result(scope, count, height)
+				_record_infinite_result(game)
 		)
 		game.tower_lost.connect(func(_reason):
-			arena.record_result(scope, game.run.count, game.best_height)
+			_record_infinite_result(game)
 		)
 	game.exit_requested.connect(_exit_to_menu)
-	game.restart_requested.connect(_restart_game)
+	if mode == "infinite":
+		game.restart_requested.connect(infinite_menu.request_restart.bind(game))
+	else:
+		game.restart_requested.connect(_restart_game)
 	game.campaign_level_completed.connect(_on_campaign_level_completed)
 	game.sfx_requested.connect(_play_game_sfx)
 	if start_local:
@@ -141,6 +143,21 @@ func _replace_game(
 		if is_instance_valid(menu.library):
 			game.call_deferred("set_library_hint")
 	return game
+
+
+func _record_infinite_result(game) -> void:
+	if game.reported_result:
+		return
+	game.reported_result = true
+	arena.record_result("infinite_v%d" % game.run.variant, game.run.count, game.best_height)
+
+
+func restart_infinite(game) -> void:
+	if get_node_or_null("Main") != game:
+		return
+	_record_infinite_result(game)
+	infinite_menu.close()
+	_restart_game()
 
 
 func _restart_game() -> void:

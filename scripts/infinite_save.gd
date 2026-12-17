@@ -1,7 +1,7 @@
 extends RefCounted
 
 const SLOT := "user://infinite.run"
-const VERSION := 3
+const VERSION := 4
 const Tower = preload("res://scripts/infinite_tower.gd")
 
 
@@ -11,9 +11,9 @@ static func slot(variant: int) -> String:
 
 static func allowed(game) -> bool:
 	return (game.local_mode == "infinite" and not game.multiplayer_active
-		and not game.game_over and game.run.count == game.dropped_count
-		and is_instance_valid(game.current_stackable) and not game.current_stackable.is_dropped
-		and game.run.settled(game))
+		and not game.game_over and is_instance_valid(game.current_stackable)
+		and (game.run.variant != 0 or (game.run.count == game.dropped_count
+			and not game.current_stackable.is_dropped and game.run.settled(game))))
 
 
 static func write(game, path := "") -> bool:
@@ -30,7 +30,7 @@ static func write(game, path := "") -> bool:
 	var settings := {"Density":game.density_select.selected,"Rough":panel.get_node("Rough").button_pressed}
 	for key in ["Friction","Bounce","LinearDamp","AngularDamp"]:
 		settings[key] = panel.get_node(key).value
-	var data := {"version":VERSION, "variant":run.variant, "floor":run.spawn_floor, "count":run.count, "archived":run.archived,
+	var data := {"version":VERSION, "released":game.dropped_count, "pending":game.current_stackable.is_dropped, "variant":run.variant, "floor":run.spawn_floor, "count":run.count, "archived":run.archived,
 		"bodies":bodies, "origin_y":run.origin_y, "best":game.best_height, "elite_at":run.elite_at,
 		"next_piece":game.current_asset, "held":game.current_stackable.global_transform,
 		"seed":run.rng.seed, "state":run.rng.state, "settings":settings,
@@ -64,16 +64,16 @@ static func read(path := SLOT) -> Dictionary:
 	if bytes.size() <= 32 or _digest(bytes.slice(32)) != bytes.slice(0,32):
 		return {}
 	var data = bytes_to_var(bytes.slice(32))
-	if not data is Dictionary or data.get("version") not in [1, 2, VERSION]:
+	if not data is Dictionary or data.get("version") not in [1, 2, 3, VERSION]:
 		return {}
 	if not data.has_all(["count","archived","bodies","next_piece","held","settings","best","origin_y","state","seed","yaw","pitch","offset","zoom"]):
 		return {}
 	if data.get("variant",0) not in [0,1,2]:
 		return {}
-	var live := int(data.count) if data.get("variant",0) == 2 else mini(Tower.WINDOW,data.count)
-	if data.count < 0 or data.bodies.size() != live:
+	var released: int = data.get("released",data.count)
+	if data.count < 0 or released != data.count + int(data.get("pending",false)):
 		return {}
-	if data.archived.size() + live != data.count:
+	if data.archived.size() + data.bodies.size() != released:
 		return {}
 	return data
 
@@ -89,7 +89,7 @@ static func consume(game, path := "") -> bool:
 	if DirAccess.rename_absolute(path, path + ".used") != OK:
 		return false
 	game.local_mode = "infinite"
-	game.dropped_count = data.count
+	game.dropped_count = data.get("released",data.count)
 	game.best_height = data.best
 	var run = game.run
 	run.archived = data.archived
@@ -104,8 +104,19 @@ static func consume(game, path := "") -> bool:
 			entry.linear = Tower.LINEAR
 		run.restore_body(game,entry)
 	run.elite_at = data.get("elite_at", 0)
-	run.settle(game, data.count)
-	run.restore_sleep(game)
+	if run.variant and data.version >= 4:
+		run.count = data.count
+		game.anchored_top = -float(run.origin_y)
+		for piece in game.stackable_objects:
+			if piece.freeze:
+				game.anchored_count += 1
+				game.anchored_top = maxf(game.anchored_top, piece.get_world_top_y())
+			elif piece.sleeping:
+				piece.load_pose = piece.global_transform
+				piece.restore_until = Engine.get_physics_frames() + 2
+	else:
+		run.settle(game, data.count)
+		run.restore_sleep(game)
 	game.start_local_game("infinite", 0, 0, [data.next_piece], "", true)
 	# Preparing the placeholder samples a new tilt and offset. Resume the
 	# original draw stream and the saved movement limit.
@@ -117,8 +128,12 @@ static func consume(game, path := "") -> bool:
 	for key in ["Friction","Bounce","LinearDamp","AngularDamp"]:
 		controls.get_node(key).value = data.settings[key]
 	game._apply_active_piece_physics()
-	game.current_stackable.global_transform = data.held
-	game.current_stackable.sync_manual_transform()
+	if data.get("pending",false):
+		game.stackable_objects.pop_back().queue_free()
+		game.current_stackable = game.stackable_objects.back()
+	else:
+		game.current_stackable.global_transform = data.held
+		game.current_stackable.sync_manual_transform()
 	game.camera.current_yaw = data.yaw
 	game.camera.target_yaw = data.yaw
 	game.camera.pitch = data.pitch

@@ -13,8 +13,9 @@ pipeline reads it directly. See the automated 3D asset pipeline section below.
 
 ## Game modes
 
-**Infinite V1** keeps the newest 18 settled pieces dynamic and the latest
-40 in the scene. Earlier poses are archived. **Infinite V2** retains every
+**Infinite V1** targets 18 dynamic tower pieces and retains the latest
+40 once the tower rests. Rapid placements can temporarily keep more pieces
+dynamic. Earlier poses are archived. **Infinite V2** retains every
 body and uses the original ground coordinate system. Sleeping bodies wake
 on contact. Very tall V2 towers can slow sharply on impact or collapse.
 
@@ -39,10 +40,19 @@ gap interpolates between these checkpoints in `scripts/solo_infinite.gd`.
 | 100 | 2.84 m | 2.10 m |
 | 250+ | 3.25 m | 3.25 m |
 
-From piece 251 onward you can still raise the piece, but you cannot lower
-it again. Only the first piece may touch the floor.
+Lowering uses the surface under the held shape. Move or rotate carefully
+near the tower, since the held shape can push or catch other pieces. From
+piece 251 onward, raising remains available and lowering is disabled.
 
-Press Esc or Pause between drops for **Save & Quit**. Each button has its
+A released piece advances the turn when it first contacts the supported
+tower or foundation. The score keeps the highest supported height achieved
+during the run. Ground contact by any piece after the foundation or leaving
+the play area ends the run. Unsteady pieces can keep moving and recover.
+
+Press P to pause or resume, or use Esc or the Pause button to open the
+pause menu. Enter opens a restart confirmation during play and restarts
+immediately after a loss. Restarting records your highest score. Use
+**Save & Quit** in the pause menu, including while pieces are moving. Each button has its
 own local Continue slot and local results. Neither version submits scores
 to the shared leaderboard. Continuing consumes the save. A crash after
 that point loses the run unless saved again. The older `user://infinite.run`
@@ -52,9 +62,9 @@ slot stays untouched and is not offered by either experimental button.
 window, softened mass ratios, 34 shapes and height-based unlocks. It has
 no save option. Both solo experiments and Together share the scoring rules.
 
-The upper-left HEIGHT score is the highest confirmed settled height,
+The upper-left HEIGHT score shows the highest valid height,
 rounded to the nearest centimetre, shown in metres. ELITE appears only
-on the first exact score of 1,337.00 m and disappears on the next settled
+on the first exact score of 1,337.00 m and disappears on the next valid
 placement, even when the score stays the same. Skipping that height skips
 the badge. The run ends successfully at or above 9,999.00 m and retains
 the full result. Neither milestone depends on the number of pieces.
@@ -96,8 +106,8 @@ account integration. It does not host these four modes.
 
 ## Testing gameplay
 
-Run `godot --headless --fixed-fps 60 -s scripts/validate_solo_versions.gd`
-for the experimental solo modes. For synthetic performance measurements,
+Run `godot --headless --fixed-fps 60 -s scripts/validate_infinite_live.gd`
+for the live solo Infinite gameplay checks. For synthetic performance measurements,
 run `VERSION=2 COUNT=1000 godot -s scripts/benchmark_solo.gd` and repeat
 with VERSION=1. This constructs an ideal cube stack and measures idle,
 save, load and impact costs. It does not simulate building the whole stack.

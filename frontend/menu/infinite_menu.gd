@@ -6,6 +6,8 @@ var app
 var body := VBoxContainer.new()
 var message := Label.new()
 var cancel: Callable
+var restart_dialog := false
+var return_to_pause := false
 
 
 func _ready() -> void:
@@ -31,9 +33,45 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	var game = app.get_node_or_null("Main")
+	if event is InputEventKey and event.pressed and game and game.run.variant:
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_P]:
+			get_viewport().set_input_as_handled()
+			if event.echo:
+				return
+			if event.keycode == KEY_P:
+				if not restart_dialog and not game.game_over:
+					if visible:
+						close()
+					else:
+						pause_run(game)
+			elif restart_dialog:
+				app.restart_infinite(game)
+			else:
+				request_restart(game)
+			return
 	if visible and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		cancel.call()
+
+
+func request_restart(game) -> void:
+	if game.game_over:
+		app.restart_infinite(game)
+		return
+	if restart_dialog:
+		return
+	return_to_pause = visible and get_tree().paused
+	restart_dialog = true
+	_open("Restart Run?", "Are you sure you want to restart?\n\nYour current run will end, but your high score will be preserved.")
+	cancel = func():
+		restart_dialog = false
+		if return_to_pause:
+			pause_run(game)
+		else:
+			close()
+	_button("Cancel", cancel)
+	_button("Restart", app.restart_infinite.bind(game))
 
 
 func _open(title: String, detail: String) -> void:
@@ -60,10 +98,14 @@ func _button(caption: String, action: Callable, enabled := true) -> void:
 	body.add_child(button)
 	button.pressed.connect(action)
 	if body.get_child_count() == 3:
-		button.grab_focus.call_deferred()
+		var focus := func():
+			if is_instance_valid(button) and button.is_inside_tree() and visible:
+				button.grab_focus()
+		focus.call_deferred()
 
 
 func close() -> void:
+	restart_dialog = false
 	hide()
 	get_tree().paused = false
 

@@ -15,6 +15,7 @@ var infinite_together := false
 const InfiniteTower = preload("res://scripts/infinite_tower.gd")
 var run = InfiniteTower.new()
 var anchored_count := 0
+var reported_result := false
 var anchored_top := 0.0
 signal pause_requested
 signal exit_requested
@@ -112,6 +113,10 @@ func create_stackable_object(focus_camera := true):
 	add_child(new_object)
 	new_object.infinite_piece = _is_infinite()
 	new_object.solo_experiment = run.variant != 0
+	if run.variant:
+		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		new_object.continuous_cd = true
+		new_object.max_contacts_reported = 24
 	new_object.mouse_controls = mouse_controls
 	new_object.set_camera(camera)
 	new_object.set_25d_constraints(mode_25d_enabled, GAMEPLAY_PLANE_DEPTH)
@@ -463,6 +468,11 @@ func _infinite_offset(bounds: AABB, difficulty: float) -> Vector3:
 
 
 func _on_object_dropped() -> void:
+	if run.variant:
+		dropped_count += 1
+		current_stackable.foundation = dropped_count == 1
+		sfx_requested.emit("drop")
+		return
 	if terrain:
 		terrain.busy = true
 		if local_mode == "race" and dropped_count > 0:
@@ -496,6 +506,82 @@ func _on_object_dropped() -> void:
 	_prepare_current_asset()
 	camera.transition_to_target(current_stackable)
 
+
+
+func _physics_process(_delta: float) -> void:
+	if not run.variant or game_over or not is_instance_valid(current_stackable):
+		return
+	# Physics callbacks have been delivered. Loss takes precedence over a
+	# pending contact, including when older pieces hit the floor this tick.
+	for piece in stackable_objects:
+		if not piece.is_dropped or piece.freeze:
+			continue
+		var pos: Vector3 = piece.global_position
+		if pos.y + run.origin_y < FALL_CLEANUP_Y or maxf(absf(pos.x), absf(pos.z)) > 30.0:
+			_fail_local_game("A piece left the play area.")
+			return
+		if not piece.foundation and piece.get_colliding_bodies().has($Ground):
+			_on_piece_ground_contact(piece)
+			return
+	var supported := _supported_solids()
+	var landed: bool = current_stackable.is_dropped and not current_stackable.credited and supported.has(current_stackable)
+	# An airborne pair can collide, but will only count once the pair
+	# reconnects to the foundation. The held piece never provides credit.
+	if landed:
+		current_stackable.credited = true
+		run.count += 1
+	var height := best_height
+	for piece in supported:
+		var upper_bound: float = piece.position.y + piece.hull_radius + run.origin_y
+		if piece.credited and piece.linear_velocity.y < 0.25 and upper_bound * 100.0 > height:
+			height = maxi(height, roundi((piece.get_world_top_y() + run.origin_y) * 100.0))
+	if landed or height > best_height:
+		_confirm_solo_height(height)
+	if game_over:
+		return
+	if landed:
+		var old := Callable(current_stackable, "_on_drop_button_pressed")
+		if is_instance_valid(current_stackable) and drop_button.is_connected("pressed", old):
+			drop_button.disconnect("pressed", old)
+		sfx_requested.emit("contact")
+		current_asset = _random_shape()
+		current_stackable = create_stackable_object(false)
+		_connect_current_stackable()
+		_prepare_current_asset()
+		camera.transition_to_target(current_stackable)
+	if not current_stackable.is_dropped:
+		run.compact_live(self, supported)
+
+
+func _supported_solids() -> Dictionary:
+	var neighbors := {}
+	var supported := {}
+	var queue := []
+	for piece in stackable_objects:
+		if not piece.is_dropped:
+			continue
+		for other in piece.get_colliding_bodies():
+			if other == $Ground and piece.foundation:
+				supported[piece] = true
+				queue.append(piece)
+			elif other != $Ground and other.get("is_dropped") == true:
+				if not neighbors.has(piece):
+					neighbors[piece] = []
+				if not neighbors.has(other):
+					neighbors[other] = []
+				neighbors[piece].append(other)
+				neighbors[other].append(piece)
+		if piece.freeze:
+			supported[piece] = true
+			queue.append(piece)
+	var index := 0
+	while index < queue.size():
+		for next in neighbors.get(queue[index], []):
+			if not supported.has(next):
+				supported[next] = true
+				queue.append(next)
+		index += 1
+	return supported
 
 
 func _record_settled_height(count: int) -> void:
@@ -532,7 +618,7 @@ func _process(delta: float) -> void:
 	loading_elapsed += delta
 	hud_update_elapsed += delta
 	cleanup_elapsed += delta
-	if cleanup_elapsed >= CLEANUP_INTERVAL:
+	if not run.variant and cleanup_elapsed >= CLEANUP_INTERVAL:
 		cleanup_elapsed = 0.0
 		_cleanup_fallen_objects()
 	if current_stackable and is_instance_valid(current_stackable):
@@ -634,12 +720,22 @@ func _prepare_current_asset() -> void:
 				spawn.origin.x = previous.global_position.x
 				spawn.origin.z = previous.global_position.z
 		var height := get_tower_height_cm()
+		if run.variant:
+			height = 0
+			for piece in _supported_solids():
+				if piece.credited:
+					height = maxi(height, ceili((piece.get_world_top_y() + run.origin_y) * 100.0))
 		var bounds: AABB = current_stackable.get_world_bounds(spawn)
 		var clearance := SPAWN_CLEARANCE
 		if run.variant:
 			spawn.origin += Solo.offset(run.rng)
 			run.spawn_floor = height / 100.0 - run.origin_y
 			spawn.origin.y = run.spawn_floor + Solo.gap(run.count) - current_stackable.bottom_offset(spawn.basis)
+			var intrusion := KinematicCollision3D.new()
+			# An uncredited moving body can be above the supported stack.
+			# Give each spawn clearance above that local obstruction.
+			if current_stackable.test_move(spawn, Vector3.UP * 0.001, intrusion, 0.001, true):
+				spawn.origin.y = maxf(spawn.origin.y, get_tower_height_cm() / 100.0 - run.origin_y + Solo.gap(run.count) - current_stackable.bottom_offset(spawn.basis))
 			current_stackable.global_transform = spawn
 			current_stackable.sync_manual_transform()
 			_apply_active_piece_physics()
@@ -802,14 +898,25 @@ func _constrain_placement(
 	if mode_25d_enabled:
 		proposed_transform.origin.z = GAMEPLAY_PLANE_DEPTH
 	if run.variant and not stackable.is_dropped:
-		# Shared by keyboard, joystick and gizmo. Rotation must not bring
-		# the lowest vertex below the minimum gap, even away from the tower.
-		var t := Solo.progress(run.count)
-		var min_gap := lerpf(PLACEMENT_HEIGHT_MARGIN, Solo.gap(run.count), t)
-		var floor_y: float = run.spawn_floor + min_gap - stackable.bottom_offset(proposed_transform.basis)
-		if t >= 1.0:
-			floor_y = maxf(floor_y, stackable.global_position.y)
-		proposed_transform.origin.y = maxf(proposed_transform.origin.y, floor_y)
+		var current: Transform3D = stackable.global_transform
+		if proposed_transform.origin.y >= current.origin.y:
+			return proposed_transform
+		var progress := Solo.progress(run.count)
+		if progress >= 1.0:
+			proposed_transform.origin.y = current.origin.y
+			return proposed_transform
+		var probe := proposed_transform
+		probe.origin.y = current.origin.y
+		# Sweep the whole compound down at the requested horizontal pose.
+		# If the local limit rises, stop lowering at the current height.
+		var down := Vector3.DOWN * maxf(0.0, current.origin.y + run.origin_y + 8.0)
+		var hit := KinematicCollision3D.new()
+		if stackable.test_move(probe, down, hit, 0.001):
+			var gap := lerpf(PLACEMENT_HEIGHT_MARGIN, Solo.gap(run.count), progress)
+			var floor_y := probe.origin.y + hit.get_travel().y + gap
+			proposed_transform.origin.y = maxf(proposed_transform.origin.y, minf(current.origin.y, floor_y))
+		else:
+			proposed_transform.origin.y = maxf(proposed_transform.origin.y, -run.origin_y - stackable.bottom_offset(probe.basis))
 		return proposed_transform
 	var proposed_bounds = stackable.get_world_bounds(proposed_transform)
 	var support_y = PLACEMENT_HEIGHT_MARGIN - run.origin_y + (0.32 if terrain else 0.0)
@@ -873,6 +980,8 @@ func _confirm_solo_height(height_cm: int) -> void:
 func _apply_mode_camera_and_world() -> void:
 	if _is_infinite():
 		run.configure(self)
+		if run.variant:
+			camera.mouse_orbit_scale = Solo.MOUSE_ORBIT_SCALE
 		var controls = $GameHUD/PhysicsPanel/Controls
 		controls.get_node("Friction").value = Solo.FRICTION if run.variant else run.FRICTION
 		controls.get_node("Rough").button_pressed = false
@@ -901,7 +1010,9 @@ func _apply_mode_camera_and_world() -> void:
 		if mode_25d_enabled
 		else "Q / E   Turn camera       Wheel or pinch   Zoom\nMiddle drag or two fingers   Orbit       Hold Shift to pan"
 	)
-	if not multiplayer_active:
+	if run.variant:
+		$DesktopUI/CameraGuide.text += "\nP / Esc   Pause       Enter   Restart       F11   Full screen"
+	elif not multiplayer_active:
 		$DesktopUI/CameraGuide.text += "\nEsc   %s       F11   Full screen" % ("Pause" if local_mode == "infinite" else "Return to menu")
 	if mode_25d_enabled:
 		_create_25d_barriers()
@@ -988,6 +1099,10 @@ func _race_contact(body: Node) -> void:
 
 
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
+	if run.variant:
+		if not piece.foundation:
+			_fail_local_game("A piece touched the platform.")
+		return
 	if (multiplayer_active and not network_round) or game_over or campaign_completed or (not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped))):
 		return
 	_fail_local_game("A piece touched the platform." if _is_infinite() else "%s touched the platform." % piece.piece_name)
@@ -1010,7 +1125,12 @@ func _fail_local_game(reason: String) -> void:
 	if network_round:
 		return
 	$GameHUD/ResultPanel.visible = true
-	$GameHUD/ResultPanel/Content/Restart.grab_focus.call_deferred()
+	_focus_result_restart.call_deferred()
+
+func _focus_result_restart() -> void:
+	if is_inside_tree() and $GameHUD/ResultPanel/Content/Restart.is_visible_in_tree():
+		$GameHUD/ResultPanel/Content/Restart.grab_focus()
+
 
 func begin_shared(tower: Array, next_piece: String, active: bool, controller, coop := false, total := -1, origin := 0, confirmed_cm := 0, elite_at := 0) -> void:
 	infinite_together = coop

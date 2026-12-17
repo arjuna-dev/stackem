@@ -4,6 +4,7 @@ extends Camera3D
 @export var distance_from_target = 20.0
 @export var rotation_speed = 180.0
 @export var mouse_orbit_sensitivity = 0.25
+var mouse_orbit_scale := 1.0
 @export var mouse_pan_sensitivity = 0.015
 @export var zoom_step = 1.5
 @export var initial_pivot_height = 6.0
@@ -61,7 +62,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Input.is_key_pressed(KEY_SHIFT):
 			_pan(event.relative)
 		else:
-			_orbit(event.relative)
+			_orbit(event.relative * mouse_orbit_scale)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			size = max(4.0, size - zoom_step)

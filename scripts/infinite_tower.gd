@@ -76,6 +76,13 @@ func record(piece) -> Dictionary:
 	entry.piece = "native:" + piece.piece_name
 	entry.transform = piece.global_transform
 	entry.origin_y = origin_y
+	if piece.solo_experiment:
+		entry.linear_velocity = piece.linear_velocity
+		entry.angular_velocity = piece.angular_velocity
+		entry.sleeping = piece.sleeping
+		entry.fixed = piece.freeze
+		entry.foundation = piece.foundation
+		entry.credited = piece.credited
 	return entry
 
 
@@ -117,6 +124,33 @@ func settle(game, total: int) -> void:
 	game.anchored_count = fixed
 
 
+# A burst of placements may temporarily leave more than 18 dynamic
+# bodies. Only retire old bodies after the active island rests naturally.
+func compact_live(game, supported: Dictionary) -> void:
+	var retirement: int = game.stackable_objects.size() - 1 - 18
+	if variant != 1 or retirement <= 0:
+		return
+	if retirement <= game.anchored_count and game.current_stackable.position.y < SHIFT + 16:
+		return
+	if not settled(game):
+		return
+	for index in range(game.anchored_count, retirement):
+		if not supported.has(game.stackable_objects[index]):
+			return
+	var held = game.stackable_objects.pop_back()
+	while game.stackable_objects.size() > WINDOW:
+		var old = game.stackable_objects.pop_front()
+		archived.append(record(old))
+		old.queue_free()
+		game.anchored_count = maxi(0, game.anchored_count - 1)
+	var previous_origin := origin_y
+	settle(game, count)
+	if previous_origin != origin_y:
+		held.position.y -= origin_y - previous_origin
+		held.sync_manual_transform()
+	game.stackable_objects.append(held)
+
+
 # Restoring a snapshot creates new contact pairs, which can wake neighbors.
 # Initialize the whole island together after building the fixed base.
 func restore_sleep(game) -> void:
@@ -135,6 +169,13 @@ func restore_body(game, entry: Dictionary) -> void:
 	apply_physics(piece, entry)
 	piece.commit_drop()
 	piece.sleeping = true
+	if variant:
+		piece.freeze = entry.get("fixed", false)
+		piece.foundation = entry.get("foundation", game.stackable_objects.size() == 1 and archived.is_empty())
+		piece.credited = entry.get("credited", true)
+		piece.linear_velocity = entry.get("linear_velocity", Vector3.ZERO)
+		piece.angular_velocity = entry.get("angular_velocity", Vector3.ZERO)
+		piece.sleeping = entry.get("sleeping", true)
 
 
 # Let the physics engine resolve contacts and put bodies to sleep naturally.

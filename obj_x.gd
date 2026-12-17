@@ -38,7 +38,10 @@ var density_kg_m3 = 1040.0
 var face_snapping = false
 var infinite_piece := false
 var solo_experiment := false
+var credited := false
+var foundation := false
 var solid_volume := 0.0
+var hull_radius := 1.0
 var restore_until := -1
 var load_pose: Transform3D
 var stackem_physics_material: PhysicsMaterial
@@ -336,6 +339,9 @@ func _cache_local_collision_bounds() -> void:
 				local_bounds = local_bounds.expand(local_point)
 	if has_bounds:
 		cached_local_collision_bounds = local_bounds
+		hull_radius = 0.0
+		for i in 8:
+			hull_radius = maxf(hull_radius, local_bounds.get_endpoint(i).length())
 
 func _ready():
 	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
@@ -367,8 +373,66 @@ func apply_manual_transform(new_transform: Transform3D) -> void:
 	if plane_25d_enabled:
 		new_transform.origin.z = gameplay_plane_depth
 		new_transform.basis = _basis_projected_to_25d(new_transform.basis)
-	global_transform = new_transform
-	sync_manual_transform()
+	if solo_experiment and not is_dropped:
+		global_transform = _sweep_held(new_transform)
+		# Let the engine see kinematic motion and wake bodies struck by it.
+	else:
+		global_transform = new_transform
+		sync_manual_transform()
+
+
+func _sweep_held(target: Transform3D) -> Transform3D:
+	var pose := global_transform
+	var travel := (target.origin - pose.origin).limit_length(0.4)
+	var hit := KinematicCollision3D.new()
+	if travel.length_squared() > 0.000001:
+		if test_move(pose, travel, hit, 0.001):
+			_push_contact(hit.get_collider(), hit.get_normal(), hit.get_position(), travel)
+			pose.origin += travel * clampf(hit.get_travel().dot(travel) / travel.length_squared(), 0.0, 1.0)
+		else:
+			pose.origin += travel
+	var from := pose.basis.get_rotation_quaternion()
+	var to := target.basis.get_rotation_quaternion()
+	var angle := from.angle_to(to)
+	if angle < 0.0001:
+		return pose
+	# Sample the short arc, using the actual convex pieces rather than a box.
+	var steps := ceili(minf(angle, 0.10) / 0.0125)
+	for step in range(1, steps + 1):
+		var turned := pose
+		turned.basis = Basis(from.slerp(to, minf(angle, 0.10) * step / (steps * angle)))
+		var contact := _rotation_contact(turned)
+		if not contact.is_empty():
+			var axis := (turned.basis * pose.basis.inverse()).get_rotation_quaternion().get_axis()
+			var arm: Vector3 = contact.point - pose.origin
+			_push_contact(instance_from_id(contact.collider_id), contact.normal, contact.point, axis.cross(arm) * 0.0125)
+			break
+		pose = turned
+	return pose
+
+
+func _rotation_contact(pose: Transform3D) -> Dictionary:
+	for part in get_children():
+		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = part.shape
+			query.transform = pose * part.transform
+			query.exclude = [get_rid()]
+			var contact := get_world_3d().direct_space_state.get_rest_info(query)
+			if not contact.is_empty():
+				return contact
+	return {}
+
+
+func _push_contact(other, normal: Vector3, point: Vector3, travel: Vector3) -> void:
+	if not other is RigidBody3D or other.freeze or not other.get("is_dropped"):
+		return
+	# The player supplies motion, but the impact is limited by the incoming
+	# speed and the two masses. Apply at the contact to allow tipping.
+	var approach := clampf(-travel.dot(normal) * Engine.physics_ticks_per_second, 0.0, speed)
+	if approach > 0:
+		var reduced_mass: float = mass * other.mass / (mass + other.mass)
+		other.apply_impulse(-normal * reduced_mass * approach, point - other.global_position)
 
 
 func _basis_projected_to_25d(source_basis: Basis) -> Basis:
@@ -397,40 +461,65 @@ func _physics_process(delta):
 	var multiplier = FAST_MULTIPLIER if Input.is_key_pressed(KEY_META) else 1.0
 	var rotation_speed = deg_to_rad(90) * delta * multiplier
 	var transform_changed = false
+	var candidate_basis := global_basis
 	if camera:
 		var camera_basis = camera.global_transform.basis
 		var right = Vector3(camera_basis.x.x, 0, camera_basis.x.z).normalized() 
 		var forward = Vector3(camera_basis.z.x, 0, camera_basis.z.z).normalized()
 		if plane_25d_enabled:
 			if Input.is_action_pressed("rotate_object_left") or Input.is_action_pressed("rotate_object_roll_left"):
-				rotate(Vector3.BACK, rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(Vector3.BACK, rotation_speed) * candidate_basis
+				else:
+					rotate(Vector3.BACK, rotation_speed)
 				transform_changed = true
 			if Input.is_action_pressed("rotate_object_right") or Input.is_action_pressed("rotate_object_roll_right"):
-				rotate(Vector3.BACK, -rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(Vector3.BACK, -rotation_speed) * candidate_basis
+				else:
+					rotate(Vector3.BACK, -rotation_speed)
 				transform_changed = true
 		else:
 			if Input.is_action_pressed("rotate_object_left"):
-				rotate(Vector3.UP, -rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(Vector3.UP, -rotation_speed) * candidate_basis
+				else:
+					rotate(Vector3.UP, -rotation_speed)
 				transform_changed = true
 			if Input.is_action_pressed("rotate_object_right"):
-				rotate(Vector3.UP, rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(Vector3.UP, rotation_speed) * candidate_basis
+				else:
+					rotate(Vector3.UP, rotation_speed)
 				transform_changed = true
 			if Input.is_action_pressed("rotate_object_up") and not Input.is_key_pressed(KEY_SHIFT):
-				rotate(right, -rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(right, -rotation_speed) * candidate_basis
+				else:
+					rotate(right, -rotation_speed)
 				transform_changed = true
 			if Input.is_action_pressed("rotate_object_down") and not Input.is_key_pressed(KEY_SHIFT):
-				rotate(right, rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(right, rotation_speed) * candidate_basis
+				else:
+					rotate(right, rotation_speed)
 				transform_changed = true
 			if Input.is_action_pressed("rotate_object_roll_left") and not Input.is_key_pressed(KEY_SHIFT):
-				rotate(forward, rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(forward, rotation_speed) * candidate_basis
+				else:
+					rotate(forward, rotation_speed)
 				transform_changed = true
 			if Input.is_action_pressed("rotate_object_roll_right") and not Input.is_key_pressed(KEY_SHIFT):
-				rotate(forward, -rotation_speed)
+				if solo_experiment:
+					candidate_basis = Basis(forward, -rotation_speed) * candidate_basis
+				else:
+					rotate(forward, -rotation_speed)
 				transform_changed = true
 		if Input.is_action_just_pressed("drop_object"):
 			# Simultaneous rotation and release bypass the normal movement pass.
 			if solo_experiment and transform_changed:
-				apply_manual_transform(global_transform)
+				apply_manual_transform(Transform3D(candidate_basis, global_position))
 			_on_drop_button_pressed()
 			if is_dropped or not input_enabled:
 				return
@@ -446,6 +535,8 @@ func _physics_process(delta):
 			transform_changed = true
 		if transform_changed:
 			var next_transform = global_transform
+			if solo_experiment:
+				next_transform.basis = candidate_basis
 			next_transform.origin += input_vector * speed * delta * multiplier
 			apply_manual_transform(next_transform)
 
