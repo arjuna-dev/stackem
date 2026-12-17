@@ -60,7 +60,7 @@ autowrap_mode = 2
 [node name="SignInLabel" type="Label" parent="Layout/Card/Content"]
 layout_mode = 2
 theme_type_variation = &"Eyebrow"
-text = "PLAY ONLINE"
+text = "CHOOSE HOW TO PLAY"
 
 [node name="GoogleButton" type="Button" parent="Layout/Card/Content"]
 custom_minimum_size = Vector2(0, 58)
@@ -78,7 +78,7 @@ text = "Continue with Steam"
 custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 theme_type_variation = &"QuietButton"
-text = "Play offline as guest"
+text = "Continue as guest"
 
 [node name="Status" type="Label" parent="Layout/Card/Content"]
 custom_minimum_size = Vector2(0, 46)

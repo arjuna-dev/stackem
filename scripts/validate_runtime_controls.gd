@@ -23,6 +23,7 @@ func _run() -> void:
 	var target = load("res://obj_x.tscn").instantiate()
 	target.position = Vector3(0, 6, 0)
 	root.add_child(target)
+	target.mouse_controls = true
 	target.set_camera(camera)
 	camera.set_focus_target(target)
 	var gizmo = target.transform_gizmo

@@ -55,11 +55,14 @@ def main() -> int:
     parser.add_argument("--source", required=True)
     parser.add_argument(
         "--output",
-        default="native_piece_catalog.gd",
+        default="build/piece_candidates.gd",
     )
     args = parser.parse_args()
     pieces = extract_catalog(Path(args.source).read_text(encoding="utf-8"))
     output = Path(args.output)
+    if output.resolve() == Path(__file__).resolve().parents[1] / "native_piece_catalog.gd":
+        parser.error("Review candidate geometry before editing the curated catalog.")
+    output.parent.mkdir(parents=True, exist_ok=True)
     write_gdscript(pieces, output)
     print(f"Wrote {len(pieces)} unique native piece names to {output}")
     return 0

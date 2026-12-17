@@ -49,4 +49,4 @@ func _on_auth_session_ticket_response(
 
 
 func encode_ticket_buffer(buffer: PackedByteArray) -> String:
-	return Marshalls.raw_to_base64(buffer)
+	return buffer.hex_encode()

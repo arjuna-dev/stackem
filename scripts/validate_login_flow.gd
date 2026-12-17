@@ -33,8 +33,8 @@ func _run() -> void:
 	_assert(result.mode == "guest", "Guest entry must request the offline game")
 	var steam_adapter = SteamAdapter.new()
 	_assert(
-		steam_adapter.encode_ticket_buffer(PackedByteArray([1, 2, 3])) == "AQID",
-		"Steam tickets must be base64 encoded for Nakama"
+		steam_adapter.encode_ticket_buffer(PackedByteArray([1, 2, 3])) == "010203",
+		"Steam tickets must be hex encoded for Nakama"
 	)
 
 	print("[login validate] provider buttons, guest path, and token handoff passed")

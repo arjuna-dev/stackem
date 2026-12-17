@@ -1,33 +1,82 @@
 # stack'em
 
-Godot prototype for a 3D stacking game using downloadable animal assets and custom convex collision decomposition.
+A 3D stacking game built in Godot 4.8 with 206 playable shapes.
 
 ## Getting started
 
-Open `project.godot` in Godot 4.3 or later and run the project. The default
-scene is `app.tscn`. The game can use online assets; a network connection may
-be needed for modes that download models. Online multiplayer also needs the
-backend described below.
+Open `project.godot` in Godot 4.8 stable and run the project. The default
+scene is `app.tscn`. All playable pieces are local. Online multiplayer needs the backend described below.
 
 The animal sources and earlier collision experiments are included in
 `collision-experiments/`. That folder is excluded from Godot's asset scan; the
 pipeline reads it directly. See the automated 3D asset pipeline section below.
 
-## Basic game premise
+## Game modes
 
-The general rule is that only the first piece can touch the ground, if another piece touches the ground the player looses and the match/game is over.
+**Infinite** draws a random shape each turn. Only the first piece may touch
+the floor. The game sends your highest settled height to the shared server.
+The leaderboard keeps the best result per local player identity. If the
+server is unavailable, the game saves the highest pending score and retries.
 
-## Run the project with
+**Campaign** has five terrain layouts. Click a piece, move it above the
+glowing base or tower and press Space. A released piece touching the dark
+floor ends the run. Each level measures height above the top of the base.
 
-#### Debugging mode:
+**Multiplayer** offers four room types. Create a room, share its code and
+press Start when friends have joined. Everyone must use the same server.
+
+- Infinite together lets one to four players alternate on a shared tower.
+- Most pieces gives two to four players the same 20 pieces, three lives
+  and two minutes. Placing all 20 wins immediately. Otherwise the highest
+  piece count reached wins, with maximum height breaking ties.
+- Highest tower uses the same layout, lives and clock. Only the best
+  settled height matters. A complete set starts a fresh attempt.
+- Last standing uses one tower and two to four players. A collapse costs
+  the active player one of three lives. The last remaining player wins.
+
+In the timed modes, a collapse resets your layout and preserves your best.
+Eliminated players sit out. If everyone goes out, best results decide.
+
+## Starting the room and score server
+
+From this repository run `uv run backend/arena.py`. It listens locally on
+port 8791. On a trusted LAN, the host can set `STACKEM_BIND` to its LAN
+address before starting. Enter the same server URL in Settings on each
+device, for example `ws://192.168.1.20:8791`. Configure a secure WebSocket
+proxy and use a wss address for remote testing. The client also accepts
+`STACKEM_URL`. The server accepts `STACKEM_PORT` and `STACKEM_DB`.
+The default SQLite database is `~/.stackem_scores.sqlite3`.
+
+This is a prototype for trusted friends. The server controls turns, timers,
+lives, rankings and room access. It trusts client physics and submitted
+heights. Guest nicknames are public on that server. No public service is
+provisioned. Nakama below documents the earlier prototype and optional
+account integration. It does not host these four modes.
+
+## Testing gameplay
+
+Run `godot --headless --fixed-fps 60 -s scripts/validate_terrain.gd`.
+For network tests use a separate test database and port. Point
+`STACKEM_URL` at that server, then run `uv run scripts/verify_arena.py`
+and `godot --headless -s scripts/validate_arena.gd` with an isolated user
+directory. The timer tests take two minutes.
+
+## Run the game
+
+From the project folder, run the default scene to start with login and music.
+Continue to reach the main menu.
 
 ```bash
-godot -d --path . "res://main.tscn"
+godot --path .
 ```
 
+To start with the debugger enabled, run
+
 ```bash
-godot --path . "res://main.tscn"
+godot -d --path .
 ```
+
+Opening `main.tscn` directly skips login, the menu, and the music player.
 
 ## Current project status
 
@@ -36,7 +85,7 @@ godot --path . "res://main.tscn"
 - The current local asset list is defined in [utils/available_objects.gd](utils/available_objects.gd).
 - The repo contains local collision-generation experiments in [collision experiments](collision-experiments/).
 
-## Working plan
+## Earlier design notes
 
 The next milestone is a polished local vertical slice: one level that remains
 smooth as its tower grows, has a clear objective and scoring rules, and can be
@@ -95,7 +144,7 @@ piece count on the development machine.
 - Define levels as data rather than hard-coded scene logic. A level needs a
   stable ID, world scene, spawn transform, ordered or seeded piece source,
   objective, failure rules, limits, scoring rules, and visual theme.
-- Build a simple first level around the current flat base and animal set. It
+- Build a simple first level around the current flat base and geometric pieces. It
   should teach moving, rotating, and dropping before introducing moving bases
   or unusual gravity.
 - Add match states: loading, ready, playing, resolving, won, and lost.
@@ -150,7 +199,7 @@ and sampled in the inspection UI before publishing.
 This keeps backend architecture moving in parallel at the schema level without
 paying the operational and integration cost before the gameplay data is known.
 
-## Local backend
+## Legacy Nakama backend
 
 The development backend runs Nakama 3.39 with PostgreSQL 16 in Docker. GCP Cloud
 Storage remains the source for downloadable 3D objects; model binaries are not
@@ -213,7 +262,7 @@ Provider adapters:
 - Google checks for a `GoogleSignIn` or `GodotGoogleSignIn` engine singleton.
   The plugin must emit `id_token_received` with a Google ID token.
 - Steam checks for the GodotSteam `Steam` singleton, requests an auth session
-  ticket, base64-encodes its byte buffer, and submits it to Nakama.
+  ticket, encodes its byte buffer as hexadecimal, and submits it to Nakama.
 - Development builds can expand **Development token** and paste either provider
   token to test the complete Nakama exchange without packaging a platform
   plugin.
@@ -574,68 +623,24 @@ adb logcat -s godot
 
 ## Desktop controls
 
-- Keyboard and mouse controls work together. `WASD` moves horizontally,
-  `R/F` moves vertically, arrow keys rotate the object, `Q/E` rotate the
-  camera, and `Space` drops
+- A and D move sideways. W moves away from you and S moves closer.
+  R raises the piece and F lowers it. Shift with Up or Down also changes height.
+- Up and Down tilt the piece. Left and Right roll it. Hold Shift with Left
+  or Right to turn it. Q and E turn the camera.
+- In side view, use A and D for sideways movement, R and F for height,
+  and the Left and Right arrows to rotate.
+- Hold Command to double piece movement from 6 to 12 metres per second
+  and rotation from 90 to 180 degrees per second.
+- Space drops the piece. Esc leaves solo play and returns to the menu.
 - Trackpad pinch or the mouse wheel zooms. Two-finger movement or
   middle-mouse drag orbits fully around the current active piece,
   `Shift` + gesture or `Shift` + middle-mouse drag pans, and double
   middle-click resets focus to the active piece
-- The current piece has a yellow selection outline, three colored translation
-  handles, and three rotation rings. Drag a handle with the left mouse button
-  to constrain movement or rotation to that world axis; `Escape` cancels
-- Active pieces are constrained above the ground and overlapping settled
-  pieces. Their lowest point cannot be moved below the current tower height
-  plus a `0.2 m` safety margin.
-- After dropping, the camera follows that piece while it settles. Press
-  `Enter` to smoothly move focus and controls to the next loaded piece. The
-  default zoom is restored during the transition. A visible three-second
-  countdown advances automatically if Enter is not pressed.
-
-## Gameplay flow
-
-- After login, the main menu offers local free stacking, a three-level solo
-  campaign, and every implemented Nakama multiplayer mode.
-- `2.5D Stack` reuses the same 3D pieces, physics, queue, HUD, and future
-  backend/leaderboard architecture, but constrains play to a fixed plane:
-  piece depth translation is locked, tilt rotations are locked, only in-plane
-  rotation is allowed, the camera is fixed orthographic, input is projected
-  onto the plane, and visible side/depth barriers remain as a safety net.
-- `game_modes.gd` is the shared mode descriptor. It defines local mode IDs,
-  the 2.5D leaderboard scope placeholder (`local_25d_stack`), and the online
-  Nakama mode IDs used by the menu and multiplayer lobby.
-- The leaderboard drawer can switch between the current authoritative campaign
-  leaderboard and the future 2.5D scope. Until 2.5D score submission is wired
-  server-side, selecting that scope reports that the online leaderboard is not
-  available yet instead of submitting client-owned scores.
-- Solo campaign targets are 3 m for level 1, 6 m for level 2, and 10 m for
-  level 3. The campaign page locks later levels until the previous target is
-  completed and saves unlock progress locally.
-- Every campaign level starts a fresh gameplay scene with an empty tower,
-  reset piece count, and a newly initialized asset queue. Completion returns
-  to level selection instead of continuing inside the same game.
-- `game_levels.gd` defines the local levels. `DEV_MODE` is currently enabled
-  there, unlocking every level without exposing a frontend development toggle.
-- `Skyline Shuffle` targets 6 m, `Gravity Gambit` targets 10 m, and
-  `Stratosphere Run` targets 20 m. Each offers ten native pieces that can be
-  reordered before play. `Geometry Unbound` cycles through all 507 native
-  pieces.
-- Gameplay uses a warm key, cool fill, orange rim, shadow casting, SSAO,
-  filmic tonemapping, and a dark rough ground to improve shape contrast.
-- Native pieces also draw generated dark crease and boundary edge lines over
-  their shaded faces. This is intentional: lighting alone can make adjacent
-  faces look nearly identical, while outlines keep geometric pieces readable
-  during selection, falling, and stacking.
-- Hemisphere and quarter-sphere generation now creates closed manifold solids,
-  including the flat cut faces, and uses two-sided active materials so their
-  volume remains visible while selected.
-- Four upcoming GLB assets preload concurrently. Each drop advances the queue
-  and replenishes the four-piece buffer. The next physical piece is not
-  created until the falling piece reports its first collision.
-- A loading indicator is shown and dropping is disabled until the active
-  model and its collision hulls are installed.
-- The HUD reports dropped pieces and current tower height. Local games can be
-  restarted or exited to the mode menu at any time.
+- Mouse handles are off by default. Enable them under Settings to drag
+  and rotate the selected piece. Trackpad gestures work independently.
+- F11 toggles full screen. Esc closes the current screen.
+- Infinite gives control of the next piece on contact. In terrain modes
+  click another piece after the previous drop settles.
 
 ## Audio
 
@@ -824,26 +829,17 @@ workflow.
 
 ## Native pieces and materials
 
-Free stacking includes the ten downloaded animals plus a generated catalog of
-507 requested native shape names. Regenerate the catalog from the design brief:
+Open **Piece library** from the main menu to browse and search all 206 shapes.
+Drag to rotate the preview and scroll to zoom. **Play this piece first** starts
+a 3D game with the selected shape. Esc brings you back to that preview.
 
-```bash
-python3 scripts/generate_native_piece_catalog.py \
-  --source /path/to/goal-objective.md \
-  --output native_piece_catalog.gd
-```
+Infinite draws from the full catalog. The campaign uses explicit layouts
+in `game_levels.gd`. The room server sends a common order for races.
 
-`native_piece_factory.gd` provides exact procedural topology for regular
-3-20-sided prisms, antiprisms, pyramids, truncated pyramids/frustums,
-bipyramids, tetrahedra, octahedra, icosahedra, star extrusions, and several
-symbol profiles. Hemisphere/cap, ellipsoid, oblate/prolate spheroid,
-egg/pear/teardrop, lens, lemon, and spindle families use distinct parametric
-curved meshes. Helical/wave pieces are generated as swept segmented tubes.
-Compound pieces use semantic layouts for dumbbells, tables, arches, hooks, and
-multi-arm connectors. Cuboctahedron, truncated octahedron, and rhombic
-dodecahedron use exact convex vertex sets. Rounded, box, cylindrical, capsule,
-and toroidal families cover the remaining catalog while specialized Johnson
-and Catalan topology continues to be refined.
+The animal models remain available for separate asset experiments.
+Run `godot --headless --script scripts/validate_native_piece_physics.gd`
+to check for duplicate geometry. The Python catalog generator only produces
+candidates from design notes. Check actual meshes before adding entries.
 
 The repo also vendors normalized OBJ topology for 123 requested Platonic,
 Archimedean, Catalan, Johnson, prism, antiprism, pyramid, and dipyramid names

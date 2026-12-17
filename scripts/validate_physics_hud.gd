@@ -35,6 +35,9 @@ func _run() -> void:
 	_assert(game.current_stackable.asset_loaded, "Native HUD test piece did not load")
 	_assert(game.current_stackable.mass > 0.05, "HUD test piece mass was not calculated")
 
+	controls.get_node("Help").button_pressed = true
+	_assert(game.get_node("GameHUD/HelpPanel").visible, "Physics explanations are hidden")
+	_assert(game.get_node("GameHUD/HelpPanel/Guide").get_child_count() == 14, "Missing physics help")
 	print("[physics HUD validate] controls, density, name, and mass passed")
 	game.queue_free()
 	await process_frame

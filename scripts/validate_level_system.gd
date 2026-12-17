@@ -10,15 +10,9 @@ func _initialize() -> void:
 func _run() -> void:
 	_assert(Levels.DEV_MODE, "Code-only development unlock mode is not active")
 	_assert(Levels.LEVELS.size() == 5, "Expected five local levels")
-	_assert(Levels.level(1).name == "Skyline Shuffle", "6m level name changed")
-	_assert(int(Levels.level(1).target_cm) == 600, "6m target is wrong")
-	_assert(int(Levels.level(2).target_cm) == 1000, "10m target is wrong")
-	_assert(int(Levels.level(3).target_cm) == 2000, "20m target is wrong")
-	for index in [1, 2, 3]:
-		var level = Levels.level(index)
-		_assert(level.selectable_order, "%s must allow ordering" % level.name)
-		_assert(level.pieces.size() == 10, "%s must contain ten pieces" % level.name)
-	_assert(Levels.level(4).all_native_pieces, "507-piece level flag is missing")
+	for level in Levels.LEVELS:
+		_assert(level.zones.size() > 0, "Missing start area")
+		_assert(level.target_cm > 0 and level.pieces.size() >= 2, "Empty level")
 
 	var scene = load("res://main.tscn").instantiate()
 	root.add_child(scene)

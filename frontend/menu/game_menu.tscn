@@ -37,7 +37,7 @@ theme_override_constants/separation = 12
 [node name="Eyebrow" type="Label" parent="Backdrop/Panel/Content"]
 layout_mode = 2
 theme_type_variation = &"Eyebrow"
-text = "STACKING LAB  /  CHOOSE A RUN"
+text = "STACKING LAB"
 
 [node name="Title" type="Label" parent="Backdrop/Panel/Content"]
 layout_mode = 2
@@ -47,64 +47,70 @@ text = "Stack 'em higher."
 [node name="Subtitle" type="Label" parent="Backdrop/Panel/Content"]
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
-text = "Build a tower that looks impossible—then add one more piece."
+text = "Choose a game. Build a tower. Keep it standing."
 autowrap_mode = 2
-
-[node name="QuickPlayTitle" type="Label" parent="Backdrop/Panel/Content"]
-layout_mode = 2
-theme_type_variation = &"Eyebrow"
-text = "QUICK PLAY"
 
 [node name="LocalGame" type="Button" parent="Backdrop/Panel/Content"]
-custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
+custom_minimum_size = Vector2(0, 78)
+text = "Infinite   ·   Random pieces and global high scores"
 theme_type_variation = &"PrimaryButton"
-text = "Free Stack   ·   3D sandbox"
-alignment = 0
-
-[node name="Local25DGame" type="Button" parent="Backdrop/Panel/Content"]
-custom_minimum_size = Vector2(0, 64)
-layout_mode = 2
-theme_type_variation = &"ModeButton"
-text = "Side Stack   ·   focused 2.5D challenge"
-alignment = 0
 
 [node name="Campaign" type="Button" parent="Backdrop/Panel/Content"]
-custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
+custom_minimum_size = Vector2(0, 78)
+text = "Campaign   ·   Choose pieces from the ground"
 theme_type_variation = &"ModeButton"
-text = "Solo Campaign   ·   targets, unlocks, piece order"
-alignment = 0
 
-[node name="OnlineTitle" type="Label" parent="Backdrop/Panel/Content"]
+[node name="Multiplayer" type="Button" parent="Backdrop/Panel/Content"]
 layout_mode = 2
-theme_type_variation = &"Eyebrow"
-text = "ONLINE TABLE"
+custom_minimum_size = Vector2(0, 78)
+text = "Multiplayer   ·   Play with friends"
+theme_type_variation = &"ModeButton"
 
-[node name="OnlineDescription" type="Label" parent="Backdrop/Panel/Content"]
+[node name="QuickPlay" type="HBoxContainer" parent="Backdrop/Panel/Content"]
 layout_mode = 2
-theme_type_variation = &"MutedLabel"
-text = "Pick a ruleset. You can host a room or find a match on the next screen."
-autowrap_mode = 2
+
+
+[node name="Library" type="Button" parent="Backdrop/Panel/Content/QuickPlay"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 56)
+text = "Piece library"
+theme_type_variation = &"ModeButton"
+
+[node name="Settings" type="Button" parent="Backdrop/Panel/Content/QuickPlay"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 56)
+text = "Settings"
+theme_type_variation = &"ModeButton"
+
+[node name="Screen" type="Button" parent="Backdrop/Panel/Content/QuickPlay"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 56)
+text = "Toggle full screen"
+theme_type_variation = &"ModeButton"
+
+[node name="Options" type="VBoxContainer" parent="Backdrop/Panel/Content"]
+layout_mode = 2
+visible = false
+
+[node name="Gizmo" type="CheckBox" parent="Backdrop/Panel/Content/Options"]
+layout_mode = 2
+text = "Mouse controls for moving and rotating pieces"
+
+[node name="Info" type="Label" parent="Backdrop/Panel/Content/Options"]
+layout_mode = 2
+text = "Trackpad camera controls stay active in both settings."
 
 [node name="ModeScroll" type="ScrollContainer" parent="Backdrop/Panel/Content"]
-custom_minimum_size = Vector2(0, 310)
 layout_mode = 2
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
+visible = false
+custom_minimum_size = Vector2(0, 215)
 
 [node name="Modes" type="GridContainer" parent="Backdrop/Panel/Content/ModeScroll"]
 layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/h_separation = 10
-theme_override_constants/v_separation = 10
 columns = 2
-
-[node name="Hint" type="Label" parent="Backdrop/Panel/Content"]
-layout_mode = 2
-theme_type_variation = &"MutedLabel"
-text = "Esc returns to the previous screen"
-horizontal_alignment = 2
+size_flags_horizontal = 3
 
 [node name="Levels" type="VBoxContainer" parent="Backdrop/Panel"]
 visible = false
@@ -124,7 +130,7 @@ text = "Choose your climb."
 [node name="Description" type="Label" parent="Backdrop/Panel/Levels"]
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
-text = "Reach the target with a stable tower. Only the first piece may touch the platform."
+text = "Click a piece to lift it. Stack on the glowing bases. Touch the dark floor after release and you lose."
 autowrap_mode = 2
 
 [node name="Progress" type="Label" parent="Backdrop/Panel/Levels"]
@@ -148,47 +154,3 @@ custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 theme_type_variation = &"QuietButton"
 text = "Back to game modes"
-
-[node name="OrderEditor" type="VBoxContainer" parent="Backdrop/Panel"]
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Eyebrow" type="Label" parent="Backdrop/Panel/OrderEditor"]
-layout_mode = 2
-theme_type_variation = &"Eyebrow"
-text = "SOLO CAMPAIGN  /  LOADOUT"
-
-[node name="Title" type="Label" parent="Backdrop/Panel/OrderEditor"]
-layout_mode = 2
-theme_type_variation = &"H1"
-text = "Piece order"
-
-[node name="Description" type="Label" parent="Backdrop/Panel/OrderEditor"]
-layout_mode = 2
-theme_type_variation = &"MutedLabel"
-text = "Put the awkward pieces where you want them. The top row drops first."
-autowrap_mode = 2
-
-[node name="OrderScroll" type="ScrollContainer" parent="Backdrop/Panel/OrderEditor"]
-custom_minimum_size = Vector2(0, 650)
-layout_mode = 2
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
-
-[node name="OrderList" type="VBoxContainer" parent="Backdrop/Panel/OrderEditor/OrderScroll"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 8
-
-[node name="Play" type="Button" parent="Backdrop/Panel/OrderEditor"]
-custom_minimum_size = Vector2(0, 60)
-layout_mode = 2
-theme_type_variation = &"PrimaryButton"
-text = "Play this order"
-
-[node name="Back" type="Button" parent="Backdrop/Panel/OrderEditor"]
-custom_minimum_size = Vector2(0, 50)
-layout_mode = 2
-theme_type_variation = &"QuietButton"
-text = "Back to levels"

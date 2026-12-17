@@ -98,7 +98,7 @@ local function sanitize_room_options(context, options)
       100000,
       500
     ),
-    asset_count = bounded_integer(options.asset_count, 1, 1000, 10),
+    asset_count = bounded_integer(options.asset_count, 1, 10, 10),
   }, nil
 end
 

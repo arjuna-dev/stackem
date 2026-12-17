@@ -11,9 +11,11 @@ const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
 @onready var open_button: Button = $OpenButton
 @onready var scope_select: OptionButton = $Drawer/Content/Scope
 
+var arena
 const SCOPES = [
+	{"id":"infinite", "label":"Global Infinite"},
 	{"id": "campaign_global_v1", "label": "Global Campaign"},
-	{"id": "local_25d_stack", "label": "2.5D Stack"},
+
 ]
 
 
@@ -30,12 +32,21 @@ func _ready() -> void:
 	client.request_failed.connect(_show_error)
 
 
+func connect_arena(service) -> void:
+	arena = service
+	arena.scores_received.connect(_render)
+	arena.unavailable.connect(_show_error)
+
+
 func refresh() -> void:
 	ui_sfx_requested.emit("lobby_status")
 	var scope = _selected_scope()
 	$Drawer/Content/Header/Title.text = scope.label
 	status.text = "Loading %s scores..." % scope.label
-	client.list_leaderboard(scope.id)
+	if scope.id == "infinite":
+		arena.send({"action":"scores"})
+	else:
+		client.list_leaderboard(scope.id)
 
 
 func _toggle() -> void:
@@ -60,6 +71,7 @@ func _render(result: Dictionary) -> void:
 			_format_score(int(record.get("score", 0))),
 		]
 		row.custom_minimum_size.y = 34.0
+		row.add_theme_color_override("font_color", StackTheme.INK)
 		row.add_theme_font_size_override("font_size", 18)
 		rows.add_child(row)
 
@@ -69,7 +81,7 @@ func _show_error(message: String) -> void:
 
 
 func _format_score(score: int) -> String:
-	return "%d pts" % score
+	return "%.2f m" % (score / 100.0) if _selected_scope().id == "infinite" else "%d pts" % score
 
 
 func _selected_scope() -> Dictionary:

@@ -112,7 +112,8 @@ func _update_camera() -> void:
 	var yaw = deg_to_rad(current_yaw)
 	var pitch_radians = deg_to_rad(pitch)
 	var orbit_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch_radians)
-	var offset = orbit_basis * Vector3(0.0, 0.0, distance_from_target)
+	var distance = distance_from_target * size / default_size if projection == PROJECTION_PERSPECTIVE else distance_from_target
+	var offset = orbit_basis * Vector3(0.0, 0.0, distance)
 	global_position = focus_position + offset
 	global_basis = Basis.looking_at(
 		focus_position - global_position,

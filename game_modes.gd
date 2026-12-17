@@ -1,6 +1,7 @@
 class_name StackEmGameModes
 extends RefCounted
 
+const INFINITE = "infinite"
 const FREE_STACK = "free_stack"
 const FREE_STACK_25D = "free_stack_25d"
 const CAMPAIGN = "campaign"
@@ -8,6 +9,7 @@ const NATIVE_SANDBOX = "native_sandbox"
 const ONLINE = "online"
 
 const LOCAL_MODES = [
+	{"id": INFINITE, "name": "Infinite", "leaderboard_scope": "infinite", "uses_backend": true},
 	{
 		"id": FREE_STACK,
 		"name": "Local Free Stack",
@@ -35,13 +37,10 @@ const LOCAL_MODES = [
 ]
 
 const ONLINE_MODES = [
-	{"id": "same_pieces", "name": "Same Pieces", "description": "One queue · take turns"},
-	{"id": "campaign_turns", "name": "Campaign Turns", "description": "Shared target · async ready"},
-	{"id": "same_pieces_teams", "name": "Team Stack", "description": "Alternating team turns"},
-	{"id": "choose_pieces", "name": "Draft & Stack", "description": "Build your inventory first"},
-	{"id": "live_height", "name": "Height Race", "description": "Real-time sprint upward"},
-	{"id": "live_all_pieces", "name": "Piece Race", "description": "Place the full set first"},
-	{"id": "piece_bringer", "name": "Bring Your Pieces", "description": "Custom loadouts collide"},
+	{"id":"coop","name":"Infinite together","description":"1 to 4 players. Take turns building one tower. A collapse ends the run."},
+	{"id":"pieces","name":"Most pieces","description":"2 to 4 players. Stack all 20 first or lead by count in 2 minutes. Three lives."},
+	{"id":"height","name":"Highest tower","description":"2 to 4 players. Your tallest stack in 2 minutes wins. Three lives."},
+	{"id":"survival","name":"Last standing","description":"2 to 4 players. Take turns. Lose a life if the tower falls on your turn. Three lives."},
 ]
 
 

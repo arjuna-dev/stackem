@@ -16,28 +16,15 @@ func _run() -> void:
 		str(mode_25d.leaderboard_scope) == "local_25d_stack",
 		"2.5D leaderboard scope metadata is missing"
 	)
-	_assert(GameModes.online_mode_ids().size() == 7, "Online mode count changed unexpectedly")
-	_assert("same_pieces" in GameModes.online_mode_ids(), "Nakama same_pieces id missing")
-	_assert("campaign_turns" in GameModes.online_mode_ids(), "Nakama campaign_turns id missing")
-
-	var lobby = load("res://frontend/multiplayer/lobby.tscn").instantiate()
-	root.add_child(lobby)
-	await process_frame
-	_assert(
-		lobby.mode.item_count == GameModes.ONLINE_MODES.size(),
-		"Host mode dropdown is not populated from shared modes"
-	)
-	_assert(
-		lobby.match_mode.item_count == GameModes.ONLINE_MODES.size(),
-		"Matchmaking mode dropdown is not populated from shared modes"
-	)
-	_assert(
-		lobby.mode.get_item_text(0) == GameModes.online_mode_name(0),
-		"Host mode label does not match shared descriptor"
-	)
-
-	print("[game modes validate] shared local, 2.5D, and online mode metadata passed")
-	lobby.queue_free()
+	_assert(GameModes.online_mode_ids() == ["coop","pieces","height","survival"], "Wrong room modes")
+	var menu = load("res://frontend/menu/game_menu.tscn").instantiate()
+	root.add_child(menu)
+	menu.main_content.get_node("Multiplayer").pressed.emit()
+	_assert(menu.mode_list.get_child_count() == 4, "Expected four multiplayer choices")
+	for i in 4:
+		_assert(menu.mode_list.get_child(i).text == GameModes.online_mode_name(i), "Room labels differ")
+	menu.queue_free()
+	print("Mode selection passed")
 	await process_frame
 	quit(0)
 

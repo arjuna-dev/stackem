@@ -1,7 +1,6 @@
 class_name NativePieceFactory
 extends RefCounted
 
-const NativeCatalog = preload("res://native_piece_catalog.gd")
 const PolyhedraMap = preload("res://native_polyhedra_map.gd")
 
 const SHOW_NATIVE_EDGE_LINES := true
@@ -113,6 +112,21 @@ static func _add_part(
 			edge_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(edge_visual)
 
+	# A single convex hull would bridge the empty space between star tips.
+	if piece_name.to_lower() in ["star prism", "hexagrammic prism"]:
+		var count = 5 if piece_name.to_lower() == "star prism" else 6
+		var profile = _star_profile(count, 1.2, 0.48)
+		var center = PackedVector2Array()
+		for i in range(0, profile.size(), 2):
+			center.append(profile[i + 1])
+			var tip = PackedVector2Array([profile[i - 1], profile[i], profile[i + 1]])
+			_add_collision(root, _build_extruded_profile(tip, 0.65), transform, "tip_%d" % i)
+		_add_collision(root, _build_extruded_profile(center, 0.65), transform, "core")
+	else:
+		_add_collision(root, mesh, transform, piece_name)
+
+
+static func _add_collision(root: Node3D, mesh: Mesh, transform: Transform3D, piece_name: String) -> void:
 	var collision = MeshInstance3D.new()
 	collision.name = "%s_collision-convcolonly" % piece_name.to_snake_case()
 	collision.mesh = mesh
@@ -408,7 +422,7 @@ static func _symbol_profile(name: String) -> PackedVector2Array:
 		]),
 	}
 	for key in profiles:
-		if key in name:
+		if key == name:
 			return profiles[key]
 	if "cross prism" in name or "plus prism" in name:
 		return PackedVector2Array([
@@ -457,7 +471,7 @@ static func _polygon_sides(name: String) -> int:
 		"octadecagonal": 18, "icosagonal": 20,
 	}
 	for key in mappings:
-		if key in name:
+		if key in name.split(" "):
 			return mappings[key]
 	return 5
 
@@ -851,7 +865,12 @@ static func _add_compound(root: Node3D, name: String, seed: int) -> void:
 		_add_box_part(root, name, Vector3(0.55, 2.6, 0.65), Vector3(0.9, 0, 0))
 		_add_box_part(root, name, Vector3(2.35, 0.55, 0.65), Vector3(0, -1.0, 0))
 		return
+	# Opposite arms share a single bar through the centre.
 	var arm_count = _connector_arm_count(normalized, seed)
+	if normalized == "jack":
+		_add_box_part(root, name, Vector3(2.8, 0.62, 0.62), Vector3.ZERO)
+		_add_box_part(root, name, Vector3(0.62, 2.8, 0.62), Vector3.ZERO)
+		return
 	for index in arm_count:
 		var mesh = BoxMesh.new()
 		mesh.size = Vector3(2.8, 0.62, 0.62)

@@ -9,13 +9,14 @@ signal ground_contact
 const RuntimeTransformGizmo = preload("res://runtime_transform_gizmo.gd")
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
 
-@export var speed = 4
+@export var speed = 6.0
+const FAST_MULTIPLIER = 2.0
 @export var safe_distance = 5.0
 var camera : Camera3D = null
 
 # start-- Joystick
-@export var joystick_left : VirtualJoystick
-@export var joystick_right : VirtualJoystick
+@export var joystick_left : StackemJoystick
+@export var joystick_right : StackemJoystick
 var move_vector := Vector2.ZERO
 # Joystick --end
 
@@ -24,6 +25,7 @@ var is_dropped = false
 @onready var placeholder_collision = $CollisionShape3D
 
 var downloaded_model = null
+var mouse_controls := false
 var transform_gizmo = null
 var multiplayer_authority = false
 var input_enabled = true
@@ -41,7 +43,7 @@ var cached_local_collision_bounds = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 
 func set_camera(cam: Camera3D):
 	camera = cam
-	if not transform_gizmo:
+	if mouse_controls and not transform_gizmo:
 		transform_gizmo = RuntimeTransformGizmo.new()
 		transform_gizmo.name = "RuntimeTransformGizmo"
 		add_child(transform_gizmo)
@@ -298,7 +300,8 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	var rotation_speed = deg_to_rad(90) * delta	# 90 degrees per second
+	var multiplier = FAST_MULTIPLIER if Input.is_key_pressed(KEY_META) else 1.0
+	var rotation_speed = deg_to_rad(90) * delta * multiplier
 	var transform_changed = false
 	if camera:
 		var camera_basis = camera.global_transform.basis
@@ -344,7 +347,7 @@ func _physics_process(delta):
 			transform_changed = true
 		if transform_changed:
 			var next_transform = global_transform
-			next_transform.origin += input_vector * speed * delta
+			next_transform.origin += input_vector * speed * delta * multiplier
 			apply_manual_transform(next_transform)
 
 func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:

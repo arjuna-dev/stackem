@@ -1,43 +1,31 @@
-const NativeCatalog = preload("res://native_piece_catalog.gd")
+extends RefCounted
 
-const ANIMAL_OBJECTS = [
-	"Bear.glb",
-	"Bunny.glb",
-	"Cat.glb",
-	"Cow.glb",
-	"Dog.glb",
-	"Fox.glb",
-	"Giraffe.glb",
-	"Horse.glb",
-	"Lion.glb",
-	"Wolf.glb",
+# Online matches exchange indices. Keep this order identical across clients.
+const OBJECTS = [
+	"native:Cube",
+	"native:Rectangular slab",
+	"native:Octagonal prism",
+	"native:Cylinder",
+	"native:Hexagonal prism",
+	"native:Decagonal prism",
+	"native:Pentagonal prism",
+	"native:Triangular prism",
+	"native:Beam",
+	"native:Brick",
 ]
 
-static var OBJECTS = _build_objects()
 
-
-static func _build_objects() -> Array:
-	var objects = ANIMAL_OBJECTS.duplicate()
-	for piece in NativeCatalog.PIECES:
-		objects.append("native:%s" % piece.name)
-	return objects
-
-const LOW_RES_OBJECTS = [
-	"Bear-low.glb",
-	"Bunny-low.glb",
-	"Cat-low.glb",
-	"Cow-low.glb",
-	"Dog-low.glb",
-	"Fox-low.glb",
-	"Giraffe-low.glb",
-	"Horse-low.glb",
-	"Lion-low.glb",
-	"Wolf-low.glb",
-]
-
-# Scene-based variants with authored collision are still available in the bucket.
-# These are useful as reference assets while the GLB pipeline is being automated.
-# const OBJECTS = [
-# 	"Horse.tscn",
-# 	"bear.tscn",
-# ]
+static func mixed_sequence(first_piece := "") -> Array:
+	var order = []
+	if first_piece.is_empty():
+		order.append_array(OBJECTS.slice(0, 2))
+	else:
+		order.append("native:" + first_piece)
+	var rest = []
+	for item in preload("res://native_piece_catalog.gd").PIECES:
+		var id = "native:" + item.name
+		if id not in order:
+			rest.append(id)
+	rest.shuffle()
+	order.append_array(rest)
+	return order

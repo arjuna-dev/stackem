@@ -17,6 +17,8 @@ const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
 @onready var token_input: LineEdit = $Layout/Card/Content/DeveloperPanel/Token
 @onready var username_input: LineEdit = $Layout/Card/Content/DeveloperPanel/Username
 
+var google_available := false
+var steam_available := false
 var _google_adapter = GoogleAdapter.new()
 var _steam_adapter = SteamAdapter.new()
 var _continuing = false
@@ -24,6 +26,22 @@ var _continuing = false
 
 func _ready() -> void:
 	theme = StackTheme.create()
+	for plugin_name in GoogleAdapter.GOOGLE_PLUGIN_SINGLETONS:
+		if Engine.has_singleton(plugin_name):
+			var plugin = Engine.get_singleton(plugin_name)
+			google_available = plugin.has_method("sign_in") and plugin.has_signal("id_token_received")
+			if google_available:
+				break
+	steam_available = Engine.has_singleton("Steam") and Engine.get_singleton("Steam").has_method("getAuthSessionTicket")
+	if not google_available:
+		google_button.text = "Google sign in unavailable"
+	if not steam_available:
+		steam_button.text = "Steam sign in unavailable"
+	if not google_available and not steam_available:
+		guest_button.theme_type_variation = &"PrimaryButton"
+		google_button.theme_type_variation = &"QuietButton"
+		status_label.text = "Guests can play solo or join a room. Infinite shares your best height and player name with the configured server."
+	_set_busy(false, status_label.text)
 	google_button.pressed.connect(_google_adapter.begin_sign_in.bind(self))
 	steam_button.pressed.connect(_steam_adapter.begin_sign_in.bind(self))
 	guest_button.pressed.connect(_continue_as_guest)
@@ -42,7 +60,8 @@ func _ready() -> void:
 		status_label.text = "Welcome back. Restoring your session..."
 		_continue.call_deferred("authenticated")
 	else:
-		google_button.grab_focus.call_deferred()
+		var first_button = google_button if google_available else (steam_button if steam_available else guest_button)
+		first_button.grab_focus.call_deferred()
 
 
 func submit_provider_token(provider: String, token: String) -> void:
@@ -80,8 +99,8 @@ func _on_authentication_failed(message: String) -> void:
 
 
 func _set_busy(busy: bool, message: String) -> void:
-	google_button.disabled = busy
-	steam_button.disabled = busy
+	google_button.disabled = busy or not google_available
+	steam_button.disabled = busy or not steam_available
 	guest_button.disabled = busy
 	$Layout/Card/Content/DeveloperToggle.disabled = busy
 	$Layout/Card/Content/DeveloperPanel/Submit.disabled = busy

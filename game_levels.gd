@@ -1,69 +1,21 @@
 class_name StackEmLevels
 extends RefCounted
 
-# Development-only switch. Keep this out of frontend state and disable for release builds.
 const DEV_MODE = true
+const ORDERABLE_PIECES = preload("res://utils/available_objects.gd").OBJECTS
 
-const ORDERABLE_PIECES = [
-	"native:Cube",
-	"native:Sphere",
-	"native:Hemisphere",
-	"native:Quarter sphere",
-	"native:Triangular prism",
-	"native:Hexagonal prism",
-	"native:Square pyramid",
-	"native:Torus",
-	"native:Dumbbell",
-	"native:Arch",
-]
-
+# Each rectangle gives the centre in X and Z followed by width and depth.
 const LEVELS = [
-	{
-		"id": "first_contact",
-		"name": "First Contact",
-		"target_cm": 300,
-		"pieces": ORDERABLE_PIECES,
-		"selectable_order": false,
-	},
-	{
-		"id": "skyline_shuffle",
-		"name": "Skyline Shuffle",
-		"target_cm": 600,
-		"pieces": ORDERABLE_PIECES,
-		"selectable_order": true,
-	},
-	{
-		"id": "gravity_gambit",
-		"name": "Gravity Gambit",
-		"target_cm": 1000,
-		"pieces": [
-			"native:Rhombic dodecahedron", "native:Egg", "native:T piece",
-			"native:Octagonal antiprism", "native:Quarter sphere",
-			"native:Truncated cube", "native:Helix", "native:Bridge",
-			"native:Teardrop", "native:Star prism",
-		],
-		"selectable_order": true,
-	},
-	{
-		"id": "stratosphere_run",
-		"name": "Stratosphere Run",
-		"target_cm": 2000,
-		"pieces": [
-			"native:Great dodecahedron", "native:Barbell",
-			"native:Gyroelongated square bipyramid", "native:Spiral column",
-			"native:Cuboctahedron", "native:Horseshoe", "native:Prolate spheroid",
-			"native:Truncated icosahedron", "native:Jack", "native:Wave block",
-		],
-		"selectable_order": true,
-	},
-	{
-		"id": "geometry_unbound",
-		"name": "Geometry Unbound",
-		"target_cm": 0,
-		"pieces": [],
-		"all_native_pieces": true,
-		"selectable_order": false,
-	},
+	{"id":"first_contact", "name":"First Contact", "target_cm":300,
+	 "zones":[Vector4(0,0,6,6)], "pieces":["native:Cube","native:Rectangular slab","native:Cylinder","native:Octagonal prism"]},
+	{"id":"skyline_shuffle", "name":"Twin Foundations", "target_cm":600,
+	 "zones":[Vector4(-3,0,4,4),Vector4(3,0,4,4)], "pieces":["native:Cube","native:Cube","native:Beam","native:Brick","native:Hexagonal prism","native:Rectangular slab"]},
+	{"id":"gravity_gambit", "name":"Narrow Landing", "target_cm":750,
+	 "zones":[Vector4(0,0,3.4,5)], "pieces":["native:Brick","native:Octagonal prism","native:Beam","native:Cube","native:Pentagonal prism","native:Rectangular slab","native:Cylinder","native:Triangular prism"]},
+	{"id":"stratosphere_run", "name":"High Rise", "target_cm":1000,
+	 "zones":[Vector4(0,0,4,4)], "pieces":ORDERABLE_PIECES},
+	{"id":"geometry_unbound", "name":"Star Crossing", "target_cm":1100,
+	 "zones":[Vector4(-2,0,3.2,4),Vector4(2,0,3.2,4)], "pieces":["native:Cube","native:Rectangular slab","native:star prism","native:Beam","native:Cylinder","native:Brick","native:Hexagonal prism","native:arch","native:Octagonal prism","native:Triangular prism"]},
 ]
 
 

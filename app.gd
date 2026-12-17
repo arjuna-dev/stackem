@@ -1,8 +1,7 @@
 extends Node
 
 const GAME_SCENE = preload("res://main.tscn")
-const SamePiecesController = preload("res://frontend/multiplayer/same_pieces_controller.gd")
-const LiveRaceController = preload("res://frontend/multiplayer/live_race_controller.gd")
+const Pieces = preload("res://utils/available_objects.gd")
 const Levels = preload("res://game_levels.gd")
 const GameModes = preload("res://game_modes.gd")
 const CAMPAIGN_SAVE_PATH = "user://campaign_progress.cfg"
@@ -16,16 +15,19 @@ var completed_campaign_levels = 0
 var current_piece_order: Array = []
 
 
+var arena = preload("res://frontend/multiplayer/arena.gd").new()
+
+
 func _ready() -> void:
+	add_child(arena)
+	$LeaderboardPanel.connect_arena(arena)
+	menu.get_node("Backdrop/Panel/Content/QuickPlay/Screen").pressed.connect(_toggle_screen)
 	login.continue_requested.connect(_enter_game)
-	$MultiplayerLobby.match_session_started.connect(_start_multiplayer_match)
-	$MultiplayerLobby.exit_requested.connect(_close_online_mode)
+	menu.try_piece_requested.connect(_try_piece)
 	menu.local_game_requested.connect(_start_local_game)
-	menu.local_25d_game_requested.connect(_start_local_25d_game)
 	menu.campaign_level_requested.connect(_start_campaign_level)
 	menu.online_mode_requested.connect(_open_online_mode)
 	menu.ui_sfx_requested.connect(_play_ui_sfx)
-	$MultiplayerLobby.ui_sfx_requested.connect(_play_ui_sfx)
 	$LeaderboardPanel.ui_sfx_requested.connect(_play_ui_sfx)
 	_load_campaign_progress()
 	audio_manager.play_lobby_music()
@@ -35,36 +37,47 @@ func _enter_game(_mode: String) -> void:
 	if not is_instance_valid(login):
 		return
 	login.queue_free()
-	$LeaderboardPanel.visible = true
 	menu.visible = true
+	var menu_panel = menu.get_node("Backdrop/Panel")
+	menu_panel.visibility_changed.connect(_sync_leaderboard)
+	_sync_leaderboard()
+
+
+func _sync_leaderboard() -> void:
+	$LeaderboardPanel.visible = menu.get_node("Backdrop/Panel").is_visible_in_tree()
 
 
 func _start_local_game() -> void:
-	_clear_multiplayer_controller()
-	local_mode = GameModes.FREE_STACK
-	current_piece_order = []
-	menu.visible = false
-	audio_manager.play_gameplay_music()
-	_replace_game(true, local_mode)
+	_start_quick_play("infinite")
 
 
 func _start_local_25d_game() -> void:
-	_clear_multiplayer_controller()
-	local_mode = GameModes.FREE_STACK_25D
-	current_piece_order = []
+	_start_quick_play(GameModes.FREE_STACK_25D)
+
+
+func _try_piece(piece_name: String) -> void:
+	_start_quick_play(GameModes.FREE_STACK, piece_name)
+
+
+func _start_quick_play(mode: String, first_piece := "") -> void:
+	local_mode = mode
+	current_piece_order = (
+		Pieces.mixed_sequence(first_piece)
+		if not first_piece.is_empty()
+		else Pieces.OBJECTS.duplicate()
+	)
 	menu.visible = false
 	audio_manager.play_gameplay_music()
-	_replace_game(true, local_mode)
+	_replace_game(true, local_mode, 0, current_piece_order)
 
 
 func _start_campaign_level(level_index: int, piece_order: Array) -> void:
 	if not Levels.DEV_MODE and level_index > completed_campaign_levels:
 		return
 	var level = Levels.level(level_index)
-	_clear_multiplayer_controller()
 	local_mode = (
 		GameModes.NATIVE_SANDBOX
-		if level.get("all_native_pieces", false)
+		if level.get("open_practice", false)
 		else GameModes.CAMPAIGN
 	)
 	campaign_level = level_index
@@ -77,9 +90,8 @@ func _start_campaign_level(level_index: int, piece_order: Array) -> void:
 func _open_online_mode(mode_index: int) -> void:
 	local_mode = GameModes.ONLINE
 	menu.visible = false
+	arena.open(mode_index)
 	audio_manager.play_lobby_music()
-	$MultiplayerLobby.visible = true
-	$MultiplayerLobby.open_for_mode(mode_index)
 
 
 func _replace_game(
@@ -93,7 +105,10 @@ func _replace_game(
 		remove_child(existing)
 		existing.queue_free()
 	var game = GAME_SCENE.instantiate()
+	game.mouse_controls = menu.gizmo.button_pressed
 	add_child(game)
+	if mode == "infinite":
+		game.stack_settled.connect(func(_count, height): arena.submit(height))
 	game.exit_requested.connect(_exit_to_menu)
 	game.restart_requested.connect(_restart_game)
 	game.campaign_level_completed.connect(_on_campaign_level_completed)
@@ -112,6 +127,8 @@ func _replace_game(
 			piece_order,
 			str(level.get("name", ""))
 		)
+		if is_instance_valid(menu.library):
+			game.call_deferred("set_library_hint")
 	return game
 
 
@@ -134,25 +151,18 @@ func _on_campaign_level_completed(level_number: int) -> void:
 
 
 func _exit_to_menu() -> void:
-	_clear_multiplayer_controller()
 	var game = get_node_or_null("Main")
 	if game:
 		game.queue_free()
-	$MatchHUD.visible = false
-	$MultiplayerLobby.visible = false
 	menu.visible = true
 	audio_manager.play_lobby_music()
+	if is_instance_valid(menu.library):
+		menu.library.restore_focus()
+		return
 	if local_mode in [GameModes.CAMPAIGN, GameModes.NATIVE_SANDBOX]:
 		menu.show_campaign_levels(completed_campaign_levels)
 	else:
 		menu.show_main_menu()
-
-
-func _close_online_mode() -> void:
-	$MultiplayerLobby.visible = false
-	menu.visible = true
-	menu.show_main_menu()
-	audio_manager.play_lobby_music()
 
 
 func _load_campaign_progress() -> void:
@@ -177,31 +187,6 @@ func _save_campaign_progress() -> void:
 		push_warning("Could not save campaign progress: %s" % error_string(save_error))
 
 
-func _start_multiplayer_match(socket, match_data: Dictionary) -> void:
-	var game = get_node_or_null("Main")
-	if game == null:
-		game = _replace_game(false)
-	audio_manager.play_gameplay_music()
-	var existing = get_node_or_null("MultiplayerController")
-	if existing:
-		existing.queue_free()
-	var label: Dictionary = {}
-	var label_wrapper = match_data.get("label", {})
-	if label_wrapper is Dictionary:
-		var parsed = JSON.parse_string(str(label_wrapper.get("value", "")))
-		if parsed is Dictionary:
-			label = parsed
-	var mode = str(label.get("mode", "same_pieces"))
-	var controller = (
-		LiveRaceController.new()
-		if mode in ["live_height", "live_all_pieces"]
-		else SamePiecesController.new()
-	)
-	controller.name = "MultiplayerController"
-	add_child(controller)
-	controller.setup(socket, game, $MatchHUD)
-
-
 func _play_game_sfx(name: String) -> void:
 	match name:
 		"drop":
@@ -220,8 +205,18 @@ func _play_ui_sfx(name: String) -> void:
 			audio_manager.play_ui_select()
 
 
-func _clear_multiplayer_controller() -> void:
-	var controller = get_node_or_null("MultiplayerController")
-	if controller:
-		remove_child(controller)
-		controller.queue_free()
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+		_toggle_screen()
+		get_viewport().set_input_as_handled()
+
+
+func _toggle_screen() -> void:
+	var window = get_window()
+	if window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		window.mode = Window.MODE_WINDOWED
+		var area = DisplayServer.screen_get_usable_rect(window.current_screen)
+		window.size = Vector2i(Vector2(area.size) * 0.8)
+		window.position = area.position + (area.size - window.size) / 2
+	else:
+		window.mode = Window.MODE_FULLSCREEN

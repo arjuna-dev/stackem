@@ -25,24 +25,11 @@ func _run() -> void:
 			launch.index = index
 			launch.pieces = pieces
 	)
-	menu._select_level(1)
-	_assert(menu.order_content.visible, "Selectable level did not open order editor")
-	var original_first = menu.selected_piece_order[0]
-	menu._move_piece(0, 1)
-	_assert(
-		menu.selected_piece_order[1] == original_first,
-		"Piece order did not move down"
-	)
-	menu._play_selected_level()
-	_assert(launch.index == 1, "Wrong ordered level launched")
-	_assert(launch.pieces == menu.selected_piece_order, "Reordered queue was not emitted")
-
-	menu._select_level(4)
-	_assert(launch.index == 4, "507-piece sandbox did not launch")
-	_assert(launch.pieces.size() == 507, "Sandbox must contain all 507 native pieces")
-
-	_assert(Levels.DEV_MODE, "Development unlock mode must be active")
-	print("[campaign menu validate] dev unlocks, ordering, and 507 sandbox passed")
+	for index in Levels.LEVELS.size():
+		menu._select_level(index)
+		_assert(launch.index == index, "Wrong level launched")
+		_assert(launch.pieces == Levels.level(index).pieces, "Changed level contents")
+	print("All terrain levels launch directly")
 	menu.queue_free()
 	await process_frame
 	quit(0)

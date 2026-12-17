@@ -8,8 +8,8 @@ signal dropped
 var camera : Camera3D = null
 
 # start-- Joystick
-@export var joystick_left : VirtualJoystick
-@export var joystick_right : VirtualJoystick
+@export var joystick_left : StackemJoystick
+@export var joystick_right : StackemJoystick
 var move_vector := Vector2.ZERO
 # Joystick --end
 

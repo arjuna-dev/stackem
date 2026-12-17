@@ -11,7 +11,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	_assert(NativeCatalog.PIECES.size() == 507, "Native catalog is incomplete")
+	_assert(NativeCatalog.PIECES.size() == 206, "Native catalog is incomplete")
 	_assert(
 		PolyhedraMap.RESOURCES.size() == 123,
 		"Exact polyhedra resource map is incomplete"
@@ -183,9 +183,14 @@ func _assert_unique_vertices(piece_name: String, expected: int) -> void:
 
 
 func _validate_full_catalog() -> void:
+	var seen := {}
+	var available = preload("res://utils/available_objects.gd").OBJECTS.duplicate()
+	_assert(available.size() == 10, "Online rooms expect ten shapes")
 	for definition in NativeCatalog.PIECES:
 		var piece_name = str(definition.name)
 		var piece = NativeFactory.create(piece_name)
+		available.erase("native:" + piece_name)
+		var parts: Array[String] = []
 		var visual_count = 0
 		var collision_count = 0
 		var has_volume = false
@@ -194,13 +199,26 @@ func _validate_full_catalog() -> void:
 				continue
 			if child.name.ends_with("-convcolonly"):
 				collision_count += 1
+				var vertices := {}
+				for point in child.mesh.get_faces():
+					vertices[Vector3i(((child.transform * point) * 10000).round())] = true
+				var points = vertices.keys()
+				points.sort()
+				var signature = str(points).sha256_text()
+				_assert(not parts.has(signature), piece_name + " contains overlapping copies")
+				parts.append(signature)
 			else:
 				visual_count += 1
 				has_volume = has_volume or child.mesh.get_aabb().size.length() > 0.01
+		parts.sort()
+		var key = str(parts)
+		_assert(not seen.has(key), "%s duplicates %s" % [piece_name, seen.get(key, "")])
+		seen[key] = piece_name
 		_assert(visual_count > 0, "%s has no visual geometry" % piece_name)
 		_assert(collision_count > 0, "%s has no collision geometry" % piece_name)
 		_assert(has_volume, "%s has zero-sized geometry" % piece_name)
 		piece.free()
+	_assert(available.is_empty(), "Playable names missing or repeated: %s" % [available])
 
 
 func _validate_material_catalog() -> void:

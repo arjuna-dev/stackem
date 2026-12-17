@@ -1,5 +1,14 @@
 extends Node3D
 
+signal stack_settled(count: int, height: int)
+signal tower_lost(reason: String)
+var terrain
+var mouse_controls := false
+var best_height := 0
+var network_round := false
+var local_turn := false
+var round_locked := false
+const Catalog = preload("res://native_piece_catalog.gd")
 signal exit_requested
 signal restart_requested
 signal campaign_level_completed(level_number: int)
@@ -15,7 +24,8 @@ const PRELOAD_AHEAD = 4
 const MAX_ASSET_RETRIES = 3
 const HUD_UPDATE_INTERVAL = 0.2
 const CLEANUP_INTERVAL = 0.75
-const HANDOFF_COUNTDOWN_SECONDS = 3.0
+const SPAWN_OFFSET = 0.15
+const SPAWN_CLEARANCE = 1.5
 const PLACEMENT_HEIGHT_MARGIN = 0.2
 const GAMEPLAY_PLANE_DEPTH = 0.0
 const BARRIER_HALF_WIDTH = 12.0
@@ -45,8 +55,6 @@ var multiplayer_active = false
 var multiplayer_sequence_index = 0
 var asset_preloader
 var dropped_count = 0
-var awaiting_camera_handoff = false
-var handoff_countdown = -1.0
 var loading_elapsed = 0.0
 var local_mode = GameModes.FREE_STACK
 var campaign_target_cm = 0
@@ -94,6 +102,7 @@ func _initialize_asset_preloader() -> void:
 func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
 	add_child(new_object)
+	new_object.mouse_controls = mouse_controls
 	new_object.set_camera(camera)
 	new_object.set_25d_constraints(mode_25d_enabled, GAMEPLAY_PLANE_DEPTH)
 	new_object.set_placement_validator(_constrain_placement)
@@ -137,6 +146,16 @@ func start_local_game(
 		asset_index = 0
 	if piece_queue.is_empty():
 		_fail_local_game("This level has no pieces configured.")
+		return
+	if mode == "infinite":
+		piece_queue = [_random_shape()]
+	if mode in ["campaign", "race"]:
+		start_button.hide()
+		_apply_mode_camera_and_world()
+		terrain = preload("res://scripts/terrain_board.gd").new()
+		add_child(terrain)
+		var zones = preload("res://game_levels.gd").level(level_number - 1).zones if mode == "campaign" else [Vector4(0,0,6,6)]
+		terrain.setup(self, zones)
 		return
 	asset_index = clampi(asset_index, 0, piece_queue.size() - 1)
 	current_asset = piece_queue[asset_index]
@@ -266,15 +285,15 @@ func get_tower_height_cm() -> int:
 			top_y = max(top_y, stackable.get_world_top_y())
 	return maxi(0, roundi(top_y * 100.0))
 
-func is_tower_settled() -> bool:
+func is_tower_settled(tolerance := 0.05) -> bool:
 	for stackable in stackable_objects:
 		if not is_instance_valid(stackable) or not stackable.is_dropped:
 			continue
 		if (
 			not stackable.sleeping
 			and (
-				stackable.linear_velocity.length_squared() > 0.0025
-				or stackable.angular_velocity.length_squared() > 0.0025
+				stackable.linear_velocity.length_squared() > tolerance * tolerance
+				or stackable.angular_velocity.length_squared() > tolerance * tolerance
 			)
 		):
 			return false
@@ -351,7 +370,15 @@ func _advance_to_multiplayer_piece(next_index: int) -> void:
 	_preload_window(asset_index)
 	_prepare_current_asset()
 
+func _random_shape() -> String:
+	return "native:" + Catalog.PIECES.pick_random().name
+
+
 func _on_object_dropped() -> void:
+	if terrain:
+		terrain.busy = true
+		if local_mode == "race" and dropped_count > 0:
+			current_stackable.body_entered.connect(_race_contact)
 	sfx_requested.emit("drop")
 	var dropped_object = current_stackable
 	dropped_count += 1
@@ -359,21 +386,38 @@ func _on_object_dropped() -> void:
 	var previous_drop_callable = Callable(current_stackable, "_on_drop_button_pressed")
 	if drop_button.is_connected("pressed", previous_drop_callable):
 		drop_button.disconnect("pressed", previous_drop_callable)
-	_show_toast("Watch the piece fall...", 0.0)
 	await dropped_object.first_contact
+	# Install the next collision shapes outside the physics contact callback.
+	await get_tree().process_frame
 	sfx_requested.emit("contact")
 	if game_over or not is_instance_valid(dropped_object) or piece_queue.is_empty():
 		return
+	if terrain:
+		terrain.landed()
+		return
+	if local_mode == "infinite":
+		piece_queue = [_random_shape()]
 	asset_index = (asset_index + 1) % piece_queue.size()
 	current_asset = piece_queue[asset_index]
 	current_stackable = create_stackable_object(false)
-	current_stackable.set_input_enabled(false)
 	_connect_current_stackable()
-	awaiting_camera_handoff = true
-	handoff_countdown = HANDOFF_COUNTDOWN_SECONDS
 	_preload_window(asset_index)
 	_prepare_current_asset()
-	_check_campaign_completion.call_deferred()
+	camera.transition_to_target(current_stackable)
+	if local_mode == "infinite":
+		_record_settled_height(dropped_count)
+
+
+func _record_settled_height(count: int) -> void:
+	var stable = 0
+	while not game_over and count == dropped_count:
+		await get_tree().physics_frame
+		stable = stable + 1 if is_tower_settled(0.22) else 0
+		if stable >= 12:
+			best_height = maxi(best_height, get_tower_height_cm())
+			stack_settled.emit(count, best_height)
+			return
+
 
 func _cleanup_fallen_objects() -> void:
 	for stackable in stackable_objects.duplicate():
@@ -382,7 +426,7 @@ func _cleanup_fallen_objects() -> void:
 		elif stackable.is_dropped and stackable.global_position.y < FALL_CLEANUP_Y:
 			stackable_objects.erase(stackable)
 			stackable.queue_free()
-			if not multiplayer_active and not game_over:
+			if (network_round or not multiplayer_active) and not game_over:
 				_fail_local_game("The piece missed the platform.")
 
 
@@ -393,25 +437,21 @@ func _process(delta: float) -> void:
 	if cleanup_elapsed >= CLEANUP_INTERVAL:
 		cleanup_elapsed = 0.0
 		_cleanup_fallen_objects()
-	if awaiting_camera_handoff:
-		handoff_countdown = maxf(0.0, handoff_countdown - delta)
-		toast_label.visible = true
-		toast_label.text = "Next piece in %.1f s - press Enter now" % handoff_countdown
-		if handoff_countdown <= 0.0:
-			_advance_camera_to_current_piece()
 	if current_stackable and is_instance_valid(current_stackable):
 		var loading = not current_stackable.asset_loaded
 		loading_label.visible = loading
 		loading_label.text = "Loading next piece%s" % ".".repeat(
 			1 + int(loading_elapsed * 2.0) % 3
 		)
-		drop_hud_button.disabled = loading or awaiting_camera_handoff or game_over
+		drop_hud_button.disabled = round_locked or loading or current_stackable.is_dropped or game_over or campaign_completed
 	if hud_update_elapsed < HUD_UPDATE_INTERVAL:
 		return
 	hud_update_elapsed = 0.0
 	cached_height_cm = get_tower_height_cm()
-	var height_cm = cached_height_cm
-	if local_mode == GameModes.CAMPAIGN:
+	var height_cm = maxi(0, cached_height_cm - 32) if terrain else cached_height_cm
+	if local_mode == "infinite":
+		stats_label.text = "INFINITE    %d pieces\nHeight %.2f m    Best %.2f m" % [dropped_count, height_cm / 100.0, best_height / 100.0]
+	elif local_mode == GameModes.CAMPAIGN:
 		stats_label.text = "%s  |  TARGET %.0f m\nPIECES %d  |  HEIGHT %.2f m" % [
 			campaign_level_name,
 			campaign_target_cm / 100.0,
@@ -438,34 +478,21 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if (
-		awaiting_camera_handoff
-		and event is InputEventKey
-		and event.pressed
-		and not event.echo
-		and event.keycode in [KEY_ENTER, KEY_KP_ENTER]
-	):
-		_advance_camera_to_current_piece()
+	if terrain and not round_locked and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		terrain.pick(event.position)
+	if event.is_action_pressed("ui_cancel") and $GameHUD/HelpPanel.visible:
+		$GameHUD/PhysicsPanel/Controls/Help.button_pressed = false
 		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		exit_requested.emit()
+		return
 
 
 func _request_drop() -> void:
-	if current_stackable and is_instance_valid(current_stackable):
+	if not round_locked and current_stackable and is_instance_valid(current_stackable):
 		current_stackable._on_drop_button_pressed()
-
-
-func _advance_camera_to_current_piece() -> void:
-	if (
-		not awaiting_camera_handoff
-		or not current_stackable
-		or not is_instance_valid(current_stackable)
-	):
-		return
-	awaiting_camera_handoff = false
-	handoff_countdown = -1.0
-	camera.transition_to_target(current_stackable)
-	current_stackable.set_input_enabled(not multiplayer_active)
-	toast_label.visible = false
 
 
 func _preload_window(start_index: int) -> void:
@@ -486,6 +513,22 @@ func _prepare_current_asset() -> void:
 		current_stackable.set_downloaded_model(
 			NativePieceFactory.create(current_asset.trim_prefix("native:"))
 		)
+		var spawn = current_stackable.global_transform
+		# A perfectly centred vertical drop can sleep on the narrow edge of a tip.
+		if current_asset.to_lower() in ["native:star prism", "native:hexagrammic prism"]:
+			spawn.basis = Basis(Vector3.BACK, deg_to_rad(1.0))
+		# Alternate sides so centred drops do not drift in one direction.
+		var previous_count = 0
+		for previous in stackable_objects:
+			if is_instance_valid(previous) and previous.is_dropped:
+				previous_count += 1
+				spawn.origin.x = previous.global_position.x
+				spawn.origin.z = previous.global_position.z
+		if previous_count > 0:
+			spawn.origin.x += SPAWN_OFFSET if previous_count % 2 else -SPAWN_OFFSET
+		var bottom = current_stackable.get_world_bounds(spawn).position.y
+		spawn.origin.y += get_tower_height_cm() / 100.0 + SPAWN_CLEARANCE - bottom
+		current_stackable.apply_manual_transform(spawn)
 		_apply_active_piece_physics()
 		return
 	if asset_preloader.has_asset(current_asset):
@@ -538,6 +581,17 @@ func _display_name_for_asset(asset_name: String) -> String:
 	)
 
 
+const PHYSICS_HELP = {
+	"Density": ["Material and density", "Denser materials make the same shape heavier. They change its mass without changing the other settings."],
+	"Bounce": ["Bounce", "How much the piece rebounds on impact. A straight bounce can land on the same tip again."],
+	"Friction": ["Friction", "Both surfaces affect sliding. Godot combines their friction using the Rough setting."],
+	"AngularDamp": ["Angular damping", "Slows spinning and rocking. At 0.45, rotation fades faster than at 0.05. It cannot start a tip on its own."],
+	"LinearDamp": ["Linear damping", "Slows movement over time. At 1.5 m, changing 0.05 to 1 adds about 0.05 seconds to a cube drop. Try a longer fall."],
+	"Rough": ["Rough", "Both surfaces matter. If only one is rough, use its friction. If both are rough, use the higher value. Otherwise use the lower one."],
+	"FaceSnap": ["Face snapping", "At release, round each rotation angle to the nearest 90 degrees. This can put a star back on its tip. The piece can still turn after release."],
+}
+
+
 func _setup_physics_hud() -> void:
 	for material in MaterialCatalog.MATERIALS:
 		density_select.add_item("%s (%d kg/m3)" % [
@@ -547,6 +601,26 @@ func _setup_physics_hud() -> void:
 	density_select.select(23) # ABS plastic
 	density_select.item_selected.connect(_apply_active_piece_physics)
 	var controls = $GameHUD/PhysicsPanel/Controls
+	var panel = $GameHUD/HelpPanel
+	panel.theme = StackTheme.create()
+	for key in PHYSICS_HELP:
+		var help = PHYSICS_HELP[key]
+		controls.get_node(key).tooltip_text = help[1]
+		if controls.has_node(key + "Label"):
+			controls.get_node(key + "Label").tooltip_text = help[1]
+		var title = Label.new()
+		title.theme_type_variation = &"Eyebrow"
+		title.text = help[0].to_upper()
+		panel.get_node("Guide").add_child(title)
+		var detail = Label.new()
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.theme_type_variation = &"MutedLabel"
+		detail.text = help[1]
+		panel.get_node("Guide").add_child(detail)
+	controls.get_node("Help").toggled.connect(func(enabled):
+		panel.visible = enabled
+		controls.get_node("Help").text = "Hide explanations" if enabled else "Explain physics settings"
+	)
 	for control_name in ["Bounce", "Friction", "AngularDamp", "LinearDamp"]:
 		controls.get_node(control_name).value_changed.connect(
 			func(_value): _apply_active_piece_physics()
@@ -603,7 +677,7 @@ func _constrain_placement(
 	if mode_25d_enabled:
 		proposed_transform.origin.z = GAMEPLAY_PLANE_DEPTH
 	var proposed_bounds = stackable.get_world_bounds(proposed_transform)
-	var support_y = PLACEMENT_HEIGHT_MARGIN
+	var support_y = PLACEMENT_HEIGHT_MARGIN + (0.32 if terrain else 0.0)
 	for other in stackable_objects:
 		if (
 			not is_instance_valid(other)
@@ -632,13 +706,25 @@ func _constrain_placement(
 	return proposed_transform
 
 
+func set_library_hint() -> void:
+	$DesktopUI/CameraGuide.text = $DesktopUI/CameraGuide.text.replace("Return to menu", "Return to library")
+
+
 func _apply_mode_camera_and_world() -> void:
 	camera.set_25d_mode(mode_25d_enabled)
 	controls_label.text = (
-		"2.5D: A/D move sideways | R/F move up/down | Left/Right rotate in plane | Space drop | Wheel/pinch zoom"
+		"A / D   Move left or right        R / F   Raise or lower\nLeft / Right arrows   Rotate        Space   Drop"
 		if mode_25d_enabled
-		else "WASD/RF: move | Arrows: rotate | Q/E: camera | Space: drop | Pinch/wheel: zoom | Two fingers/MMB: orbit | Shift+gesture: pan | Drag gizmo: transform"
+		else "A / D   Left or right       W / S   Away or closer       R / F   Raise or lower\nUp / Down   Tilt       Left / Right   Roll       Shift + Left / Right   Turn\nShift + Up / Down   Raise or lower       Space   Drop"
 	)
+	controls_label.text += "       Hold Command   2x speed"
+	$DesktopUI/CameraGuide.text = (
+		"Wheel or pinch   Zoom"
+		if mode_25d_enabled
+		else "Q / E   Turn camera       Wheel or pinch   Zoom\nMiddle drag or two fingers   Orbit       Hold Shift to pan"
+	)
+	if not multiplayer_active:
+		$DesktopUI/CameraGuide.text += "\nEsc   Return to menu       F11   Full screen"
 	if mode_25d_enabled:
 		_create_25d_barriers()
 	elif barriers_25d and is_instance_valid(barriers_25d):
@@ -718,8 +804,13 @@ func _show_toast(message: String, duration := 3.0) -> void:
 		toast_label.visible = false
 
 
+func _race_contact(body: Node) -> void:
+	if body.is_in_group("start_pad") and not game_over:
+		_fail_local_game("A later piece fell back to the base.")
+
+
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
-	if multiplayer_active or game_over or dropped_count <= 1:
+	if (multiplayer_active and not network_round) or game_over or campaign_completed or (not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped))):
 		return
 	_fail_local_game("%s touched the platform." % piece.piece_name)
 
@@ -728,37 +819,38 @@ func _fail_local_game(reason: String) -> void:
 	if game_over:
 		return
 	game_over = true
-	awaiting_camera_handoff = false
-	handoff_countdown = -1.0
 	drop_hud_button.disabled = true
 	if current_stackable and is_instance_valid(current_stackable):
 		current_stackable.set_input_enabled(false)
 	toast_label.visible = false
 	$GameHUD/ResultPanel/Content/Title.text = "Tower lost"
-	$GameHUD/ResultPanel/Content/Message.text = "%s\nOnly the first piece may touch the platform." % reason
+	var rule = "Use the glowing base. The surrounding floor is out of bounds." if terrain else "Only the first piece may touch the platform."
+	$GameHUD/ResultPanel/Content/Message.text = reason + "\n" + rule
+	tower_lost.emit(reason)
+	if network_round:
+		return
 	$GameHUD/ResultPanel.visible = true
 	$GameHUD/ResultPanel/Content/Restart.grab_focus.call_deferred()
 
-
-func _check_campaign_completion() -> void:
-	if local_mode != GameModes.CAMPAIGN or campaign_completed or game_over:
-		return
-	for frame in range(600):
-		if game_over:
-			return
-		if is_tower_settled():
-			break
-		await get_tree().physics_frame
-	if get_tower_height_cm() < campaign_target_cm:
-		return
-	campaign_completed = true
-	if current_stackable and is_instance_valid(current_stackable):
-		current_stackable.set_input_enabled(false)
-	awaiting_camera_handoff = false
-	handoff_countdown = -1.0
-	drop_hud_button.disabled = true
-	_show_toast(
-		"Level %d complete! Returning to level selection..." % campaign_level_number,
-		0.0
-	)
-	campaign_level_completed.emit(campaign_level_number)
+func begin_shared(tower: Array, next_piece: String, active: bool, controller) -> void:
+	multiplayer_active = true
+	multiplayer_controller = controller
+	local_turn = active
+	round_locked = not active
+	start_button.hide()
+	_apply_mode_camera_and_world()
+	for body in tower:
+		current_asset = body.piece
+		var placed = create_stackable_object(false)
+		placed.set_downloaded_model(NativePieceFactory.create(current_asset.trim_prefix("native:")))
+		placed.global_transform = _dictionary_to_transform(body.pose)
+		placed.sync_manual_transform()
+		placed.commit_drop()
+		placed.sleeping = true
+	dropped_count = tower.size()
+	current_asset = next_piece
+	current_stackable = create_stackable_object()
+	_connect_current_stackable()
+	_prepare_current_asset()
+	current_stackable.set_input_enabled(active)
+	current_stackable.dropped.connect(func(): dropped_count += 1)

@@ -1,6 +1,6 @@
 [gd_scene load_steps=4 format=3 uid="uid://dm70lucyn0war"]
 
-[ext_resource type="PackedScene" uid="uid://cohjf47rkemic" path="res://art/mob.glb" id="1_saolp"]
+[ext_resource type="PackedScene" path="res://art/mob.glb" id="1_saolp"]
 [ext_resource type="Script" path="res://visibility_notifier.gd" id="2_s2lgx"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_evocs"]

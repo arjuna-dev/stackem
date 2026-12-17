@@ -1,0 +1,365 @@
+extends CanvasLayer
+
+signal scores_received(result: Dictionary)
+signal unavailable(message: String)
+const Modes = preload("res://game_modes.gd")
+const Style = preload("res://frontend/menu/stackem_theme.gd")
+const PROFILE = "user://arena.cfg"
+
+var app
+var peer = WebSocketPeer.new()
+var config = ConfigFile.new()
+var endpoint: LineEdit
+var nickname: LineEdit
+var code: LineEdit
+var panel: PanelContainer
+var lobby: Label
+var heading: Label
+var host_button: Button
+var join_button: Button
+var start_button: Button
+var hud: Label
+var mode := ""
+var pid := ""
+var room := ""
+var phase := ""
+var revision := 0
+var attempt := 0
+var game
+var order := []
+var queue := []
+var retry_at := 0
+var connecting := false
+var background: Control
+
+
+func _ready() -> void:
+	app = get_parent()
+	layer = 45
+	config.load(PROFILE)
+	if not config.has_section_key("user", "token"):
+		config.set_value("user", "token", Crypto.new().generate_random_bytes(24).hex_encode())
+		config.save(PROFILE)
+	background = Control.new()
+	background.set_script(preload("res://frontend/menu/stacked_backdrop.gd"))
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(background)
+	background.hide()
+	panel = PanelContainer.new()
+	panel.visibility_changed.connect(func(): background.visible = panel.visible)
+	panel.theme = Style.create()
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var body = VBoxContainer.new()
+	body.custom_minimum_size.x = 740
+	body.add_theme_constant_override("separation", 16)
+	panel.add_child(body)
+	heading = _label(body, "Multiplayer", 34)
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lobby = _label(body, "", 18)
+	lobby.custom_minimum_size.y = 100
+	lobby.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var settings = app.menu.main_content.get_node("Options")
+	_label(settings, "Player name", 15)
+	nickname = _field(settings, "Player name", config.get_value("user", "name", "Player" + str(config.get_value("user","token")).left(4)))
+	nickname.max_length = 18
+	_label(settings, "Room and leaderboard server", 15)
+	endpoint = _field(settings, "Server address", config.get_value("user", "url", "ws://127.0.0.1:8791"))
+	nickname.text_changed.connect(_save)
+	endpoint.text_changed.connect(_save)
+	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode}))
+	code = _field(body, "Enter a friend's room code", "")
+	code.max_length = 6
+	join_button = _button(body, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
+	start_button = _button(body, "Start match", func(): send({"action":"start"}))
+	_button(body, "Return to menu", leave)
+	hud = Label.new()
+	hud.theme = panel.theme
+	hud.add_theme_color_override("font_outline_color",Color.BLACK)
+	hud.add_theme_constant_override("outline_size",5)
+	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hud)
+	hud.anchor_right = 1
+	hud.offset_left = 200
+	hud.offset_right = -200
+	hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud.anchor_top = 1
+	hud.anchor_bottom = 1
+	hud.offset_top = -88
+	hud.offset_bottom = -5
+	hud.hide()
+	panel.hide()
+	_retry_score()
+
+
+func _field(parent, placeholder, value) -> LineEdit:
+	var field = LineEdit.new()
+	field.placeholder_text = placeholder
+	field.text = value
+	field.context_menu_enabled = true
+	field.tooltip_text = placeholder
+	parent.add_child(field)
+	return field
+
+
+func _label(parent, caption, size) -> Label:
+	var label = Label.new()
+	label.text = caption
+	label.add_theme_font_size_override("font_size",size)
+	parent.add_child(label)
+	return label
+
+
+func _button(parent, caption, callback) -> Button:
+	var button = Button.new()
+	button.text = caption
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+
+func _save(_value) -> void:
+	config.set_value("user","name",nickname.text)
+	config.set_value("user","url",endpoint.text)
+	config.save(PROFILE)
+
+
+func _url() -> String:
+	if not OS.get_environment("STACKEM_URL").is_empty():
+		return OS.get_environment("STACKEM_URL")
+	return endpoint.text.strip_edges()
+
+
+func open(index: int) -> void:
+	mode = Modes.online_mode_id(index)
+	heading.text = Modes.online_mode_name(index)
+	lobby.text = Modes.ONLINE_MODES[index].description + "\nPlaying as " + nickname.text + ". Change your name or server in Settings."
+	panel.show()
+	code.text = ""
+	code.show()
+	join_button.show()
+	host_button.show()
+	start_button.hide()
+
+
+func leave() -> void:
+	if room != "":
+		send({"action":"leave"})
+	room = ""
+	phase = ""
+	panel.hide()
+	hud.hide()
+	game = null
+	app._exit_to_menu()
+
+
+func send(data: Dictionary) -> void:
+	data["name"] = nickname.text
+	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN and peer.get_requested_url() != _url():
+		peer.close()
+		peer = WebSocketPeer.new()
+	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		peer.send_text(JSON.stringify(data))
+		return
+	queue.append(data)
+	if connecting:
+		return
+	peer = WebSocketPeer.new()
+	peer.inbound_buffer_size = 1048576
+	peer.outbound_buffer_size = 1048576
+	connecting = true
+	if peer.connect_to_url(_url()) != OK:
+		_offline()
+
+
+func submit(height: int) -> void:
+	if height <= 0:
+		return
+	config.set_value("user","pending",maxi(height,config.get_value("user","pending",0)))
+	config.save(PROFILE)
+	_retry_score()
+
+
+func _retry_score() -> void:
+	var value = config.get_value("user","pending",0)
+	if value > 0:
+		send({"action":"score","height":value,"token":config.get_value("user","token")})
+	retry_at = Time.get_ticks_msec() + 30000
+
+
+func _offline() -> void:
+	var message = "Server unavailable. Check the address in Settings. Unsaved scores will retry."
+	connecting = false
+	queue.clear()
+	unavailable.emit(message)
+	if room != "":
+		room = ""
+		phase = ""
+		if is_instance_valid(game):
+			game.queue_free()
+			game = null
+		panel.show()
+		hud.hide()
+		host_button.show()
+		code.show()
+		join_button.show()
+		start_button.hide()
+	lobby.text = message
+
+
+func _process(_delta: float) -> void:
+	if Time.get_ticks_msec() >= retry_at:
+		_retry_score()
+	if peer.get_ready_state() == WebSocketPeer.STATE_CLOSED and not connecting:
+		return
+	peer.poll()
+	match peer.get_ready_state():
+		WebSocketPeer.STATE_CLOSED:
+			_offline()
+		WebSocketPeer.STATE_OPEN:
+			connecting = false
+			for item in queue:
+				peer.send_text(JSON.stringify(item))
+			queue.clear()
+			while peer.get_available_packet_count():
+				var event = JSON.parse_string(peer.get_packet().get_string_from_utf8())
+				if event is Dictionary:
+					_receive(event)
+
+
+func _receive(data: Dictionary) -> void:
+	match data.get("event",""):
+		"scores":
+			scores_received.emit(data)
+		"saved":
+			if data.height >= config.get_value("user","pending",0):
+				config.set_value("user","pending",0)
+				config.save(PROFILE)
+		"error":
+			lobby.text = data.message
+		"joined":
+			pid = data.id
+			room = data.code
+			mode = data.mode
+			phase = "lobby"
+			host_button.hide()
+			join_button.hide()
+			code.hide()
+			heading.text = Modes.online_mode_name(Modes.online_mode_ids().find(mode)) + "   /   " + room
+		"state":
+			if not room.is_empty():
+				_state(data)
+
+
+func _state(data: Dictionary) -> void:
+	phase = data.phase
+	var names = PackedStringArray()
+	var me = {}
+	var active = ""
+	var race = mode in ["pieces","height"]
+	for p in data.players:
+		if p.id == pid:
+			me = p
+		if p.id == data.turn:
+			active = p.name
+		var label = p.name + (" (you)" if p.id == pid else "")
+		if phase != "lobby" and mode != "coop":
+			label += "  %d lives" % int(p.lives)
+			if race:
+				label += "  %d pcs  %.2f m" % [int(p.count),p.height/100.0]
+		names.append(label)
+	if me.is_empty():
+		return
+	if phase == "lobby":
+		start_button.visible = data.players[0].id == pid
+		lobby.text = "Share the code with friends on this server.\n" + "    /    ".join(names)
+		return
+	if phase == "finished":
+		hud.hide()
+		panel.show()
+		start_button.hide()
+		heading.text = data.result
+		lobby.text = "\n".join(names)
+		if is_instance_valid(game):
+			game.queue_free()
+			game = null
+		return
+	panel.hide()
+	hud.show()
+	revision = int(data.revision)
+	if data.has("order"):
+		order = data.order
+	if race:
+		if data.has("start") or attempt != int(me.attempt):
+			attempt = int(me.attempt)
+			if me.lives > 0:
+				_new_game()
+				game.start_local_game("race",0,0,order)
+				game.stack_settled.connect(_race_settled)
+			elif is_instance_valid(game):
+				game._fail_local_game("Out of lives")
+		hud.text = "%s    %d:%02d\n%s" % ["Most pieces" if mode=="pieces" else "Highest tower", int(data.seconds)/60,int(data.seconds)%60,"    /    ".join(names)]
+		if me.lives == 0:
+			hud.text += "\nOut of lives. Waiting for results."
+		return
+	hud.text = "Turn: %s     Best: %.2f m\n%s" % [active,data.best/100.0,"    /    ".join(names)]
+	if data.has("start") or data.has("tower"):
+		_new_game()
+		game.begin_shared(data.get("tower",[]), order[0], pid == data.turn, self)
+	elif data.has("drop") and is_instance_valid(game):
+		game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.drop))
+		game.current_stackable.commit_drop()
+		if pid == data.turn:
+			_settle_shared(game, revision)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if panel.visible and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		leave()
+
+
+func _new_game() -> void:
+	game = app._replace_game(false)
+	game.network_round = true
+	game.get_node("GameHUD/RestartButton").hide()
+	game.get_node("GameHUD/ResultPanel/Content/Restart").hide()
+	game.exit_requested.disconnect(app._exit_to_menu)
+	game.exit_requested.connect(leave)
+	game.tower_lost.connect(_lost)
+	app.audio_manager.play_gameplay_music()
+
+
+func request_local_drop(_index, _asset, transform) -> void:
+	if not game.round_locked and game.local_turn:
+		game.round_locked = true
+		game.current_stackable.set_input_enabled(false)
+		send({"action":"drop","pose":game._transform_to_dictionary(transform),"revision":revision})
+
+
+func _settle_shared(board, turn: int) -> void:
+	var stable = 0
+	for frame in 900:
+		await get_tree().physics_frame
+		if not is_instance_valid(board) or game != board or board.game_over or revision != turn:
+			return
+		stable = stable + 1 if board.current_stackable.has_contacted and board.is_tower_settled(0.22) else 0
+		if stable >= 25:
+			var poses = []
+			for piece in board.stackable_objects:
+				poses.append(board._transform_to_dictionary(piece.global_transform))
+			send({"action":"settled","revision":turn,"height":board.get_tower_height_cm(),"poses":poses})
+			return
+	_lost("Unstable tower")
+
+
+func _race_settled(count, height) -> void:
+	send({"action":"settled","count":count,"height":height,"attempt":attempt})
+
+
+func _lost(_reason) -> void:
+	if mode in ["height","pieces"] or game.local_turn:
+		send({"action":"lost","revision":revision,"attempt":attempt})

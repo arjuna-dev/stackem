@@ -102,9 +102,21 @@ text = "DROP"
 [node name="ControlsLabel" type="Label" parent="DesktopUI"]
 offset_left = 24.0
 offset_top = 20.0
-offset_right = 650.0
-offset_bottom = 92.0
-text = "WASD/RF: move | Arrows: rotate | Q/E: camera | Space: drop | Pinch/wheel: zoom | Two fingers/MMB: orbit | Shift+gesture: pan | Drag gizmo: transform"
+offset_right = 780.0
+offset_bottom = 100.0
+theme_override_font_sizes/font_size = 20
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
+
+[node name="CameraGuide" type="Label" parent="DesktopUI"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -760.0
+offset_top = 20.0
+offset_right = -24.0
+offset_bottom = 100.0
+horizontal_alignment = 2
+theme_override_font_sizes/font_size = 20
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
 
 [node name="GameHUD" type="CanvasLayer" parent="."]
 layer = 40
@@ -121,12 +133,12 @@ text = "PIECES  0\nHEIGHT  0.00 m"
 [node name="PieceName" type="Label" parent="GameHUD"]
 anchors_preset = 10
 anchor_right = 1.0
-offset_top = 72.0
-offset_bottom = 108.0
+offset_top = 115.0
+offset_bottom = 151.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(1, 0.91, 0.7, 1)
 theme_override_font_sizes/font_size = 26
-text = "Bear"
+text = "Cube"
 horizontal_alignment = 1
 
 [node name="PhysicsPanel" type="PanelContainer" parent="GameHUD"]
@@ -199,6 +211,22 @@ text = "Rough"
 layout_mode = 2
 text = "Face snapping"
 
+[node name="Help" type="Button" parent="GameHUD/PhysicsPanel/Controls"]
+layout_mode = 2
+toggle_mode = true
+focus_mode = 0
+text = "Explain physics settings"
+
+[node name="HelpPanel" type="PanelContainer" parent="GameHUD"]
+visible = false
+offset_left = 406.0
+offset_top = 220.0
+offset_right = 870.0
+
+[node name="Guide" type="VBoxContainer" parent="GameHUD/HelpPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
 [node name="LoadingLabel" type="Label" parent="GameHUD"]
 visible = false
 anchors_preset = 10
@@ -225,7 +253,7 @@ theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
 theme_override_constants/shadow_offset_x = 2
 theme_override_constants/shadow_offset_y = 2
 theme_override_font_sizes/font_size = 24
-text = "Press Enter for the next piece"
+text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 

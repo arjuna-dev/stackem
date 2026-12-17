@@ -1,13 +1,12 @@
 extends CanvasLayer
 
+signal try_piece_requested(piece_name: String)
 signal local_game_requested
-signal local_25d_game_requested
 signal campaign_level_requested(level_index: int, piece_order: Array)
 signal online_mode_requested(mode_index: int)
 signal ui_sfx_requested(name: String)
 
 const Levels = preload("res://game_levels.gd")
-const NativePieceCatalog = preload("res://native_piece_catalog.gd")
 const GameModes = preload("res://game_modes.gd")
 const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
 
@@ -15,25 +14,36 @@ const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
 @onready var main_content: VBoxContainer = $Backdrop/Panel/Content
 @onready var level_content: VBoxContainer = $Backdrop/Panel/Levels
 @onready var level_list: VBoxContainer = $Backdrop/Panel/Levels/LevelScroll/LevelList
-@onready var order_content: VBoxContainer = $Backdrop/Panel/OrderEditor
-@onready var order_list: VBoxContainer = $Backdrop/Panel/OrderEditor/OrderScroll/OrderList
 
+const Library = preload("res://frontend/menu/piece_library.tscn")
+const SETTINGS = "user://quick_play.cfg"
+@onready var gizmo = $Backdrop/Panel/Content/Options/Gizmo
+var library
 var completed_levels = 0
-var selected_level_index = -1
-var selected_piece_order: Array = []
 
 
 func _ready() -> void:
 	$Backdrop.theme = StackTheme.create()
+	var config = ConfigFile.new()
+	config.load(SETTINGS)
+	gizmo.button_pressed = config.get_value("quick_play", "gizmo", false)
+	gizmo.toggled.connect(func(enabled):
+		config.set_value("quick_play", "gizmo", enabled)
+		config.save(SETTINGS)
+	)
+	$Backdrop/Panel/Content/QuickPlay/Library.pressed.connect(open_library)
 	$Backdrop/Panel/Content/LocalGame.pressed.connect(
 		func():
 			ui_sfx_requested.emit("select")
 			local_game_requested.emit()
 	)
-	$Backdrop/Panel/Content/Local25DGame.pressed.connect(
-		func():
-			ui_sfx_requested.emit("select")
-			local_25d_game_requested.emit()
+	main_content.get_node("Multiplayer").pressed.connect(func():
+		main_content.get_node("Options").hide()
+		mode_list.get_parent().visible = not mode_list.get_parent().visible
+	)
+	main_content.get_node("QuickPlay/Settings").pressed.connect(func():
+		mode_list.get_parent().hide()
+		main_content.get_node("Options").visible = not main_content.get_node("Options").visible
 	)
 	$Backdrop/Panel/Content/Campaign.pressed.connect(
 		func():
@@ -45,20 +55,11 @@ func _ready() -> void:
 			ui_sfx_requested.emit("back")
 			show_main_menu()
 	)
-	$Backdrop/Panel/OrderEditor/Back.pressed.connect(
-		func():
-			ui_sfx_requested.emit("back")
-			show_campaign_levels(completed_levels)
-	)
-	$Backdrop/Panel/OrderEditor/Play.pressed.connect(
-		func():
-			ui_sfx_requested.emit("select")
-			_play_selected_level()
-	)
 	for index in GameModes.ONLINE_MODES.size():
 		var mode = GameModes.ONLINE_MODES[index]
 		var button = Button.new()
-		button.text = "%s\n%s" % [mode.name, mode.get("description", "Online match")]
+		button.text = mode.name
+		button.tooltip_text = mode.description
 		button.custom_minimum_size = Vector2(0.0, 68.0)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -71,9 +72,12 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or not event.is_action_pressed("ui_cancel"):
 		return
-	if order_content.visible:
-		ui_sfx_requested.emit("back")
-		show_campaign_levels(completed_levels)
+	if is_instance_valid(library):
+		close_library()
+	elif main_content.get_node("Options").visible and main_content.visible:
+		main_content.get_node("Options").hide()
+	elif mode_list.get_parent().visible and main_content.visible:
+		mode_list.get_parent().hide()
 	elif level_content.visible:
 		ui_sfx_requested.emit("back")
 		show_main_menu()
@@ -90,7 +94,6 @@ func _request_online_mode(index: int) -> void:
 func show_main_menu() -> void:
 	main_content.visible = true
 	level_content.visible = false
-	order_content.visible = false
 	$Backdrop/Panel/Content/LocalGame.grab_focus.call_deferred()
 
 
@@ -98,7 +101,6 @@ func show_campaign_levels(completed_level_count := 0) -> void:
 	completed_levels = clampi(completed_level_count, 0, Levels.LEVELS.size())
 	main_content.visible = false
 	level_content.visible = true
-	order_content.visible = false
 	$Backdrop/Panel/Levels/Progress.text = "%d of %d levels cleared" % [
 		completed_levels,
 		Levels.LEVELS.size(),
@@ -110,12 +112,12 @@ func show_campaign_levels(completed_level_count := 0) -> void:
 		var unlocked = Levels.DEV_MODE or index == 0 or index <= completed_levels
 		var button = Button.new()
 		var target_text = (
-			"OPEN SANDBOX · ALL %d PIECES" % NativePieceCatalog.PIECES.size()
-			if level.get("all_native_pieces", false)
+			"PRACTICE · %d SHAPES" % level.pieces.size()
+			if level.get("open_practice", false)
 			else "TARGET %.0f m" % (int(level.target_cm) / 100.0)
 		)
 		var status_text = "CLEARED" if index < completed_levels else ("OPEN" if unlocked else "LOCKED")
-		var order_text = " · custom order" if level.selectable_order else " · fixed order"
+		var order_text = " · %d pieces" % level.pieces.size()
 		button.text = "%02d   %s\n%s%s   /   %s" % [
 			index + 1,
 			level.name,
@@ -145,81 +147,26 @@ func _select_level(level_index: int) -> void:
 		return
 	var level = Levels.level(level_index)
 	var pieces: Array = level.pieces.duplicate()
-	if level.get("all_native_pieces", false):
-		pieces = []
-		for piece in NativePieceCatalog.PIECES:
-			pieces.append("native:%s" % piece.name)
-	if not level.selectable_order:
-		campaign_level_requested.emit(level_index, pieces)
-		return
-	selected_level_index = level_index
-	selected_piece_order = pieces
-	level_content.visible = false
-	order_content.visible = true
-	$Backdrop/Panel/OrderEditor/Title.text = level.name
-	_render_piece_order()
-	$Backdrop/Panel/OrderEditor/Play.grab_focus.call_deferred()
-
-
-func _render_piece_order() -> void:
-	_clear_container(order_list)
-	for index in selected_piece_order.size():
-		var row = HBoxContainer.new()
-		row.custom_minimum_size.y = 52.0
-		row.add_theme_constant_override("separation", 8)
-		var label = Label.new()
-		label.text = "%02d   %s" % [
-			index + 1,
-			_display_piece_name(str(selected_piece_order[index])),
-		]
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var up = Button.new()
-		up.text = "Move up"
-		up.custom_minimum_size.x = 118.0
-		up.theme_type_variation = &"QuietButton"
-		up.disabled = index == 0
-		up.pressed.connect(_move_piece_with_sfx.bind(index, -1))
-		var down = Button.new()
-		down.text = "Move down"
-		down.custom_minimum_size.x = 128.0
-		down.theme_type_variation = &"QuietButton"
-		down.disabled = index == selected_piece_order.size() - 1
-		down.pressed.connect(_move_piece_with_sfx.bind(index, 1))
-		row.add_child(label)
-		row.add_child(up)
-		row.add_child(down)
-		order_list.add_child(row)
-
-
-func _move_piece(index: int, direction: int) -> void:
-	var destination = index + direction
-	if index < 0 or index >= selected_piece_order.size():
-		return
-	if destination < 0 or destination >= selected_piece_order.size():
-		return
-	var piece = selected_piece_order[index]
-	selected_piece_order[index] = selected_piece_order[destination]
-	selected_piece_order[destination] = piece
-	_render_piece_order()
-
-
-func _move_piece_with_sfx(index: int, direction: int) -> void:
-	ui_sfx_requested.emit("select")
-	_move_piece(index, direction)
-
-
-func _play_selected_level() -> void:
-	if selected_level_index < 0 or selected_piece_order.is_empty():
-		return
-	campaign_level_requested.emit(selected_level_index, selected_piece_order.duplicate())
-
-
-func _display_piece_name(piece_id: String) -> String:
-	return piece_id.trim_prefix("native:").replace("_", " ").capitalize()
+	campaign_level_requested.emit(level_index, pieces)
 
 
 func _clear_container(container: Container) -> void:
 	for child in container.get_children():
 		container.remove_child(child)
 		child.queue_free()
+
+func open_library() -> void:
+	ui_sfx_requested.emit("select")
+	$Backdrop/Panel.hide()
+	library = Library.instantiate()
+	$Backdrop.add_child(library)
+	library.back_requested.connect(close_library)
+	library.try_requested.connect(try_piece_requested.emit)
+
+
+func close_library() -> void:
+	ui_sfx_requested.emit("back")
+	library.queue_free()
+	library = null
+	$Backdrop/Panel.show()
+	$Backdrop/Panel/Content/QuickPlay/Library.grab_focus.call_deferred()

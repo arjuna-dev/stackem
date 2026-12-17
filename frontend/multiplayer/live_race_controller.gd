@@ -108,7 +108,7 @@ func _apply_state(new_state: Dictionary) -> void:
 	)
 	if phase == "playing":
 		var piece_index = int(progress.get("piece_index", 0))
-		var asset_index = piece_index
+		var asset_index = posmod(piece_index, game.piece_queue.size())
 		if (
 			game.multiplayer_sequence_index != piece_index
 			or game.asset_index != asset_index

@@ -100,7 +100,7 @@ func _piece_choice(item: Dictionary) -> Dictionary:
 	var asset_index = int(item.get("asset_index", -1))
 	var display_name = "Piece %d" % (asset_index + 1)
 	if asset_index >= 0 and asset_index < AVAILABLE_OBJECTS.OBJECTS.size():
-		display_name = AVAILABLE_OBJECTS.OBJECTS[asset_index].get_basename()
+		display_name = AVAILABLE_OBJECTS.OBJECTS[asset_index].trim_prefix("native:")
 	return {
 		"draft_id": int(item.get("draft_id", asset_index)),
 		"asset_index": asset_index,
@@ -119,7 +119,7 @@ func _show_loadout_builder(required: int) -> void:
 	var selected_names: Array = []
 	for asset_index in loadout_selection:
 		selected_names.append(
-			AVAILABLE_OBJECTS.OBJECTS[asset_index].get_basename()
+			AVAILABLE_OBJECTS.OBJECTS[asset_index].trim_prefix("native:")
 		)
 	hud.show_loadout_choices(choices, selected_names, required)
 
@@ -200,7 +200,7 @@ func _apply_state(new_state: Dictionary) -> void:
 				"asset_index": int(inventory[index]),
 				"display_name": AVAILABLE_OBJECTS.OBJECTS[
 					posmod(int(inventory[index]), AVAILABLE_OBJECTS.OBJECTS.size())
-				].get_basename(),
+				].trim_prefix("native:"),
 			})
 		var is_local_turn = state.get("turn_user_id", "") == local_user_id
 		if is_local_turn:

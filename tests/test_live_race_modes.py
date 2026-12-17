@@ -38,15 +38,13 @@ class LiveRaceModesContractTest(unittest.TestCase):
 
     def test_app_selects_live_controller_and_hud_shows_race_progress(self):
         app = APP.read_text()
-        controller = CONTROLLER.read_text()
-        hud = HUD.read_text()
-
-        self.assertIn("LiveRaceController", app)
-        self.assertIn("live_height", app)
-        self.assertIn("request_local_drop", controller)
-        self.assertIn("capture_tower_snapshot", controller)
-        self.assertIn("live_progress", hud)
-        self.assertIn("Race", hud)
+        controller = (ROOT / "frontend/multiplayer/arena.gd").read_text()
+        self.assertIn("frontend/multiplayer/arena.gd", app)
+        self.assertIn('mode in ["pieces","height"]', controller)
+        self.assertIn("game.stack_settled.connect", controller)
+        self.assertIn("data.seconds", controller)
+        self.assertIn("p.lives", controller)
+        self.assertIn("p.height", controller)
 
 
 if __name__ == "__main__":

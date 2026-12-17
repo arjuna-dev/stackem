@@ -35,7 +35,7 @@ content_margin_bottom = 20.0
 
 [node name="LeaderboardPanel" type="CanvasLayer"]
 visible = false
-layer = 20
+layer = 35
 script = ExtResource("1_panel")
 
 [node name="NakamaLeaderboards" type="Node" parent="."]
