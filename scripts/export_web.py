@@ -48,7 +48,7 @@ def stage(project, revision):
     seen = set()
     while pending:
         name = pending.pop()
-        if name in seen or name == "runtime_transform_gizmo.gd" or name.startswith("backend/client/"):
+        if name in seen or name in ("runtime_transform_gizmo.gd", "scripts/physics_flight_recorder.gd") or name.startswith("backend/client/"):
             continue
         seen.add(name)
         src = ROOT / name
@@ -114,6 +114,7 @@ def export(out):
         require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", revision.encode())),
                 "Build identity or playtesting flag missing")
         for marker in (b"backend/", b"scripts/validate", b"runtime_transform_gizmo.gdc", b"scripts/benchmark",
+                       b"physics_flight_recorder.gdc", b"physics_flight_recorder.gd.remap",
                        b"quick_play.cfg.remap", b"export_presets.cfg"):
             require(marker not in pack, "Disallowed content in pack")
         (site / "_headers").write_text("/*\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n/index.wasm\n  Content-Type: application/wasm\n")

@@ -3,6 +3,7 @@ extends Node3D
 signal stack_settled(count: int, height: int)
 signal tower_lost(reason: String)
 var terrain
+var flight_recorder
 var mouse_controls := false
 var best_height := 0
 var personal_best := 0
@@ -122,6 +123,7 @@ func create_stackable_object(focus_camera := true):
 	# Collision shapes are built before commit_drop assigns the foundation flag.
 	# After V1 compaction, the first restored piece can sit above archived ones.
 	if run.variant:
+		new_object.live_infinite = true
 		new_object.live_foundation = stackable_objects.is_empty() and run.archived.is_empty()
 		new_object.inset_stacking_contacts = not new_object.live_foundation
 	else:
@@ -129,7 +131,7 @@ func create_stackable_object(focus_camera := true):
 	new_object.solo_experiment = run.variant != 0 or local_mode == "campaign"
 	if new_object.solo_experiment:
 		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-		new_object.continuous_cd = true
+		new_object.continuous_cd = not run.variant
 		new_object.max_contacts_reported = 24
 	new_object.mouse_controls = mouse_controls
 	new_object.set_camera(camera)
@@ -200,6 +202,10 @@ func start_local_game(
 	current_asset = piece_queue[asset_index]
 	start_button.hide()
 	_apply_mode_camera_and_world()
+	if run.variant and OS.has_feature("editor") and "--physics-flight-recorder" in OS.get_cmdline_user_args() \
+			and not preload("res://scripts/playtest.gd").restricted() and not flight_recorder:
+		flight_recorder = load("res://scripts/physics_flight_recorder.gd").new()
+		add_child(flight_recorder)
 	_preload_window(asset_index)
 	if not current_stackable:
 		current_stackable = create_stackable_object()
@@ -497,6 +503,8 @@ func _on_object_dropped() -> void:
 	if run.variant:
 		dropped_count += 1
 		current_stackable.foundation = dropped_count == 1
+		if flight_recorder:
+			flight_recorder.event("release", current_stackable)
 		_refresh_solo_piece_name()
 		sfx_requested.emit("drop")
 		return
@@ -535,7 +543,13 @@ func _on_object_dropped() -> void:
 
 
 
-func _physics_process(_delta: float) -> void:
+# Godot checks CCD against each individual shape. The 8 mm face samples
+# can trigger velocity rewrites even in slow, loaded contacts. Sweep only
+# fast free flight, using travel relative to the solids (slabs are ~0.55 m).
+const SOLO_CCD_STEP := 0.08
+
+
+func _physics_process(delta: float) -> void:
 	if not run.variant or game_over or not is_instance_valid(current_stackable):
 		return
 	# Decide losses from this physics step before crediting or spawning.
@@ -544,6 +558,10 @@ func _physics_process(_delta: float) -> void:
 	for piece in stackable_objects:
 		if not piece.is_dropped or piece.freeze:
 			continue
+		var fast: bool = piece.linear_velocity.length_squared() * delta * delta > SOLO_CCD_STEP * SOLO_CCD_STEP
+		var sweep: bool = fast and piece.get_colliding_bodies().is_empty()
+		if piece.continuous_cd != sweep:
+			piece.continuous_cd = sweep
 		var pos: Vector3 = piece.global_position
 		if pos.y + run.origin_y < FALL_CLEANUP_Y or maxf(absf(pos.x), absf(pos.z)) > 30.0:
 			_fail_local_game("A piece left the play area.", piece)
@@ -569,6 +587,8 @@ func _physics_process(_delta: float) -> void:
 	if landed:
 		current_stackable.credited = true
 		run.count += 1
+		if flight_recorder:
+			flight_recorder.event("supported", current_stackable)
 	var height := best_height
 	for piece in supported:
 		var upper_bound: float = piece.position.y + piece.hull_radius + run.origin_y
@@ -782,6 +802,8 @@ func _prepare_current_asset() -> void:
 			current_stackable.global_transform = spawn
 			current_stackable.sync_manual_transform()
 			_apply_active_piece_physics()
+			if flight_recorder:
+				flight_recorder.watch(current_stackable)
 			_refresh_solo_piece_name()
 			return
 		if _is_infinite():
@@ -1039,6 +1061,8 @@ func _confirm_solo_height(height_cm: int) -> void:
 	stack_settled.emit(run.count, best_height)
 	if best_height >= InfiniteTower.CAP_CM:
 		game_over = true
+		if flight_recorder:
+			flight_recorder.event("complete", current_stackable)
 		_refresh_solo_piece_name()
 		drop_hud_button.disabled = true
 		current_stackable.set_input_enabled(false)
@@ -1205,6 +1229,8 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 			details["collider"] = str(collider.get_path())
 			details["collider_type"] = collider.get_class()
 			details["contact_position"] = contact_position
+		if flight_recorder:
+			flight_recorder.event("loss", piece, details)
 		print("Infinite loss ", details)
 	drop_hud_button.disabled = true
 	if current_stackable and is_instance_valid(current_stackable):

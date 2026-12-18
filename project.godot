@@ -10,9 +10,8 @@ config_version=5
 
 [application]
 
-config/version="0.1.0"
-
 config/name="stack'em"
+config/version="0.1.0"
 run/main_scene="res://app.tscn"
 config/features=PackedStringArray("4.8")
 

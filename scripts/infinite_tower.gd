@@ -116,6 +116,10 @@ func settle(game, total: int) -> void:
 			if shift:
 				piece.sync_manual_transform()
 			continue
+		# Kinematic freeze reuses the last held target, launching the
+		# stack back toward the release pose. Retire in place instead.
+		if variant == 1 and i < fixed:
+			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		piece.freeze = i < fixed
 		if piece.freeze:
 			game.anchored_top = maxf(game.anchored_top, piece.get_world_top_y())
@@ -173,6 +177,8 @@ func restore_body(game, entry: Dictionary) -> void:
 	piece.commit_drop()
 	piece.sleeping = true
 	if variant:
+		if variant == 1 and entry.get("fixed", false):
+			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		piece.freeze = entry.get("fixed", false)
 		piece.foundation = entry.get("foundation", game.stackable_objects.size() == 1 and archived.is_empty())
 		piece.credited = entry.get("credited", true)

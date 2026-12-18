@@ -4,6 +4,7 @@ signal dropped
 signal drop_requested
 signal drop_blocked(message: String)
 signal first_contact
+signal controlled_impulse(other, impulse: Vector3, point: Vector3)
 signal ground_contact
 
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
@@ -38,6 +39,7 @@ var density_kg_m3 = 1040.0
 var face_snapping = false
 var infinite_piece := false
 var solo_experiment := false
+var live_infinite := false
 var live_foundation := false
 var inset_stacking_contacts := false
 var rotation_collision_mask := 0xffffffff
@@ -268,6 +270,10 @@ func _add_face_contacts(hull: CollisionShape3D) -> void:
 			if high - v.dot(normal) < 0.002:
 				points.append(v)
 				center += v
+		# Dense rims (the cylinder alone adds 40 tiny shapes) over-sample
+		# coplanar contacts and drift under load. Keep the full solid hull.
+		if live_infinite and points.size() > 12:
+			continue
 		if points.size() < 3:
 			continue
 		center /= points.size()
@@ -442,7 +448,9 @@ func _push_contact(other, normal: Vector3, point: Vector3, travel: Vector3) -> v
 	var approach := clampf(-travel.dot(normal) * Engine.physics_ticks_per_second, 0.0, speed)
 	if approach > 0:
 		var reduced_mass: float = mass * other.mass / (mass + other.mass)
-		other.apply_impulse(-normal * reduced_mass * approach, point - other.global_position)
+		var impulse := -normal * reduced_mass * approach
+		other.apply_impulse(impulse, point - other.global_position)
+		controlled_impulse.emit(other, impulse, point)
 
 
 func _basis_projected_to_25d(source_basis: Basis) -> Basis:
