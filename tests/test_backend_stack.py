@@ -16,6 +16,7 @@ class BackendStackContractTest(unittest.TestCase):
         env = os.environ.copy()
         env["POSTGRES_PASSWORD"] = "test-postgres-password"
         env["NAKAMA_SERVER_KEY"] = "test-server-key"
+        env["NAKAMA_SESSION_KEY"] = "test-session-key"
         env["NAKAMA_REFRESH_ENCRYPTION_KEY"] = "test-refresh-encryption-key"
         env["NAKAMA_CONSOLE_PASSWORD"] = "test-console-password"
 

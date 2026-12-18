@@ -1,0 +1,163 @@
+extends Node
+
+signal received(data: Dictionary)
+signal offline
+
+const LOCAL := "http://127.0.0.1:7350"
+const CLIENT_KEY := "stackem-local-server-key"
+var player_name := "Player"
+var account_token := ""
+var account_url := ""
+var device_id := ""
+var peer := WebSocketPeer.new()
+var auth := HTTPRequest.new()
+var endpoint := ""
+var match_id := ""
+var queue: Array[Dictionary] = []
+var joining := false
+var deadline := 0
+var cid := 0
+var authenticating := false
+
+
+func _ready() -> void:
+	add_child(auth)
+	auth.timeout = 8
+	auth.request_completed.connect(_authenticated)
+	set_process(false)
+
+
+func reset() -> void:
+	auth.cancel_request()
+	authenticating = false
+	peer.close()
+	peer = WebSocketPeer.new()
+	match_id = ""
+	joining = false
+	deadline = 0
+	queue.clear()
+	set_process(false)
+
+
+func _failed() -> void:
+	reset()
+	offline.emit()
+
+
+func send(url: String, data: Dictionary) -> void:
+	url = url.strip_edges().trim_suffix("/")
+	if endpoint != url:
+		reset()
+		endpoint = url
+	if data.action in ["create", "join"]:
+		if joining or not match_id.is_empty():
+			return
+		joining = true
+	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_dispatch(data)
+		return
+	queue.append(data)
+	if is_processing():
+		return
+	deadline = Time.get_ticks_msec() + 12000
+	set_process(true)
+	if not account_token.is_empty() and endpoint == account_url:
+		_connect_socket(account_token)
+		return
+	if not (endpoint.begins_with("http://") or endpoint.begins_with("https://")):
+		_failed()
+		return
+	var key := OS.get_environment("NAKAMA_SERVER_KEY")
+	if key.is_empty():
+		key = CLIENT_KEY
+	var headers := ["Content-Type: application/json", "Authorization: Basic " + Marshalls.raw_to_base64((key + ":").to_utf8_buffer())]
+	# Keep guest identities distinct across servers. Never send the saved local secret.
+	var identifier := (endpoint + ":" + device_id).sha256_text()
+	authenticating = true
+	var error := auth.request(endpoint + "/v2/account/authenticate/device?create=true",
+		headers, HTTPClient.METHOD_POST, JSON.stringify({"id":identifier}))
+	if error != OK:
+		_failed()
+
+
+func _authenticated(result: int, status: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	authenticating = false
+	if result != HTTPRequest.RESULT_SUCCESS or status != 200:
+		_failed()
+		return
+	var session = JSON.parse_string(body.get_string_from_utf8())
+	if not session is Dictionary or not session.has("token"):
+		_failed()
+		return
+	_connect_socket(session.token)
+
+
+func _connect_socket(token: String) -> void:
+	peer.inbound_buffer_size = 1048576
+	peer.outbound_buffer_size = 1048576
+	var url := "ws" + endpoint.substr(4) + "/ws?format=json&token=" + token.uri_encode()
+	if peer.connect_to_url(url) != OK:
+		_failed()
+
+
+func _write(envelope: Dictionary) -> void:
+	cid += 1
+	envelope.cid = str(cid)
+	if peer.send_text(JSON.stringify(envelope)) != OK:
+		_failed()
+
+
+func _dispatch(data: Dictionary) -> void:
+	if data.action in ["create","join","score","scores"]:
+		_write({"rpc":{"id":"stackem_arena","payload":JSON.stringify(data)}})
+	elif data.action == "leave":
+		reset()
+	elif not match_id.is_empty():
+		var encoded := Marshalls.raw_to_base64(JSON.stringify(data).to_utf8_buffer())
+		_write({"match_data_send":{"match_id":match_id,"op_code":1,"data":encoded,"reliable":true}})
+
+
+func _process(_delta: float) -> void:
+	if deadline and Time.get_ticks_msec() > deadline:
+		_failed()
+		return
+	if authenticating:
+		return
+	peer.poll()
+	if peer.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		_failed()
+		return
+	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	deadline = 0
+	while not queue.is_empty():
+		_dispatch(queue.pop_front())
+	while peer.get_available_packet_count():
+		var packet = JSON.parse_string(peer.get_packet().get_string_from_utf8())
+		if packet is Dictionary:
+			_handle(packet)
+
+
+func _handle(packet: Dictionary) -> void:
+	var event
+	if packet.has("error"):
+		event = {"event":"error","message":packet.error.get("message","Room unavailable.")}
+	elif packet.has("rpc"):
+		event = JSON.parse_string(packet.rpc.payload)
+		if event is Dictionary and event.get("event") == "room":
+			match_id = event.match_id
+			_write({"match_join":{"match_id":match_id,"metadata":{"name":player_name}}})
+			return
+	elif packet.has("match_data") and packet.match_data.match_id == match_id:
+		event = JSON.parse_string(Marshalls.base64_to_raw(packet.match_data.data).get_string_from_utf8())
+	else:
+		return
+	if event is Dictionary:
+		if event.event == "error" and joining:
+			match_id = ""
+			joining = false
+		if event.event == "joined":
+			joining = false
+		if event.event == "scores" and not event.get("records") is Array:
+			event.records = []
+		received.emit(event)

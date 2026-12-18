@@ -10,3 +10,7 @@ session:
   token_expiry_sec: 7200
   refresh_token_expiry_sec: 2592000
 
+
+# A settled tower sends transforms for all active pieces in one JSON envelope.
+socket:
+  max_message_size_bytes: 1048576

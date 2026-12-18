@@ -38,7 +38,7 @@ services:
           --config /nakama/data/nakama.yml \
           --database.address "postgres:${POSTGRES_PASSWORD}@postgres:5432/nakama" \
           --socket.server_key "${NAKAMA_SERVER_KEY}" \
-          --session.encryption_key "${NAKAMA_SERVER_KEY}" \
+          --session.encryption_key "${NAKAMA_SESSION_KEY:?required}" \
           --session.refresh_encryption_key "${NAKAMA_REFRESH_ENCRYPTION_KEY}" \
           --console.password "${NAKAMA_CONSOLE_PASSWORD}"
     environment:
@@ -52,7 +52,11 @@ services:
       - "127.0.0.1:7351:7351"
     volumes:
       - ./backend/nakama.yml:/nakama/data/nakama.yml:ro
-      - ./backend/modules:/nakama/data/modules:ro
+      - ./infinite_pieces.json:/nakama/data/modules/infinite_pieces.json:ro
+      - ./native_piece_catalog.gd:/nakama/data/modules/catalog.txt:ro
+      - ./backend/modules/rooms.lua:/nakama/data/modules/rooms.lua:ro
+      - ./backend/modules/leaderboards.lua:/nakama/data/modules/leaderboards.lua:ro
+      - ./backend/modules/arena.lua:/nakama/data/modules/arena.lua:ro
     restart: unless-stopped
 
 volumes:

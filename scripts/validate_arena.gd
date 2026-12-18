@@ -34,6 +34,15 @@ func capture(client, filename: String) -> void:
 	await process_frame
 
 
+func press_menu(menu, caption: String) -> void:
+	for button in menu.body.find_children("*", "Button", true, false):
+		if button.text == caption and button.is_visible_in_tree() and not button.disabled:
+			button.pressed.emit()
+			return
+	push_error("Missing button " + caption)
+	quit(1)
+
+
 func run() -> void:
 	if OS.get_environment("STACKEM_URL").is_empty():
 		push_error("Set STACKEM_URL to a test server.")
@@ -49,6 +58,7 @@ func run() -> void:
 		app.login.guest_button.pressed.emit()
 		var client = app.arena
 		client.nickname.text = "Tester" + str(i)
+		client.transport.device_id = Crypto.new().generate_random_bytes(24).hex_encode()
 		client.scores_received.connect(func(data): scores.assign(data.records))
 		clients.append(client)
 	var a = clients[0]
@@ -74,13 +84,13 @@ func run() -> void:
 		await capture(a,"solo.png")
 		solo.get_node("GameHUD/ExitButton").pressed.emit()
 		assert(paused and menu.visible)
-		menu.body.get_child(3).pressed.emit()
+		press_menu(menu, "Save & Quit")
 		await process_frame
 		assert(not paused and FileAccess.file_exists(save.slot(version)))
 	for version in [1,2]:
 		buttons.get_child(version-1).pressed.emit()
-		assert(menu.visible and menu.body.get_child(2).text == "Continue")
-		menu.body.get_child(2).pressed.emit()
+		assert(menu.visible)
+		press_menu(menu, "Continue")
 		assert(not paused and not FileAccess.file_exists(save.slot(version)))
 		var solo = a.app.get_node("Main")
 		assert(solo.run.count == 1 and solo.run.variant == version)

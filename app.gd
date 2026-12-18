@@ -49,9 +49,12 @@ func _ready() -> void:
 	audio_manager.play_lobby_music()
 
 
-func _enter_game(_mode: String) -> void:
+func _enter_game(mode: String) -> void:
 	if not is_instance_valid(login):
 		return
+	if mode == "authenticated":
+		arena.transport.account_token = login.auth.session.token
+		arena.transport.account_url = login.auth.server_url
 	login.queue_free()
 	menu.visible = true
 	var menu_panel = menu.get_node("Backdrop/Panel")

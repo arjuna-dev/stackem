@@ -7,23 +7,60 @@ import json
 import os
 import secrets
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
+import base64
+import urllib.request
 
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import connect as websocket
 
 URL = os.environ["STACKEM_URL"]
 POSE = {"origin": [0,2,0], "quaternion":[0,0,0,1]}
 
 
+def device_session():
+    key = os.getenv("NAKAMA_SERVER_KEY", "stackem-local-server-key")
+    auth = base64.b64encode((key + ":").encode()).decode()
+    req = urllib.request.Request(URL + "/v2/account/authenticate/device?create=true",
+        json.dumps({"id": secrets.token_hex(24)}).encode(),
+        {"Authorization": "Basic " + auth, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        return json.load(response)["token"]
+
+
+@asynccontextmanager
+async def connect(url, **options):
+    token = await asyncio.to_thread(device_session)
+    async with websocket(url.replace("http", "ws", 1) + "/ws?format=json&token=" + token, **options) as ws:
+        yield ws
+
+
 async def send(ws, action, **fields):
-    await ws.send(json.dumps(dict(action=action, **fields)))
+    data = dict(action=action, **fields)
+    if action in ("create", "join", "score", "scores"):
+        await ws.send(json.dumps({"cid":"1","rpc":{"id":"stackem_arena","payload":json.dumps(data)}}))
+        response = await read(ws, "room" if action in ("create","join") else ("saved" if action=="score" else "scores"))
+        if action in ("score","scores"):
+            return response
+        ws.room_id = response["match_id"]
+        await ws.send(json.dumps({"cid":"2","match_join":{"match_id":ws.room_id,"metadata":{"name":fields["name"]}}}))
+        return
+    payload = base64.b64encode(json.dumps(data).encode()).decode()
+    await ws.send(json.dumps({"match_data_send":{"match_id":ws.room_id,"op_code":1,"data":payload,"reliable":True}}))
 
 
 async def read(ws, event="state", **fields):
     async with asyncio.timeout(130 if fields.get("phase") == "finished" else 5):
         while True:
-            msg = json.loads(await ws.recv())
-            if msg["event"] == event and all(msg.get(k) == v for k,v in fields.items()):
+            envelope = json.loads(await ws.recv())
+            assert "error" not in envelope, envelope
+            if "rpc" in envelope:
+                msg = json.loads(envelope["rpc"]["payload"])
+            elif "match_data" in envelope:
+                msg = json.loads(base64.b64decode(envelope["match_data"]["data"]))
+            else:
+                continue
+            assert msg.get("event") != "error", msg
+            if msg.get("event") == event and all(msg.get(k) == v for k,v in fields.items()):
                 return msg
 
 
@@ -98,7 +135,18 @@ async def deadline():
         print("PASS peak piece count after collapse",flush=True)
 
 
+async def scores():
+    async with connect(URL) as ws:
+        for height in [1900000, 1800000]:
+            saved = await send(ws,"score",name="Solo",height=height)
+            assert saved["height"] == height
+        result = await send(ws,"scores")
+        assert any(row["username"] == "Solo" and int(row["score"]) == 1900000 for row in result["records"]), result
+        print("PASS Nakama score retention",flush=True)
+
+
 async def main():
+    await scores()
     await asyncio.gather(deadline(), match("height",4), match("pieces",2),
                          match("coop",1), match("coop",4), match("survival",4))
 

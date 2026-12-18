@@ -6,8 +6,10 @@ const Modes = preload("res://game_modes.gd")
 const Style = preload("res://frontend/menu/stackem_theme.gd")
 const PROFILE = "user://arena.cfg"
 
+const Transport = preload("res://frontend/multiplayer/nakama_arena.gd")
+
 var app
-var peer = WebSocketPeer.new()
+var transport: Transport
 var config = ConfigFile.new()
 var endpoint: LineEdit
 var nickname: LineEdit
@@ -28,19 +30,22 @@ var attempt := 0
 var game
 var recording
 var order := []
-var queue := []
 var retry_at := 0
-var connecting := false
 var background: Control
 
 
 func _ready() -> void:
 	app = get_parent()
 	layer = 45
+	transport = Transport.new()
+	add_child(transport)
+	transport.received.connect(_receive)
+	transport.offline.connect(_offline)
 	config.load(PROFILE)
 	if not config.has_section_key("user", "token"):
 		config.set_value("user", "token", Crypto.new().generate_random_bytes(24).hex_encode())
 		config.save(PROFILE)
+	transport.device_id = config.get_value("user", "token")
 	background = Control.new()
 	background.set_script(preload("res://frontend/menu/stacked_backdrop.gd"))
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -67,12 +72,12 @@ func _ready() -> void:
 	nickname = _field(settings, "Player name", config.get_value("user", "name", "Player" + str(config.get_value("user","token")).left(4)))
 	nickname.max_length = 18
 	_label(settings, "Room and leaderboard server", 15)
-	endpoint = _field(settings, "Server address", config.get_value("user", "url", "ws://127.0.0.1:8791"))
+	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", Transport.LOCAL))
 	nickname.text_changed.connect(_save)
 	endpoint.text_changed.connect(_save)
 	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode}))
 	code = _field(body, "Enter a friend's room code", "")
-	code.max_length = 6
+	code.max_length = 8
 	join_button = _button(body, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
 	start_button = _button(body, "Start match", func(): send({"action":"start"}))
 	_button(body, "Return to menu", leave)
@@ -93,7 +98,7 @@ func _ready() -> void:
 	hud.offset_bottom = -5
 	hud.hide()
 	panel.hide()
-	_retry_score()
+	retry_at = Time.get_ticks_msec() + 30000
 
 
 func _field(parent, placeholder, value) -> LineEdit:
@@ -124,7 +129,7 @@ func _button(parent, caption, callback) -> Button:
 
 func _save(_value) -> void:
 	config.set_value("user","name",nickname.text)
-	config.set_value("user","url",endpoint.text)
+	config.set_value("user","nakama_url",endpoint.text)
 	config.save(PROFILE)
 
 
@@ -156,8 +161,7 @@ func _clear_recording() -> void:
 
 func leave() -> void:
 	_clear_recording()
-	if room != "":
-		send({"action":"leave"})
+	transport.reset()
 	room = ""
 	phase = ""
 	panel.hide()
@@ -167,22 +171,9 @@ func leave() -> void:
 
 
 func send(data: Dictionary) -> void:
+	transport.player_name = nickname.text
 	data["name"] = nickname.text
-	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN and peer.get_requested_url() != _url():
-		peer.close()
-		peer = WebSocketPeer.new()
-	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		peer.send_text(JSON.stringify(data))
-		return
-	queue.append(data)
-	if connecting:
-		return
-	peer = WebSocketPeer.new()
-	peer.inbound_buffer_size = 1048576
-	peer.outbound_buffer_size = 1048576
-	connecting = true
-	if peer.connect_to_url(_url()) != OK:
-		_offline()
+	transport.send(_url(), data)
 
 
 func record_result(scope: String, count: int, height: int) -> void:
@@ -204,14 +195,12 @@ func submit(height: int) -> void:
 func _retry_score() -> void:
 	var value = config.get_value("user","pending",0)
 	if value > 0:
-		send({"action":"score","height":value,"token":config.get_value("user","token")})
+		send({"action":"score","height":value})
 	retry_at = Time.get_ticks_msec() + 30000
 
 
 func _offline() -> void:
 	var message = "Server unavailable. Check the address in Settings. Unsaved scores will retry."
-	connecting = false
-	queue.clear()
 	unavailable.emit(message)
 	if room != "":
 		_clear_recording()
@@ -232,21 +221,6 @@ func _offline() -> void:
 func _process(_delta: float) -> void:
 	if Time.get_ticks_msec() >= retry_at:
 		_retry_score()
-	if peer.get_ready_state() == WebSocketPeer.STATE_CLOSED and not connecting:
-		return
-	peer.poll()
-	match peer.get_ready_state():
-		WebSocketPeer.STATE_CLOSED:
-			_offline()
-		WebSocketPeer.STATE_OPEN:
-			connecting = false
-			for item in queue:
-				peer.send_text(JSON.stringify(item))
-			queue.clear()
-			while peer.get_available_packet_count():
-				var event = JSON.parse_string(peer.get_packet().get_string_from_utf8())
-				if event is Dictionary:
-					_receive(event)
 
 
 func _receive(data: Dictionary) -> void:
@@ -335,7 +309,7 @@ func _state(data: Dictionary) -> void:
 		hud.text = "Turn: %s\n%s" % [active, "    /    ".join(names)]
 	if data.has("start") or data.has("tower"):
 		_new_game()
-		game.begin_shared(data.get("tower",[]), order[0], pid == data.turn, self, mode == "coop", int(data.get("settled_count", -1)), int(data.get("origin_y",0)), int(data.best), int(data.get("elite_at",0)))
+		game.begin_shared(data.tower if data.get("tower") is Array else [], order[0], pid == data.turn, self, mode == "coop", int(data.get("settled_count", -1)), int(data.get("origin_y",0)), int(data.best), int(data.get("elite_at",0)))
 	elif data.has("drop") and is_instance_valid(game):
 		if game.infinite_together and data.drop.has("physics"):
 			game.run.apply_physics(game.current_stackable, data.drop.physics)

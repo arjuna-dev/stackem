@@ -88,21 +88,28 @@ press Start when friends have joined. Everyone must use the same server.
 In the timed modes, a collapse resets your layout and preserves your best.
 Eliminated players sit out. If everyone goes out, best results decide.
 
-## Starting the room and score server
+## Starting multiplayer
 
-From this repository run `uv run backend/arena.py`. It listens locally on
-port 8791. On a trusted LAN, the host can set `STACKEM_BIND` to its LAN
-address before starting. Enter the same server URL in Settings on each
-device, for example `ws://192.168.1.20:8791`. Configure a secure WebSocket
-proxy and use a wss address for remote testing. The client also accepts
-`STACKEM_URL`. The server accepts `STACKEM_PORT` and `STACKEM_DB`.
-The default SQLite database is `~/.stackem_scores.sqlite3`.
+Start Docker Desktop and run `docker compose up -d` from this directory.
+For a new checkout, follow the [Nakama setup](#nakama-setup) below first.
+Check `docker compose ps` and `curl http://127.0.0.1:7350/healthcheck`.
+The game uses this local Nakama server by default. Settings accepts an
+HTTP or HTTPS base URL. The environment variable `STACKEM_URL` takes priority.
+Docker publishes the API and console only on this Mac.
 
-This is a prototype for trusted friends. The server controls turns, timers,
-lives, rankings and room access. It trusts client physics and submitted
-heights. Guest nicknames are public on that server. No public service is
-provisioned. Nakama below documents the earlier prototype and optional
-account integration. It does not host these four modes.
+Guests use a persistent Nakama device account per server. Signed in players
+use the Nakama session for the server that issued it. Create a room and share
+the eight character code with players on the same server. Nakama runs
+`backend/modules/arena.lua` for all four modes. It checks membership, turns,
+attempts and placement counts, chooses pieces, runs timers and decides winners.
+Godot still simulates collisions and reports poses and heights. These results
+are suitable for trusted playtests. Competitive play still needs independent
+verification. Solo V1 and V2 results stay local.
+
+PostgreSQL holds accounts and leaderboards. The previous SQLite file is
+left untouched. Room state lasts for the active match. To reload changed
+modules or repair paths after moving the project, run
+`docker compose up -d --force-recreate --no-deps nakama` with PostgreSQL running.
 
 ## Testing gameplay
 
@@ -122,8 +129,8 @@ single-use slot and `validate_infinite_progression.gd` for shape trials.
 Run `validate_infinite_spawn.gd` for selection, camera framing, offsets,
 sliding, tipping and impact response in both Infinite modes.
 `survey_infinite_faces.gd` measures candidate orientations for all models.
-With the server dependencies available, `python3 scripts/verify_infinite.py`
-tests score and turn limits using synthetic poses.
+`uv run scripts/verify_infinite.py`
+tests the Nakama Lua callbacks with synthetic poses.
 For network tests use a separate test database and port. Point
 `STACKEM_URL` at that server, then run `uv run scripts/verify_arena.py`
 and `godot --headless -s scripts/validate_arena.gd` with an isolated user
@@ -267,7 +274,7 @@ and sampled in the inspection UI before publishing.
 This keeps backend architecture moving in parallel at the schema level without
 paying the operational and integration cost before the gameplay data is known.
 
-## Legacy Nakama backend
+## Nakama setup
 
 The development backend runs Nakama 3.39 with PostgreSQL 16 in Docker. GCP Cloud
 Storage remains the source for downloadable 3D objects; model binaries are not
@@ -277,7 +284,7 @@ Create local secrets and start the services:
 
 ```bash
 cp .env.example .env
-# Replace every value in .env. The session and refresh keys must be different.
+# Use distinct random secrets for each placeholder. Keep the local client key.
 docker compose up -d
 docker compose ps
 ```
