@@ -21,6 +21,7 @@ var fallback_sfx: Dictionary = {}
 func _ready() -> void:
 	music_player = AudioStreamPlayer.new()
 	music_player.name = "Music"
+	music_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	music_player.volume_db = -14.0
 	add_child(music_player)
 
@@ -84,6 +85,9 @@ func _play_music(path: String) -> void:
 		push_warning("Music track not found: %s" % path)
 		return
 	current_music_path = path
+	if stream is AudioStreamOggVorbis:
+		stream = stream.duplicate()
+		stream.loop = true
 	music_player.stream = stream
 	music_player.play()
 

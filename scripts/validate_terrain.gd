@@ -98,6 +98,16 @@ func navigation():
 	await process_frame
 
 
+func move_to_authored_start(board):
+	var piece = board.current_stackable
+	var pose: Transform3D = piece.global_transform
+	pose.origin.x = board.terrain.level.offset.x
+	pose.origin.z = board.terrain.level.offset.y
+	for tick in 84:
+		piece.apply_manual_transform(pose)
+		await physics_frame
+
+
 func failures():
 	for index in [0,3,6]:
 		var board = Game.instantiate()
@@ -109,6 +119,9 @@ func failures():
 		var scene = board.terrain
 		var base = scene.waiting.keys()[0]
 		scene.select(base)
+		while scene.lifting:
+			await physics_frame
+		await move_to_authored_start(board)
 		check(base.transform_gizmo.visible,"Gizmo missing")
 		board._request_drop()
 		for tick in 240:
@@ -119,6 +132,9 @@ func failures():
 		scene.select(base)
 		check(not board.current_stackable,"Reselected")
 		scene.select(scene.waiting.keys()[0])
+		while scene.lifting:
+			await physics_frame
+		await move_to_authored_start(board)
 		if index == 0:
 			Input.action_press("move_left")
 			await frames(70)
@@ -180,11 +196,16 @@ func interaction():
 	var scene = board.terrain
 	var cube = scene.waiting.keys()[0]
 	scene.select(cube)
+	while scene.lifting:
+		await physics_frame
+	await move_to_authored_start(board)
 	board._request_drop()
 	await frames(400)
 	check(cube.sleeping and not cube.freeze,"Natural sleep")
 	var start = cube.position
 	scene.select(scene.waiting.keys()[0])
+	while scene.lifting:
+		await physics_frame
 	var held = board.current_stackable
 	for tick in 90:
 		held.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(-3.5,held.position.y,0)))
@@ -201,7 +222,65 @@ func interaction():
 	await process_frame
 
 
+func material_trial(base_material: PhysicsMaterial, body_material: PhysicsMaterial, sphere := false) -> float:
+	var surface := StaticBody3D.new()
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(50,1,50)
+	floor_shape.shape = floor_box
+	surface.add_child(floor_shape)
+	surface.position = Vector3(0,-0.5,0)
+	surface.physics_material_override = base_material
+	root.add_child(surface)
+	var body := RigidBody3D.new()
+	var collision := CollisionShape3D.new()
+	collision.shape = SphereShape3D.new() if sphere else BoxShape3D.new()
+	body.add_child(collision)
+	body.position = Vector3(0,4 if sphere else 0.51,0)
+	body.physics_material_override = body_material
+	root.add_child(body)
+	var result := 0.0
+	if sphere:
+		for tick in 100:
+			await physics_frame
+			result = maxf(result, body.linear_velocity.y)
+	else:
+		await frames(12)
+		body.linear_velocity.x = 5.0
+		await frames(30)
+		result = body.position.x
+	surface.queue_free()
+	body.queue_free()
+	await process_frame
+	return result
+
+
+func materials():
+	var normal := PhysicsMaterial.new()
+	normal.friction = 0.45
+	var catch_piece := PhysicsMaterial.new()
+	catch_piece.friction = Levels.level(6).piece_friction
+	var pad := PhysicsMaterial.new()
+	pad.rough = true
+	pad.friction = Levels.level(6).pad_friction
+	var reference = await material_trial(normal, normal)
+	var pair = await material_trial(catch_piece, catch_piece)
+	var on_pad = await material_trial(pad, catch_piece)
+	check(reference > pair and pair > on_pad, "Sliding resistance")
+	var previous := 0.0
+	var rebound := []
+	for index in [6,7,8]:
+		var ball := PhysicsMaterial.new()
+		ball.bounce = Levels.level(index).balls[0].bounce
+		var speed = await material_trial(catch_piece, ball, true)
+		check(speed > previous, "Increasing rebound")
+		rebound.append(speed)
+		previous = speed
+	print("Sliding over 30 ticks ", [reference, pair, on_pad], " · Rebound m/s ", rebound)
+
+
 func run():
+	await materials()
 	await precision_contacts()
 	await interaction()
 	await navigation()

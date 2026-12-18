@@ -67,11 +67,18 @@ func _fill_ground() -> void:
 
 
 func pick(screen: Vector2) -> void:
+	var piece = inventory_at(screen)
+	if piece:
+		select(piece)
+
+
+func inventory_at(screen: Vector2):
 	var start = game.camera.project_ray_origin(screen)
 	var end = start + game.camera.project_ray_normal(screen) * 200
 	var hit = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start, end, 3))
 	if hit and waiting.has(hit.collider):
-		select(hit.collider)
+		return hit.collider
+	return null
 
 
 func select(piece) -> void:

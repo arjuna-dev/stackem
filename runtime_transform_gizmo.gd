@@ -20,6 +20,8 @@ var drag_plane = Plane()
 var drag_start_point = Vector3.ZERO
 var drag_start_vector = Vector3.ZERO
 var target_start_transform = Transform3D.IDENTITY
+var last_drag_amount := 0.0
+var applied_drag_amount := 0.0
 var selection_box: MeshInstance3D
 var enabled_translation_axes = [true, true, true]
 var enabled_rotation_axes = [true, true, true]
@@ -146,6 +148,8 @@ func _begin_drag(handle_type: int, axis_index: int, mouse_position: Vector2) -> 
 	active_handle_type = handle_type
 	active_axis_index = axis_index
 	target_start_transform = target.global_transform
+	last_drag_amount = 0.0
+	applied_drag_amount = 0.0
 	var axis = AXES[axis_index]
 	var ray_origin = camera.project_ray_origin(mouse_position)
 	var ray_direction = camera.project_ray_normal(mouse_position)
@@ -175,7 +179,7 @@ func _update_drag(mouse_position: Vector2) -> void:
 	if active_handle_type == HANDLE_TRANSLATE:
 		var distance = (hit - drag_start_point).dot(axis)
 		var translated_transform = target_start_transform
-		translated_transform.origin += axis * distance
+		translated_transform.origin += axis * _drag_amount(distance)
 		_apply_target_transform(translated_transform)
 	else:
 		var current_vector = (hit - global_position).normalized()
@@ -185,11 +189,23 @@ func _update_drag(mouse_position: Vector2) -> void:
 			axis.dot(drag_start_vector.cross(current_vector)),
 			drag_start_vector.dot(current_vector)
 		)
-		var rotated_basis = Basis(axis, angle) * target_start_transform.basis
+		var rotated_basis = Basis(axis, _drag_amount(angle, true)) * target_start_transform.basis
 		_apply_target_transform(Transform3D(
 			rotated_basis.orthonormalized(),
 			target_start_transform.origin
 		))
+
+
+func _drag_amount(raw: float, angular := false) -> float:
+	var step := raw - last_drag_amount
+	if angular:
+		step = wrapf(step, -PI, PI)
+	last_drag_amount = raw
+	var scale_factor := 1.0
+	if target.has_method("precision_active") and target.precision_active():
+		scale_factor = target.PRECISION_MULTIPLIER
+	applied_drag_amount += step * scale_factor
+	return applied_drag_amount
 
 
 func _apply_target_transform(new_transform: Transform3D) -> void:

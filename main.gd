@@ -639,7 +639,13 @@ func _cleanup_fallen_objects() -> void:
 				_fail_local_game("The piece missed the platform.")
 
 
+func _notification(what: int) -> void:
+	if is_node_ready() and what in [NOTIFICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		$GameHUD/PrecisionMode.hide()
+
+
 func _process(delta: float) -> void:
+	$GameHUD/PrecisionMode.visible = is_instance_valid(current_stackable) and current_stackable.precision_active()
 	loading_elapsed += delta
 	hud_update_elapsed += delta
 	cleanup_elapsed += delta
@@ -1040,7 +1046,7 @@ func _apply_mode_camera_and_world() -> void:
 		if mode_25d_enabled
 		else "A / D   Left or right       W / S   Away or closer       R / F   Raise or lower\nUp / Down   Tilt       Left / Right   Roll       Shift + Left / Right   Turn\nShift + Up / Down   Raise or lower       Space   Drop"
 	)
-	controls_label.text += "       Hold Command   2x speed"
+	controls_label.text += "       Command   2x speed       Hold %s   Precision" % ("⌥ Option" if OS.get_name() == "macOS" else "Alt")
 	$DesktopUI/CameraGuide.text = (
 		"Wheel or pinch   Zoom"
 		if mode_25d_enabled

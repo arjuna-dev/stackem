@@ -11,6 +11,7 @@ const MaterialCatalog = preload("res://physics_material_catalog.gd")
 
 @export var speed = 6.0
 const FAST_MULTIPLIER = 2.0
+const PRECISION_MULTIPLIER = 0.25
 @export var safe_distance = 5.0
 var camera : Camera3D = null
 
@@ -382,13 +383,14 @@ func apply_manual_transform(new_transform: Transform3D) -> void:
 		sync_manual_transform()
 
 
-func _sweep_held(target: Transform3D) -> Transform3D:
+func _sweep_held(target: Transform3D, push := true) -> Transform3D:
 	var pose := global_transform
 	var travel := (target.origin - pose.origin).limit_length(0.4)
 	var hit := KinematicCollision3D.new()
 	if travel.length_squared() > 0.000001:
 		if test_move(pose, travel, hit, 0.001):
-			_push_contact(hit.get_collider(), hit.get_normal(), hit.get_position(), travel)
+			if push:
+				_push_contact(hit.get_collider(), hit.get_normal(), hit.get_position(), travel)
 			pose.origin += travel * clampf(hit.get_travel().dot(travel) / travel.length_squared(), 0.0, 1.0)
 		else:
 			pose.origin += travel
@@ -406,7 +408,8 @@ func _sweep_held(target: Transform3D) -> Transform3D:
 		if not contact.is_empty():
 			var axis := (turned.basis * pose.basis.inverse()).get_rotation_quaternion().get_axis()
 			var arm: Vector3 = contact.point - pose.origin
-			_push_contact(instance_from_id(contact.collider_id), contact.normal, contact.point, axis.cross(arm) * 0.0125)
+			if push:
+				_push_contact(instance_from_id(contact.collider_id), contact.normal, contact.point, axis.cross(arm) * 0.0125)
 			break
 		pose = turned
 	return pose
@@ -442,6 +445,19 @@ func _basis_projected_to_25d(source_basis: Basis) -> Basis:
 	return Basis(Vector3.BACK, z_rotation).orthonormalized()
 
 
+func precision_active() -> bool:
+	return (
+		input_enabled and not is_dropped and not get_tree().paused
+		and DisplayServer.window_is_focused() and Input.is_physical_key_pressed(KEY_ALT)
+	)
+
+
+func movement_multiplier(precision: bool, boost: bool) -> float:
+	if precision:
+		return PRECISION_MULTIPLIER
+	return FAST_MULTIPLIER if boost else 1.0
+
+
 func _physics_process(delta):
 	if is_dropped or not input_enabled:
 		return
@@ -460,7 +476,7 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	var multiplier = FAST_MULTIPLIER if Input.is_key_pressed(KEY_META) else 1.0
+	var multiplier := movement_multiplier(precision_active(), Input.is_key_pressed(KEY_META))
 	var rotation_speed = deg_to_rad(90) * delta * multiplier
 	var transform_changed = false
 	var candidate_basis := global_basis
@@ -553,7 +569,7 @@ func adjust_input_for_camera_rotation(input_vector: Vector3) -> Vector3:
 	return final_direction
 
 func _on_drop_button_pressed():
-	if is_dropped:
+	if is_dropped or not input_enabled:
 		return
 	if not asset_loaded:
 		drop_blocked.emit("The next piece is still loading.")

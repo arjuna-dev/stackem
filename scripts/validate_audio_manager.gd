@@ -33,11 +33,30 @@ func _run() -> void:
 			assigned_streams += 1
 	_assert(assigned_streams > 0, "Fallback SFX did not play through pool")
 
-	print("[audio manager validate] generated fallback SFX passed")
+	audio.play_lobby_music()
+	var music = audio.music_player
+	var stream = music.stream
+	_assert(stream is AudioStreamOggVorbis and stream.loop, "Soundtrack loop")
+	await create_timer(0.10).timeout
+	music.seek(stream.get_length() - 0.35)
+	await create_timer(0.08).timeout
+	_assert(music.get_playback_position() > stream.get_length() - 0.4, "Seek near loop boundary")
+	var playback = music.get_stream_playback()
+	paused = true
+	audio.play_gameplay_music()
+	await create_timer(0.75).timeout
+	_assert(music.playing and not music.stream_paused, "Music paused or stopped")
+	_assert(music.get_stream_playback() == playback, "Transition restarted playback")
+	_assert(music.get_playback_position() < 2.0, "Music did not wrap at track end")
+	paused = false
+	audio.play_lobby_music()
+	_assert(music.stream == stream and music.get_stream_playback() == playback, "Menu restarted soundtrack")
+
+	print("[audio manager validate] soundtrack loop, pause, transitions and fallback SFX passed")
 	audio.stop_all()
 	audio.fallback_sfx.clear()
 	audio.queue_free()
-	await process_frame
+	await create_timer(0.15).timeout
 	quit(0)
 
 

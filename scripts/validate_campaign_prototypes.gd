@@ -38,20 +38,34 @@ func attempt(index):
 	var scene = board.terrain
 	await physics_frame
 	await physics_frame
+	var heading: Label = scene.status.get_parent().get_child(1)
+	check(heading.get_theme_font_size("font_size") == 32 and heading.get_theme_color("font_color").g > 0.8,
+		"Objective appearance")
+	var hud_rect: Rect2 = scene.status.get_parent().get_rect()
+	check(absf(hud_rect.get_center().x - root.get_visible_rect().size.x / 2.0) < 2.0 and hud_rect.position.y > 64, "Objective placement")
+	var expected_seconds := 1.0 if level.type == Levels.CATCH else (3.0 if index >= 9 else 0.5)
+	check(level.seconds == expected_seconds, "Validation duration")
 	check(scene.waiting.size() == (level.pieces.size() if level.selectable else 0), "Inventory")
 	for i in level.pieces.size():
 		if board.game_over:
 			break
 		if level.selectable:
 			var candidate = scene.waiting.keys()[0]
-			scene.pick(board.camera.unproject_position(candidate.position))
+			var screen: Vector2 = board.camera.unproject_position(candidate.position)
+			check(scene.inventory_at(screen) == candidate, "Inventory hover target")
+			scene.pick(screen)
+			check(scene.lifting and not candidate.input_enabled, "Lift state")
 			check(board.current_stackable == candidate, "pick %d %d"%[index,i])
 			if board.current_stackable != candidate:
 				break
+		while scene.lifting:
+			await physics_frame
 		var piece = board.current_stackable
+		check(piece.movement_multiplier(true,true) == 0.25 and piece.movement_multiplier(false,true) == 2.0,
+			"Precision and boost priority")
 		check(scene.held_name.visible and scene.held_name.text == piece.piece_name, "Catalog label")
 		check(board.camera.is_position_in_frustum(piece.position), "Spawn off screen")
-		var offset = target(index,i) - level.offset
+		var offset = target(index,i) - Vector2(piece.position.x, piece.position.z)
 		await hold("move_right" if offset.x > 0 else "move_left", roundi(abs(offset.x)*20))
 		await hold("move_back" if offset.y > 0 else "move_forward", roundi(abs(offset.y)*20))
 		if index >= 10:
@@ -91,6 +105,8 @@ func attempt(index):
 		await physics_frame
 	print(index+1," ",level.name," ",board.campaign_completed," released ",board.dropped_count," height ",scene.height_cm," supported ",scene.placed)
 	check(board.campaign_completed,level.name)
+	if index < 9:
+		check(scene.placed == level.pieces.size() and scene.stable_time >= expected_seconds, "Supported validation")
 	if index < 9:
 		for piece in board.stackable_objects:
 			check(not piece.is_dropped or not piece.freeze, "Construction locked")

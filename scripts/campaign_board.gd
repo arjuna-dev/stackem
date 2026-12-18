@@ -4,6 +4,7 @@ const Levels = preload("res://game_levels.gd")
 const Opening = preload("res://scripts/campaign_opening.gd")
 var level: Dictionary
 var pads := []
+var pads_by_rid := {}
 var balls := []
 var opening
 var action: Button
@@ -14,6 +15,12 @@ var placed := 0
 var last_status := ""
 var held_name: Label
 var status: Label
+var hovered: Node3D
+var lifting := false
+var lift_y: float
+var original_edge_materials := {}
+var hover_material := StandardMaterial3D.new()
+var selected_material := StandardMaterial3D.new()
 
 
 func begin(owner_game, data: Dictionary) -> void:
@@ -26,6 +33,8 @@ func begin(owner_game, data: Dictionary) -> void:
 	game.camera.size = level.zoom
 	game.camera._update_camera()
 	_setup_hud()
+	_setup_highlight(hover_material, 0.6)
+	_setup_highlight(selected_material, 1.0)
 	if level.type == Levels.DROP:
 		game.get_node("Ground").hide()
 		game.get_node("Ground").collision_layer = 0
@@ -38,6 +47,12 @@ func begin(owner_game, data: Dictionary) -> void:
 		for pad in get_children():
 			if pad.is_in_group("start_pad"):
 				pads.append(pad)
+				pads_by_rid[pad.get_rid()] = pad
+				if level.type == Levels.CATCH:
+					var material := PhysicsMaterial.new()
+					material.friction = level.pad_friction
+					material.rough = true
+					pad.physics_material_override = material
 		for spec in level.balls:
 			_marker(spec.at, spec.radius)
 	if level.selectable:
@@ -52,12 +67,28 @@ func _setup_hud() -> void:
 	hud.get_node("ExitButton").text = "PAUSE"
 	hud.get_node("PhysicsPanel").visible = Levels.DEV_MODE
 	hud.get_node("PhysicsPanel/Controls/FaceSnap").hide()
+	if level.type == Levels.CATCH:
+		hud.get_node("PhysicsPanel/Controls/Friction").value = level.piece_friction
 	game.drop_hud_button.disabled = true
-	status = game.stats_label
-	status.position = Vector2(24, 100)
-	status.size = Vector2(810, 82)
-	status.add_theme_font_size_override("font_size", 19)
-	status.add_theme_constant_override("outline_size", 4)
+	game.stats_label.hide()
+	var objectives := VBoxContainer.new()
+	objectives.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	objectives.add_theme_constant_override("separation", 2)
+	hud.add_child(objectives)
+	objectives.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	objectives.offset_left = -380
+	objectives.offset_right = 380
+	objectives.offset_top = 76
+	_objective_line(objectives, "%s   ·   %s" % [level.name, level.type], 24)
+	var copy = {
+		Levels.CLASSIC: ["Stack every piece", "Only the first piece may touch the foundation."],
+		Levels.RANGE: ["Build within the target height", "Use every piece. Only the first may touch the foundation."],
+		Levels.CATCH: ["Build a structure that catches the ball", "Use every piece. Multiple pieces may touch the foundation."],
+		Levels.DROP: ["Drop the piece through the opening", "Avoid the top surface. Lowering is disabled."]
+	}
+	_objective_line(objectives, copy[level.type][0], 32)
+	_objective_line(objectives, copy[level.type][1], 19)
+	status = _objective_line(objectives, "", 21)
 	held_name = hud.get_node("InfinitePieceName")
 	if level.type in [Levels.RANGE, Levels.CATCH]:
 		action = Button.new()
@@ -71,13 +102,56 @@ func _setup_hud() -> void:
 		action.pressed.connect(commit)
 		hud.add_child(action)
 	if level.type == Levels.DROP:
-		game.controls_label.text = "WASD   Move     R   Raise     Arrows   Tilt / roll     Shift + Left / Right   Turn\nSpace   Drop     Command   2x speed"
+		game.controls_label.text = "WASD   Move     R   Raise     Arrows   Tilt / roll     Shift + Left / Right   Turn\nSpace   Drop     Command   2x speed     Hold %s   Precision" % ("⌥ Option" if OS.get_name() == "macOS" else "Alt")
+
+
+func _objective_line(parent: VBoxContainer, caption: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_color", Color(1, 0.86, 0.55))
+	label.add_theme_color_override("font_outline_color", Color(0.02, 0.06, 0.08))
+	label.add_theme_constant_override("outline_size", 5)
+	label.add_theme_font_size_override("font_size", font_size)
+	parent.add_child(label)
+	return label
+
+
+func _setup_highlight(material: StandardMaterial3D, strength: float) -> void:
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(1.0, 0.055, 0.045, strength)
+
+
+func _highlight(piece, material) -> void:
+	if is_instance_valid(piece):
+		for mesh in piece.downloaded_model.find_children("*_edge_lines", "MeshInstance3D", true, false):
+			if material != null:
+				if not original_edge_materials.has(mesh):
+					original_edge_materials[mesh] = mesh.material_override
+				mesh.material_override = material
+			elif original_edge_materials.has(mesh):
+				mesh.material_override = original_edge_materials[mesh]
+				original_edge_materials.erase(mesh)
+
+
+func _process(_delta: float) -> void:
+	if not game or game.game_over or not level.selectable:
+		return
+	var candidate = null
+	if not busy and not game.current_stackable:
+		candidate = inventory_at(get_viewport().get_mouse_position())
+	if candidate != hovered:
+		_highlight(hovered, null)
+		hovered = candidate
+		_highlight(hovered, hover_material)
 
 
 func _update_status() -> void:
 	var detail = "%d / %d released" % [game.dropped_count, game.piece_queue.size()]
 	if level.type == Levels.RANGE:
-		detail += "   ·   %.2f m   /   %.2f–%.2f m" % [height_cm / 100.0, level.min_cm / 100.0, level.max_cm / 100.0]
+		detail += "   ·   Height %.2f m   ·   Target %.2f–%.2f m" % [height_cm / 100.0, level.min_cm / 100.0, level.max_cm / 100.0]
 	if level.type == Levels.DROP and level.wind != Vector3.ZERO:
 		var wind: Vector3 = game.camera.global_basis.inverse() * level.wind
 		var direction := roundi(atan2(-wind.y, wind.x) / (PI / 4))
@@ -93,7 +167,7 @@ func _update_status() -> void:
 		detail += "   ·   Testing"
 	if last_status != detail:
 		last_status = detail
-		status.text = "%s   ·   %s\n%s\n%s" % [level.name, level.type, level.objective, detail]
+		status.text = detail
 
 
 func _spawn_next() -> void:
@@ -108,26 +182,45 @@ func select(piece) -> void:
 		return
 	game.current_asset = game.piece_queue[waiting[piece]]
 	waiting.erase(piece)
-	_activate(piece)
+	_highlight(hovered, null)
+	hovered = null
+	_activate(piece, true)
 
 
-func _activate(piece) -> void:
+func _activate(piece, from_inventory := false) -> void:
 	game.current_stackable = piece
 	piece.collision_layer = 1
 	piece.collision_mask = 1
 	piece.rotation_collision_mask = piece.collision_mask
-	piece.set_input_enabled(true)
+	piece.set_input_enabled(not from_inventory)
 	game._connect_current_stackable()
 	game._apply_active_piece_physics()
-	var orientation := Basis.from_euler(level.angles * (PI / 180.0))
-	var top: float = 0 if opening else maxf(PAD_HEIGHT, game.get_tower_height_cm() / 100.0)
-	var center := Vector3(level.offset.x, top + level.gap - piece.bottom_offset(orientation), level.offset.y)
-	piece.global_transform = Transform3D(orientation, center)
-	piece.sync_manual_transform()
+	if from_inventory:
+		var top := maxf(PAD_HEIGHT, game.get_tower_height_cm() / 100.0)
+		lift_y = top + level.gap - piece.bottom_offset(piece.basis)
+		lifting = true
+		_highlight(piece, selected_material)
+	else:
+		var orientation := Basis.from_euler(level.angles * (PI / 180.0))
+		var center := Vector3(level.offset.x, level.gap - piece.bottom_offset(orientation), level.offset.y)
+		piece.global_transform = Transform3D(orientation, center)
+		piece.sync_manual_transform()
 	held_name.text = piece.piece_name
 	held_name.show()
-	game.drop_hud_button.disabled = false
+	game.drop_hud_button.disabled = from_inventory
 	_update_status()
+
+
+func _lift(delta: float) -> void:
+	var piece = game.current_stackable
+	var before: Transform3D = piece.global_transform
+	var pose := before
+	pose.origin.y = move_toward(before.origin.y, maxf(before.origin.y, lift_y), 28.0 * delta)
+	piece.global_transform = piece._sweep_held(pose, false)
+	if piece.position.y >= lift_y - 0.005 or is_equal_approx(piece.position.y, before.origin.y):
+		lifting = false
+		piece.set_input_enabled(true)
+		game.drop_hud_button.disabled = false
 
 
 func restrict_pose(current: Transform3D, target: Transform3D) -> Transform3D:
@@ -145,6 +238,7 @@ func restrict_pose(current: Transform3D, target: Transform3D) -> Transform3D:
 
 func released(piece) -> void:
 	busy = true
+	_highlight(piece, null)
 	piece.foundation = game.dropped_count <= level.roots
 	held_name.hide()
 	held_name.text = ""
@@ -181,6 +275,30 @@ func _touches(body, collider) -> bool:
 	return false
 
 
+func _check_construction_contact(piece, floor_body: StaticBody3D) -> bool:
+	var state := PhysicsServer3D.body_get_direct_state(piece.get_rid())
+	if state == null:
+		return false
+	for i in state.get_contact_count():
+		var collider_id := state.get_contact_collider(i)
+		var collider: StaticBody3D
+		var reason: String
+		if collider_id == floor_body.get_rid():
+			collider = floor_body
+			reason = " hit the floor."
+		elif not piece.foundation and pads_by_rid.has(collider_id):
+			collider = pads_by_rid[collider_id]
+			reason = " touched the pad illegally."
+		else:
+			continue
+		print("Campaign contact ", level.id, " piece=", piece.piece_name,
+			" collider=", collider.get_path(), " point=", state.get_contact_collider_position(i),
+			" released=", game.dropped_count, " supported=", placed)
+		finish(false, piece.piece_name + reason)
+		return true
+	return false
+
+
 func _quiet(body) -> bool:
 	return body.sleeping or (body.linear_velocity.length() < 0.08 and body.angular_velocity.length() < 0.08)
 
@@ -192,7 +310,15 @@ func _physics_process(delta: float) -> void:
 		_update_status()
 		_check_passage(delta)
 		return
+	if lifting:
+		_lift(delta)
 	var floor_body = game.get_node("Ground")
+	var supported: Dictionary = game._supported_solids(pads)
+	placed = supported.size()
+	var highest := PAD_HEIGHT
+	for piece in supported:
+		highest = maxf(highest, piece.get_world_top_y())
+	height_cm = roundi((highest - PAD_HEIGHT) * 100)
 	var still := true
 	var asleep := true
 	for piece in game.stackable_objects:
@@ -200,19 +326,10 @@ func _physics_process(delta: float) -> void:
 			continue
 		if _outside(piece):
 			return finish(false, piece.piece_name + " left the board.")
-		for other in piece.get_colliding_bodies():
-			if other == floor_body and _touches(piece, other):
-				return finish(false, piece.piece_name + " hit the floor.")
-			if pads.has(other) and not piece.foundation and _touches(piece, other):
-				return finish(false, piece.piece_name + " touched the pad illegally.")
+		if _check_construction_contact(piece, floor_body):
+			return
 		still = still and _quiet(piece)
 		asleep = asleep and piece.sleeping
-	var supported: Dictionary = game._supported_solids(pads)
-	placed = supported.size()
-	var highest := PAD_HEIGHT
-	for piece in supported:
-		highest = maxf(highest, piece.get_world_top_y())
-	height_cm = roundi((highest - PAD_HEIGHT) * 100)
 	if busy and supported.has(game.current_stackable):
 		_advance()
 	if game.dropped_count == game.piece_queue.size() and (committed or level.type == Levels.CLASSIC):
@@ -316,6 +433,8 @@ func finish(won: bool, reason: String) -> void:
 		return
 	game.game_over = true
 	game.campaign_completed = won
+	_highlight(hovered, null)
+	_highlight(game.current_stackable, null)
 	held_name.hide()
 	if game.current_stackable:
 		game.current_stackable.set_input_enabled(false)
@@ -325,7 +444,7 @@ func finish(won: bool, reason: String) -> void:
 	content.get_node("Title").text = "Level Complete" if won else "Level Failed"
 	content.get_node("Eyebrow").text = level.name
 	if not opening:
-		reason += "\n%d / %d supported   ·   %.2f m" % [placed, game.piece_queue.size(), height_cm / 100.0]
+		reason += "\n%d / %d released   ·   %d supported   ·   %.2f m" % [game.dropped_count, game.piece_queue.size(), placed, height_cm / 100.0]
 	if level.type == Levels.RANGE:
 		reason += "   ·   Target %.2f–%.2f m" % [level.min_cm / 100.0, level.max_cm / 100.0]
 	content.get_node("Message").text = reason
