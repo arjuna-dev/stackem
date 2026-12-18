@@ -19,6 +19,11 @@ const SCOPES = [
 ]
 
 
+func _enter_tree() -> void:
+	if not OS.has_feature("web"):
+		$NakamaLeaderboards.set_script(load("res://backend/client/nakama_leaderboards.gd"))
+
+
 func _ready() -> void:
 	$Drawer.theme = StackTheme.create()
 	open_button.theme = $Drawer.theme
@@ -28,6 +33,8 @@ func _ready() -> void:
 	$Drawer/Content/Header/Close.pressed.connect(_toggle)
 	$Drawer/Content/Refresh.pressed.connect(refresh)
 	scope_select.item_selected.connect(func(_index): refresh())
+	if OS.has_feature("web"):
+		return
 	client.leaderboard_loaded.connect(_render)
 	client.request_failed.connect(_show_error)
 
@@ -45,6 +52,8 @@ func refresh() -> void:
 	status.text = "Loading %s scores..." % scope.label
 	if scope.id == "infinite":
 		arena.send({"action":"scores"})
+	elif OS.has_feature("web"):
+		_show_error("Campaign leaderboard requires a signed-in account.")
 	else:
 		client.list_leaderboard(scope.id)
 

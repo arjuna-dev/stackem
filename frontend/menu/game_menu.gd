@@ -1,5 +1,6 @@
 extends CanvasLayer
 
+signal settings_requested
 signal try_piece_requested(piece_name: String)
 signal local_game_requested(version: int)
 signal campaign_level_requested(level_index: int, piece_order: Array)
@@ -26,7 +27,11 @@ func _ready() -> void:
 	$Backdrop.theme = StackTheme.create()
 	var config = ConfigFile.new()
 	config.load(SETTINGS)
-	gizmo.button_pressed = config.get_value("quick_play", "gizmo", false)
+	var developer := not preload("res://scripts/playtest.gd").restricted()
+	gizmo.visible = developer
+	gizmo.get_parent().get_node("Info").visible = developer
+	gizmo.button_pressed = developer and config.get_value("quick_play", "gizmo", false)
+	$Backdrop/Panel/Levels/Back.text = "Main Menu"
 	gizmo.toggled.connect(func(enabled):
 		config.set_value("quick_play", "gizmo", enabled)
 		config.save(SETTINGS)
@@ -45,10 +50,12 @@ func _ready() -> void:
 	main_content.get_node("Multiplayer").pressed.connect(func():
 		main_content.get_node("Options").hide()
 		mode_list.get_parent().visible = not mode_list.get_parent().visible
+		if mode_list.get_parent().visible:
+			mode_list.get_child(0).grab_focus()
 	)
 	main_content.get_node("QuickPlay/Settings").pressed.connect(func():
 		mode_list.get_parent().hide()
-		main_content.get_node("Options").visible = not main_content.get_node("Options").visible
+		settings_requested.emit()
 	)
 	$Backdrop/Panel/Content/Campaign.pressed.connect(
 		func():
@@ -111,6 +118,9 @@ func show_campaign_levels() -> void:
 	]
 	_clear_container(level_list)
 	var first_available_button: Button = null
+	var previous_button: Button = null
+	var back := $Backdrop/Panel/Levels/Back as Button
+	$Backdrop/Panel/Levels/LevelScroll.follow_focus = true
 	for index in Levels.LEVELS.size():
 		var level = Levels.level(index)
 		var unlocked = Levels.unlocked(index, completed_levels)
@@ -131,8 +141,16 @@ func show_campaign_levels() -> void:
 		button.disabled = not unlocked
 		button.pressed.connect(_select_level_with_sfx.bind(index))
 		level_list.add_child(button)
-		if unlocked and first_available_button == null:
-			first_available_button = button
+		if unlocked:
+			if first_available_button == null:
+				first_available_button = button
+			if previous_button:
+				previous_button.focus_neighbor_bottom = previous_button.get_path_to(button)
+				button.focus_neighbor_top = button.get_path_to(previous_button)
+			previous_button = button
+	if previous_button:
+		previous_button.focus_neighbor_bottom = previous_button.get_path_to(back)
+		back.focus_neighbor_top = back.get_path_to(previous_button)
 	if first_available_button:
 		first_available_button.grab_focus.call_deferred()
 

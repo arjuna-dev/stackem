@@ -120,6 +120,6 @@ func attempt(index):
 
 func run():
 	for index in Levels.LEVELS.size():
-		if OS.get_cmdline_user_args().is_empty() or str(index+1) in OS.get_cmdline_user_args():
+		if OS.get_cmdline_user_args().is_empty() or OS.get_cmdline_user_args() == PackedStringArray(["--playtesting"]) or str(index+1) in OS.get_cmdline_user_args():
 			await attempt(index)
 	quit(int(failed))

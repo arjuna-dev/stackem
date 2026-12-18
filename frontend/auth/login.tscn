@@ -1,7 +1,6 @@
 [gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://frontend/auth/login.gd" id="1_login"]
-[ext_resource type="Script" path="res://backend/client/nakama_auth.gd" id="2_auth"]
 [ext_resource type="Script" path="res://frontend/menu/stacked_backdrop.gd" id="3_backdrop"]
 
 [node name="Login" type="Control"]
@@ -23,7 +22,6 @@ grow_vertical = 2
 script = ExtResource("3_backdrop")
 
 [node name="NakamaAuth" type="Node" parent="."]
-script = ExtResource("2_auth")
 
 [node name="Layout" type="CenterContainer" parent="."]
 layout_mode = 1

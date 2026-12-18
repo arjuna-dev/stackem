@@ -1,7 +1,6 @@
 [gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://frontend/leaderboard/leaderboard_panel.gd" id="1_panel"]
-[ext_resource type="Script" path="res://backend/client/nakama_leaderboards.gd" id="2_client"]
 [ext_resource type="FontFile" path="res://fonts/Montserrat-Medium.ttf" id="3_font"]
 
 [sub_resource type="StyleBoxFlat" id="Style_drawer"]
@@ -39,7 +38,6 @@ layer = 35
 script = ExtResource("1_panel")
 
 [node name="NakamaLeaderboards" type="Node" parent="."]
-script = ExtResource("2_client")
 
 [node name="OpenButton" type="Button" parent="."]
 anchors_preset = 1

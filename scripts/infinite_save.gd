@@ -6,7 +6,8 @@ const Tower = preload("res://scripts/infinite_tower.gd")
 
 
 static func slot(variant: int) -> String:
-	return "user://infinite-v%d.run" % variant if variant else SLOT
+	var path := "user://infinite-v%d.run" % variant if variant else SLOT
+	return path + ".playtesting" if preload("res://scripts/playtest.gd").restricted() else path
 
 
 static func allowed(game) -> bool:
@@ -123,10 +124,11 @@ static func consume(game, path := "") -> bool:
 	run.rng.state = data.state
 	run.spawn_floor = data.get("floor", run.spawn_floor)
 	var controls = game.get_node("GameHUD/PhysicsPanel/Controls")
-	game.density_select.select(data.settings.Density)
-	controls.get_node("Rough").button_pressed = data.settings.Rough
-	for key in ["Friction","Bounce","LinearDamp","AngularDamp"]:
-		controls.get_node(key).value = data.settings[key]
+	if not preload("res://scripts/playtest.gd").restricted():
+		game.density_select.select(data.settings.Density)
+		controls.get_node("Rough").button_pressed = data.settings.Rough
+		for key in ["Friction","Bounce","LinearDamp","AngularDamp"]:
+			controls.get_node(key).value = data.settings[key]
 	game._apply_active_piece_physics()
 	if data.get("pending",false):
 		game.stackable_objects.pop_back().queue_free()

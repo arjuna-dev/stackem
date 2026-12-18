@@ -166,7 +166,10 @@ func restore_body(game, entry: Dictionary) -> void:
 	piece.set_downloaded_model(game.NativePieceFactory.create_infinite(entry.piece.trim_prefix("native:")))
 	piece.global_transform = entry.transform
 	piece.sync_manual_transform()
-	apply_physics(piece, entry)
+	if preload("res://scripts/playtest.gd").restricted():
+		preload("res://scripts/playtest.gd").apply_defaults(piece, preload("res://scripts/solo_infinite.gd").FRICTION if variant else FRICTION)
+	else:
+		apply_physics(piece, entry)
 	piece.commit_drop()
 	piece.sleeping = true
 	if variant:

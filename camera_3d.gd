@@ -1,5 +1,9 @@
 extends Camera3D
 
+const Prefs = preload("res://scripts/player_settings.gd")
+var web_callback: JavaScriptObject
+var detach_web: JavaScriptObject
+
 @export var target_node_path: NodePath
 @export var distance_from_target = 20.0
 @export var rotation_speed = 180.0
@@ -26,6 +30,10 @@ var fixed_25d_mode = false
 
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		web_callback = JavaScriptBridge.create_callback(_web_input)
+		JavaScriptBridge.eval(WEB_INPUT, true)
+		detach_web = JavaScriptBridge.get_interface("window").stackemCamera(web_callback)
 	target = get_node(target_node_path)
 	default_size = size
 	focus_position = target.global_position + Vector3.UP * initial_pivot_height
@@ -35,13 +43,13 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if fixed_25d_mode:
 		if event is InputEventMagnifyGesture:
-			size = clamp(size / event.factor, 8.0, 80.0)
+			size = clamp(size / pow(event.factor, Prefs.factor("zoom")), 8.0, 80.0)
 			get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and event.pressed:
 			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-				size = max(8.0, size - zoom_step)
+				size = max(8.0, size - zoom_step * Prefs.factor("zoom"))
 			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				size = min(80.0, size + zoom_step)
+				size = min(80.0, size + zoom_step * Prefs.factor("zoom"))
 		return
 
 	if event.is_action_pressed("rotate_camera_right"):
@@ -52,7 +60,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		is_rotating = true
 
 	if event is InputEventMagnifyGesture:
-		size = clamp(size / event.factor, 4.0, 80.0)
+		size = clamp(size / pow(event.factor, Prefs.factor("zoom")), 4.0, 80.0)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventPanGesture:
 		if event.shift_pressed:
@@ -67,9 +75,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_orbit(event.relative * mouse_orbit_scale)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			size = max(4.0, size - zoom_step)
+			size = max(4.0, size - zoom_step * Prefs.factor("zoom"))
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			size = min(80.0, size + zoom_step)
+			size = min(80.0, size + zoom_step * Prefs.factor("zoom"))
 		elif event.button_index == MOUSE_BUTTON_MIDDLE and event.double_click:
 			_reset_focus()
 
@@ -96,12 +104,13 @@ func _pan(mouse_delta: Vector2) -> void:
 	var up = global_transform.basis.y.normalized()
 	var pan_offset = (
 		-right * mouse_delta.x + up * mouse_delta.y
-	) * mouse_pan_sensitivity * size
+	) * mouse_pan_sensitivity * size * Prefs.factor("pan")
 	focus_offset += pan_offset
 	focus_position += pan_offset
 
 
 func _orbit(mouse_delta: Vector2) -> void:
+	mouse_delta *= Prefs.factor("orbit")
 	target_yaw -= mouse_delta.x * mouse_orbit_sensitivity
 	current_yaw = target_yaw
 	pitch = wrapf(
@@ -196,3 +205,74 @@ func _reset_focus() -> void:
 		focus_position = focus_target.global_position
 	else:
 		focus_position = target.global_position + Vector3.UP * initial_pivot_height
+
+
+# Godot's Web wheel callback carries deltas, but no trackpad device identity.
+# Consume once in capture phase, before the engine maps the wheel to buttons.
+const WEB_INPUT = """
+window.stackemCamera = callback => {
+  const canvas = document.getElementById("canvas");
+  const opts = {capture:true, passive:false};
+  let scale = 1, gesture = false;
+  const consume = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  function wheel(e) {
+    consume(e);
+    if (gesture) return;
+    const x = e.deltaX, y = e.deltaY;
+    if (e.ctrlKey) callback("pinch", 0, Math.exp(-y * 0.01));
+    else {
+      const smooth = e.deltaMode === 0 && (x || Math.abs(y) < 80 || !Number.isInteger(y));
+      callback(smooth ? "smooth" : "wheel", x, y, e.shiftKey);
+    }
+  }
+  function pinch(e) {
+    consume(e);
+    if (e.type === "gesturestart") { scale = 1; gesture = true; }
+    if (e.type === "gesturechange" && e.scale > 0) {
+      callback("pinch", 0, e.scale / scale);
+      scale = e.scale;
+    }
+    if (e.type === "gestureend") gesture = false;
+  }
+  const types = ["gesturestart","gesturechange","gestureend"];
+  canvas.addEventListener("wheel", wheel, opts);
+  types.forEach(t => canvas.addEventListener(t, pinch, opts));
+  return {detach() {
+    canvas.removeEventListener("wheel", wheel, opts);
+    types.forEach(t => canvas.removeEventListener(t, pinch, opts));
+  }};
+};
+"""
+
+
+func _exit_tree() -> void:
+	if detach_web:
+		detach_web.detach()
+
+
+func _web_input(args: Array) -> void:
+	if not can_process() or not current or get_viewport().get_meta("menu_blocks_piece_input", false):
+		return
+	var low := 8.0 if fixed_25d_mode else 4.0
+	var kind: String = args[0]
+	if kind in ["smooth", "wheel"]:
+		# High-resolution mice and fast vertical swipes can be indistinguishable.
+		var mode: int = Prefs.values.get("scroll", 0)
+		if mode == 1 or (mode == 0 and kind == "smooth"):
+			kind = "pan" if args[3] else "orbit"
+		else:
+			kind = "wheel"
+	match kind:
+		"pinch":
+			size = clampf(size / pow(args[2], Prefs.factor("zoom")), low, 80)
+		"wheel":
+			size = clampf(size + signf(args[2]) * zoom_step * Prefs.factor("zoom"), low, 80)
+		"orbit", "pan":
+			if fixed_25d_mode:
+				return
+			# Browser pixel deltas to gesture units, preserving the mode's gain.
+			var delta := -Vector2(args[1], args[2]) / 10.0
+			if kind == "pan":
+				_pan(delta * trackpad_pan_gain)
+			else:
+				_orbit(delta * trackpad_orbit_gain)
