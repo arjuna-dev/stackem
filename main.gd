@@ -119,8 +119,13 @@ func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
 	add_child(new_object)
 	new_object.infinite_piece = _is_infinite() or local_mode == "campaign"
-	new_object.live_infinite = run.variant != 0
-	new_object.inset_stacking_contacts = local_mode == "campaign" and terrain and terrain.opening == null
+	# Collision shapes are built before commit_drop assigns the foundation flag.
+	# After V1 compaction, the first restored piece can sit above archived ones.
+	if run.variant:
+		new_object.live_foundation = stackable_objects.is_empty() and run.archived.is_empty()
+		new_object.inset_stacking_contacts = not new_object.live_foundation
+	else:
+		new_object.inset_stacking_contacts = local_mode == "campaign" and terrain and terrain.opening == null
 	new_object.solo_experiment = run.variant != 0 or local_mode == "campaign"
 	if new_object.solo_experiment:
 		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC

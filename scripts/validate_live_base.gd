@@ -7,11 +7,22 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	for version in [1, 2]:
+		if not await check_foundation(version):
+			quit(1)
+			return
+	quit()
+
+
+func check_foundation(version: int) -> bool:
 	var board = preload("res://main.tscn").instantiate()
 	root.add_child(board)
-	board.run.variant = 1
+	board.run.variant = version
 	board.run.rng.seed = 1337
 	board.start_local_game("infinite", 0, 0, ["native:Cube"], "", true)
+	# Register the new kinematic body before positioning it, including when
+	# the previous board was freed between physics ticks.
+	await physics_frame
 	for index in 15:
 		var piece = board.current_stackable
 		var axis: Vector3 = board.Faces.preferred_axis(piece)
@@ -26,11 +37,11 @@ func run() -> void:
 			var base = board.stackable_objects[0]
 			if board.game_over or base.freeze or Vector2(base.position.x, base.position.z).length() > 0.1:
 				push_error("Foundation displaced at drop %d: %s" % [index + 1, base.position])
-				quit(1)
-				return
+				return false
 		if board.run.count != index + 1:
 			push_error("Drop did not land")
-			quit(1)
-			return
-	print("15 centered drops with a stable dynamic foundation")
-	quit()
+			return false
+	print("V%d: 15 centered drops with a stable dynamic foundation" % version)
+	board.queue_free()
+	await process_frame
+	return true

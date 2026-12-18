@@ -74,6 +74,9 @@ def validate():
         project.mkdir()
         stage(project, "test")
         shutil.copyfile(ROOT / "project.godot", project / "project.godot")
+        (project / "override.cfg").write_text(
+            '[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="Stackem-Validation"\n'
+        )
         for name in ["runtime_transform_gizmo.gd", "backend/client/nakama_auth.gd",
                      "backend/client/nakama_leaderboards.gd"] + [f"scripts/validate_{suite}.gd" for suite in suites]:
             (project / name).parent.mkdir(exist_ok=True, parents=True)

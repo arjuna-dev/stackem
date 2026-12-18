@@ -4,3 +4,4 @@ build/
 *.import
 __pycache__/
 .env
+/override.cfg

@@ -42,9 +42,18 @@ var last_scope: Node
 var restart_button: Button
 
 
+func _active_replay():
+	var game = app.get_node_or_null("Main")
+	var replay = game.replay if game else app.arena.recording
+	return replay if is_instance_valid(replay) and replay.cursor >= 0 else null
+
+
 func _scope() -> Node:
 	if visible:
 		return body
+	var replay = _active_replay()
+	if replay:
+		return replay.viewer
 	var game = app.get_node_or_null("Main")
 	if game:
 		var result = game.get_node("GameHUD/ResultPanel")
@@ -131,6 +140,11 @@ func _input(event: InputEvent) -> void:
 				pause_run(game)
 		return
 	if scope:
+		if event.is_action_pressed("ui_cancel") and _active_replay():
+			get_viewport().set_input_as_handled()
+			if not event.echo:
+				_active_replay()._stop()
+			return
 		if visible and event.is_action_pressed("ui_cancel"):
 			get_viewport().set_input_as_handled()
 			if not event.echo:

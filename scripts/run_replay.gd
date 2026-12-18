@@ -122,15 +122,35 @@ func _stop() -> void:
 
 
 func _choose(photo: bool) -> void:
+	var extension := "png" if photo else "avi"
+	var filename := "StackEm_%s.%s" % [Time.get_datetime_string_from_system().replace(":", ""), extension]
+	if OS.has_feature("web"):
+		if photo:
+			JavaScriptBridge.download_buffer(victory.save_png_to_buffer(), filename, "image/png")
+			return
+		# The AVI writer seeks back to fill in frame offsets. Use the virtual
+		# filesystem for assembly, then hand the complete file to the browser.
+		var temp := "user://replay-%d.tmp" % get_instance_id()
+		var error := Movie.write(temp, frames, resolution, SPEED / interval)
+		if error == OK:
+			JavaScriptBridge.download_buffer(FileAccess.get_file_as_bytes(temp), filename, "video/x-msvideo")
+		else:
+			var failure := AcceptDialog.new()
+			add_child(failure)
+			failure.dialog_text = "Replay export failed. " + error_string(error)
+			failure.confirmed.connect(failure.queue_free)
+			failure.canceled.connect(failure.queue_free)
+			failure.popup_centered()
+		DirAccess.remove_absolute(temp)
+		return
 	var dialog := FileDialog.new()
 	add_child(dialog)
 	dialog.use_native_dialog = true
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	dialog.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_PICTURES if photo else OS.SYSTEM_DIR_MOVIES)
-	var extension := "png" if photo else "avi"
 	dialog.add_filter("*." + extension)
-	dialog.current_file = "StackEm_%s.%s" % [Time.get_datetime_string_from_system().replace(":", ""), extension]
+	dialog.current_file = filename
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.file_selected.connect(func(path: String):
 		dialog.queue_free()

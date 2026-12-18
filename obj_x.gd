@@ -38,7 +38,7 @@ var density_kg_m3 = 1040.0
 var face_snapping = false
 var infinite_piece := false
 var solo_experiment := false
-var live_infinite := false
+var live_foundation := false
 var inset_stacking_contacts := false
 var rotation_collision_mask := 0xffffffff
 var credited := false
@@ -238,9 +238,9 @@ func _install_downloaded_collisions(root: Node) -> int:
 		collision_shape.shape = mesh_instance.mesh.create_convex_shape()
 		collision_shape.transform = global_transform.affine_inverse() * mesh_instance.global_transform
 		add_child(collision_shape)
-		# Extra sphere contacts can eject the base when a live tower wakes.
-		# Use only its solid hulls in both live Infinite modes.
-		if infinite_piece and not live_infinite:
+		# Keep the foundation hull-only to prevent ejection on wake.
+		# Upper faces need distributed contacts to avoid lateral solver drift.
+		if infinite_piece and not live_foundation:
 			_add_face_contacts(collision_shape)
 		mesh_instance.visible = false
 		mesh_instance.queue_free()
@@ -273,7 +273,7 @@ func _add_face_contacts(hull: CollisionShape3D) -> void:
 		center /= points.size()
 		for v in points:
 			var inset := v.lerp(center, 0.14)
-			# Keep Campaign contact samples inside the modeled face.
+			# Keep inset contact samples inside the modeled face.
 			var depth := normal * pad.radius if inset_stacking_contacts else Vector3.ZERO
 			_add_contact(hull, pad, inset - depth)
 			# The ends of the long beam often both overhang its support.
