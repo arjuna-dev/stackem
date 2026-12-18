@@ -410,7 +410,7 @@ func settings(game = null) -> void:
 			settings_options.move_child(app.menu.gizmo, -1)
 			settings_options.move_child(settings_options.get_node("Info"), -1)
 			if app.menu.gizmo.visible:
-				_section("Developer")
+				_section("Mouse controls")
 				var label := body.get_child(-1)
 				label.reparent(settings_options)
 				settings_options.move_child(label, app.menu.gizmo.get_index())

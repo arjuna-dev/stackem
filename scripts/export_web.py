@@ -48,7 +48,7 @@ def stage(project, revision):
     seen = set()
     while pending:
         name = pending.pop()
-        if name in seen or name == "runtime_transform_gizmo.gd" or name.startswith("backend/client/"):
+        if name in seen or name.startswith("backend/client/"):
             continue
         seen.add(name)
         src = ROOT / name
@@ -74,7 +74,7 @@ def validate():
         project.mkdir()
         stage(project, "test")
         shutil.copyfile(ROOT / "project.godot", project / "project.godot")
-        for name in ["runtime_transform_gizmo.gd", "backend/client/nakama_auth.gd",
+        for name in ["backend/client/nakama_auth.gd",
                      "backend/client/nakama_leaderboards.gd"] + [f"scripts/validate_{suite}.gd" for suite in suites]:
             (project / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, project / name)
@@ -108,9 +108,9 @@ def export(out):
             require(path.is_file() and path.stat().st_size and not PRIVATE.search(path.read_bytes()),
                     "Public file check failed: " + path.name)
         pack = (site / "index.pck").read_bytes()
-        require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", revision.encode())),
+        require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", b"runtime_transform_gizmo.gd", revision.encode())),
                 "Build identity or playtesting flag missing")
-        for marker in (b"backend/", b"scripts/validate", b"runtime_transform_gizmo.gdc", b"scripts/benchmark",
+        for marker in (b"backend/", b"scripts/validate", b"scripts/benchmark",
                        b"quick_play.cfg.remap", b"export_presets.cfg"):
             require(marker not in pack, "Disallowed content in pack")
         (site / "_headers").write_text("/*\n  Cache-Control: no-store\n  X-Content-Type-Options: nosniff\n/index.wasm\n  Content-Type: application/wasm\n")

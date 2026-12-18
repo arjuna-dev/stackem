@@ -121,7 +121,7 @@ func _replace_game(
 		remove_child(existing)
 		existing.queue_free()
 	var game = GAME_SCENE.instantiate()
-	game.mouse_controls = not preload("res://scripts/playtest.gd").restricted() and menu.gizmo.button_pressed
+	game.mouse_controls = menu.gizmo.button_pressed
 	add_child(game)
 	if mode == "infinite":
 		game.run.variant = infinite_menu.variant
