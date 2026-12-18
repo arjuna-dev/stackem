@@ -19,7 +19,7 @@ const Library = preload("res://frontend/menu/piece_library.tscn")
 const SETTINGS = "user://quick_play.cfg"
 @onready var gizmo = $Backdrop/Panel/Content/Options/Gizmo
 var library
-var completed_levels = 0
+var completed_levels := {}
 
 
 func _ready() -> void:
@@ -102,26 +102,21 @@ func show_main_menu() -> void:
 	$Backdrop/Panel/Content/Infinite/LocalGame.grab_focus.call_deferred()
 
 
-func show_campaign_levels(completed_level_count := 0) -> void:
-	completed_levels = clampi(completed_level_count, 0, Levels.LEVELS.size())
+func show_campaign_levels() -> void:
 	main_content.visible = false
 	level_content.visible = true
 	$Backdrop/Panel/Levels/Progress.text = "%d of %d levels cleared" % [
-		completed_levels,
+		completed_levels.size(),
 		Levels.LEVELS.size(),
 	]
 	_clear_container(level_list)
 	var first_available_button: Button = null
 	for index in Levels.LEVELS.size():
 		var level = Levels.level(index)
-		var unlocked = Levels.DEV_MODE or index == 0 or index <= completed_levels
+		var unlocked = Levels.unlocked(index, completed_levels)
 		var button = Button.new()
-		var target_text = (
-			"PRACTICE · %d SHAPES" % level.pieces.size()
-			if level.get("open_practice", false)
-			else "TARGET %.0f m" % (int(level.target_cm) / 100.0)
-		)
-		var status_text = "CLEARED" if index < completed_levels else ("OPEN" if unlocked else "LOCKED")
+		var target_text = "%s · %s" % [level.type, level.difficulty]
+		var status_text = "CLEARED" if completed_levels.has(level.id) else ("OPEN" if unlocked else "LOCKED")
 		var order_text = " · %d pieces" % level.pieces.size()
 		button.text = "%02d   %s\n%s%s   /   %s" % [
 			index + 1,

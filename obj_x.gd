@@ -38,6 +38,7 @@ var density_kg_m3 = 1040.0
 var face_snapping = false
 var infinite_piece := false
 var solo_experiment := false
+var rotation_collision_mask := 0xffffffff
 var credited := false
 var foundation := false
 var solid_volume := 0.0
@@ -416,6 +417,7 @@ func _rotation_contact(pose: Transform3D) -> Dictionary:
 		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
 			var query := PhysicsShapeQueryParameters3D.new()
 			query.shape = part.shape
+			query.collision_mask = rotation_collision_mask
 			query.transform = pose * part.transform
 			query.exclude = [get_rid()]
 			var contact := get_world_3d().direct_space_state.get_rest_info(query)

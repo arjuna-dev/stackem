@@ -12,10 +12,10 @@ func _run() -> void:
 	root.add_child(menu)
 	await process_frame
 
-	menu.show_campaign_levels(0)
+	menu.show_campaign_levels()
 	await process_frame
 	var buttons = menu.level_list.get_children()
-	_assert(buttons.size() == 5, "All five local levels must be listed")
+	_assert(buttons.size() == 12, "All twelve local levels must be listed")
 	for button in buttons:
 		_assert(not button.disabled, "Dev mode must unlock every level")
 

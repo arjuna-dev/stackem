@@ -141,13 +141,13 @@ text = "Choose your climb."
 [node name="Description" type="Label" parent="Backdrop/Panel/Levels"]
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
-text = "Click a piece to lift it. Stack on the glowing bases. Touch the dark floor after release and you lose."
+text = "Choose a challenge. Click pieces around the board or line up a precision drop."
 autowrap_mode = 2
 
 [node name="Progress" type="Label" parent="Backdrop/Panel/Levels"]
 layout_mode = 2
 theme_type_variation = &"StatusLabel"
-text = "0 of 5 levels cleared"
+text = "0 of 12 levels cleared"
 
 [node name="LevelScroll" type="ScrollContainer" parent="Backdrop/Panel/Levels"]
 custom_minimum_size = Vector2(0, 650)

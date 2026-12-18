@@ -6,6 +6,8 @@ extends Camera3D
 @export var mouse_orbit_sensitivity = 0.25
 var mouse_orbit_scale := 1.0
 @export var mouse_pan_sensitivity = 0.015
+var trackpad_orbit_gain := 8.0
+var trackpad_pan_gain := 8.0
 @export var zoom_step = 1.5
 @export var initial_pivot_height = 6.0
 @export var focus_transition_duration = 0.8
@@ -54,9 +56,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventPanGesture:
 		if event.shift_pressed:
-			_pan(-event.delta * 8.0)
+			_pan(-event.delta * trackpad_pan_gain)
 		else:
-			_orbit(-event.delta * 8.0)
+			_orbit(-event.delta * trackpad_orbit_gain)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
 		if Input.is_key_pressed(KEY_SHIFT):

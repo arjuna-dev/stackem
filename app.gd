@@ -4,14 +4,15 @@ const GAME_SCENE = preload("res://main.tscn")
 const Pieces = preload("res://utils/available_objects.gd")
 const Levels = preload("res://game_levels.gd")
 const GameModes = preload("res://game_modes.gd")
-const CAMPAIGN_SAVE_PATH = "user://campaign_progress.cfg"
+var campaign_save_path := "user://campaign_progress.cfg"
+const PROGRESS_SECTION = "prototype_dev" if Levels.DEV_MODE else "prototype_public"
 
 @onready var login = $Login
 @onready var menu = $GameMenu
 @onready var audio_manager = $AudioManager
 var local_mode = GameModes.FREE_STACK
 var campaign_level = 0
-var completed_campaign_levels = 0
+var completed_campaign_levels := {}
 var current_piece_order: Array = []
 
 
@@ -74,7 +75,7 @@ func _start_quick_play(mode: String, first_piece := "") -> void:
 
 
 func _start_campaign_level(level_index: int, piece_order: Array) -> void:
-	if not Levels.DEV_MODE and level_index > completed_campaign_levels:
+	if not Levels.unlocked(level_index, completed_campaign_levels):
 		return
 	var level = Levels.level(level_index)
 	local_mode = (
@@ -119,8 +120,11 @@ func _replace_game(
 		game.tower_lost.connect(func(_reason):
 			_record_infinite_result(game)
 		)
+	if mode == GameModes.CAMPAIGN:
+		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
+		game.next_level_requested.connect(_next_level)
 	game.exit_requested.connect(_exit_to_menu)
-	if mode == "infinite":
+	if mode in ["infinite", GameModes.CAMPAIGN]:
 		game.restart_requested.connect(infinite_menu.request_restart.bind(game))
 	else:
 		game.restart_requested.connect(_restart_game)
@@ -152,10 +156,11 @@ func _record_infinite_result(game) -> void:
 	arena.record_result("infinite_v%d" % game.run.variant, game.run.count, game.best_height)
 
 
-func restart_infinite(game) -> void:
+func restart_attempt(game) -> void:
 	if get_node_or_null("Main") != game:
 		return
-	_record_infinite_result(game)
+	if game.run.variant:
+		_record_infinite_result(game)
 	infinite_menu.close()
 	_restart_game()
 
@@ -165,20 +170,19 @@ func _restart_game() -> void:
 
 
 func _on_campaign_level_completed(level_number: int) -> void:
-	completed_campaign_levels = maxi(completed_campaign_levels, level_number)
+	completed_campaign_levels[Levels.level(level_number - 1).id] = true
 	_save_campaign_progress()
-	var completed_game = get_node_or_null("Main")
-	await get_tree().create_timer(1.5).timeout
-	if get_node_or_null("Main") != completed_game:
-		return
-	if completed_game:
-		completed_game.queue_free()
-	menu.visible = true
-	audio_manager.play_lobby_music()
-	menu.show_campaign_levels(completed_campaign_levels)
+
+
+func _next_level() -> void:
+	get_tree().paused = false
+	var index = campaign_level + 1
+	if index < Levels.LEVELS.size():
+		_start_campaign_level(index, Levels.level(index).pieces)
 
 
 func _exit_to_menu() -> void:
+	get_tree().paused = false
 	var game = get_node_or_null("Main")
 	if game:
 		game.queue_free()
@@ -188,29 +192,26 @@ func _exit_to_menu() -> void:
 		menu.library.restore_focus()
 		return
 	if local_mode in [GameModes.CAMPAIGN, GameModes.NATIVE_SANDBOX]:
-		menu.show_campaign_levels(completed_campaign_levels)
+		menu.show_campaign_levels()
 	else:
 		menu.show_main_menu()
 
 
 func _load_campaign_progress() -> void:
 	var config = ConfigFile.new()
-	if config.load(CAMPAIGN_SAVE_PATH) == OK:
-		completed_campaign_levels = clampi(
-			int(config.get_value("campaign", "completed_levels", 0)),
-			0,
-			Levels.LEVELS.size()
-		)
+	if config.load(campaign_save_path) == OK:
+		for level in Levels.LEVELS:
+			if config.get_value(PROGRESS_SECTION, level.id, false):
+				completed_campaign_levels[level.id] = true
+	menu.completed_levels = completed_campaign_levels
 
 
 func _save_campaign_progress() -> void:
 	var config = ConfigFile.new()
-	config.set_value(
-		"campaign",
-		"completed_levels",
-		completed_campaign_levels
-	)
-	var save_error = config.save(CAMPAIGN_SAVE_PATH)
+	config.load(campaign_save_path)
+	for id in completed_campaign_levels:
+		config.set_value(PROGRESS_SECTION, id, true)
+	var save_error = config.save(campaign_save_path)
 	if save_error != OK:
 		push_warning("Could not save campaign progress: %s" % error_string(save_error))
 

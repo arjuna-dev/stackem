@@ -9,8 +9,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_assert(Levels.DEV_MODE, "Code-only development unlock mode is not active")
-	_assert(Levels.LEVELS.size() == 5, "Expected five local levels")
-	for level in Levels.LEVELS:
+	_assert(Levels.LEVELS.size() == 12, "Expected twelve local levels")
+	for level in Levels.LEGACY_LEVELS:
 		_assert(level.zones.size() > 0, "Missing start area")
 		_assert(level.target_cm > 0 and level.pieces.size() >= 2, "Empty level")
 

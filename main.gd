@@ -20,6 +20,7 @@ var anchored_top := 0.0
 signal pause_requested
 signal exit_requested
 signal restart_requested
+signal next_level_requested
 signal campaign_level_completed(level_number: int)
 signal sfx_requested(name: String)
 
@@ -111,9 +112,9 @@ func _initialize_asset_preloader() -> void:
 func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
 	add_child(new_object)
-	new_object.infinite_piece = _is_infinite()
-	new_object.solo_experiment = run.variant != 0
-	if run.variant:
+	new_object.infinite_piece = _is_infinite() or local_mode == "campaign"
+	new_object.solo_experiment = run.variant != 0 or local_mode == "campaign"
+	if new_object.solo_experiment:
 		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		new_object.continuous_cd = true
 		new_object.max_contacts_reported = 24
@@ -124,7 +125,8 @@ func create_stackable_object(focus_camera := true):
 	new_object.set_server_drop_authority(multiplayer_active)
 	new_object.set_input_enabled(not multiplayer_active)
 	new_object.drop_blocked.connect(_show_toast)
-	new_object.ground_contact.connect(_on_piece_ground_contact.bind(new_object))
+	if not new_object.solo_experiment:
+		new_object.ground_contact.connect(_on_piece_ground_contact.bind(new_object))
 	new_object.multiplayer_piece_index = multiplayer_sequence_index
 	new_object.set_piece_identity(_display_name_for_asset(current_asset))
 	stackable_objects.append(new_object)
@@ -170,9 +172,14 @@ func start_local_game(
 	if mode in ["campaign", "race"]:
 		start_button.hide()
 		_apply_mode_camera_and_world()
+		if mode == "campaign":
+			terrain = preload("res://scripts/campaign_board.gd").new()
+			add_child(terrain)
+			terrain.begin(self, preload("res://game_levels.gd").level(level_number - 1))
+			return
 		terrain = preload("res://scripts/terrain_board.gd").new()
 		add_child(terrain)
-		var zones = preload("res://game_levels.gd").level(level_number - 1).zones if mode == "campaign" else [Vector4(0,0,6,6)]
+		var zones = [Vector4(0,0,6,6)]
 		terrain.setup(self, zones)
 		return
 	asset_index = clampi(asset_index, 0, piece_queue.size() - 1)
@@ -468,9 +475,15 @@ func _infinite_offset(bounds: AABB, difficulty: float) -> Vector3:
 
 
 func _on_object_dropped() -> void:
+	if local_mode == "campaign":
+		dropped_count += 1
+		sfx_requested.emit("drop")
+		terrain.released(current_stackable)
+		return
 	if run.variant:
 		dropped_count += 1
 		current_stackable.foundation = dropped_count == 1
+		_refresh_solo_piece_name()
 		sfx_requested.emit("drop")
 		return
 	if terrain:
@@ -511,18 +524,30 @@ func _on_object_dropped() -> void:
 func _physics_process(_delta: float) -> void:
 	if not run.variant or game_over or not is_instance_valid(current_stackable):
 		return
-	# Physics callbacks have been delivered. Loss takes precedence over a
-	# pending contact, including when older pieces hit the floor this tick.
+	# Decide losses from this physics step before crediting or spawning.
+	var ground: StaticBody3D = $Ground
+	var ground_rid := ground.get_rid()
 	for piece in stackable_objects:
 		if not piece.is_dropped or piece.freeze:
 			continue
 		var pos: Vector3 = piece.global_position
 		if pos.y + run.origin_y < FALL_CLEANUP_Y or maxf(absf(pos.x), absf(pos.z)) > 30.0:
-			_fail_local_game("A piece left the play area.")
+			_fail_local_game("A piece left the play area.", piece)
 			return
-		if not piece.foundation and piece.get_colliding_bodies().has($Ground):
-			_on_piece_ground_contact(piece)
-			return
+		if piece.foundation or not piece.get_colliding_bodies().has(ground):
+			continue
+		# Confirm the monitor's candidate against the actual contact manifold.
+		# Foundation bodies, locked pieces and other static bodies have their own RID.
+		var state := PhysicsServer3D.body_get_direct_state(piece.get_rid())
+		if state == null:
+			continue
+		for contact in state.get_contact_count():
+			if state.get_contact_collider(contact) == ground_rid:
+				_fail_local_game(
+					"A piece touched the platform.", piece, ground,
+					state.get_contact_collider_position(contact)
+				)
+				return
 	var supported := _supported_solids()
 	var landed: bool = current_stackable.is_dropped and not current_stackable.credited and supported.has(current_stackable)
 	# An airborne pair can collide, but will only count once the pair
@@ -553,7 +578,7 @@ func _physics_process(_delta: float) -> void:
 		run.compact_live(self, supported)
 
 
-func _supported_solids() -> Dictionary:
+func _supported_solids(pads := []) -> Dictionary:
 	var neighbors := {}
 	var supported := {}
 	var queue := []
@@ -561,7 +586,7 @@ func _supported_solids() -> Dictionary:
 		if not piece.is_dropped:
 			continue
 		for other in piece.get_colliding_bodies():
-			if other == $Ground and piece.foundation:
+			if piece.foundation and (other == $Ground if pads.is_empty() else pads.has(other)):
 				supported[piece] = true
 				queue.append(piece)
 			elif other != $Ground and other.get("is_dropped") == true:
@@ -571,7 +596,7 @@ func _supported_solids() -> Dictionary:
 					neighbors[other] = []
 				neighbors[piece].append(other)
 				neighbors[other].append(piece)
-		if piece.freeze:
+		if piece.freeze and pads.is_empty():
 			supported[piece] = true
 			queue.append(piece)
 	var index := 0
@@ -618,6 +643,8 @@ func _process(delta: float) -> void:
 	loading_elapsed += delta
 	hud_update_elapsed += delta
 	cleanup_elapsed += delta
+	if local_mode == "campaign":
+		return
 	if not run.variant and cleanup_elapsed >= CLEANUP_INTERVAL:
 		cleanup_elapsed = 0.0
 		_cleanup_fallen_objects()
@@ -633,14 +660,7 @@ func _process(delta: float) -> void:
 	hud_update_elapsed = 0.0
 	cached_height_cm = get_tower_height_cm()
 	var height_cm = maxi(0, cached_height_cm - 32) if terrain else cached_height_cm
-	if local_mode == GameModes.CAMPAIGN:
-		stats_label.text = "%s  |  TARGET %.0f m\nPIECES %d  |  HEIGHT %.2f m" % [
-			campaign_level_name,
-			campaign_target_cm / 100.0,
-			dropped_count,
-			height_cm / 100.0,
-		]
-	elif local_mode == GameModes.NATIVE_SANDBOX:
+	if local_mode == GameModes.NATIVE_SANDBOX:
 		stats_label.text = "%s\nPIECES %d / %d  |  HEIGHT %.2f m" % [
 			campaign_level_name,
 			dropped_count,
@@ -673,7 +693,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _exit_or_pause() -> void:
-	if local_mode == "infinite" and not game_over:
+	if local_mode in ["infinite", "campaign"] and not game_over:
 		pause_requested.emit()
 	else:
 		exit_requested.emit()
@@ -697,7 +717,7 @@ func _preload_window(start_index: int) -> void:
 
 func _native_model() -> Node3D:
 	var shape: String = current_asset.trim_prefix("native:")
-	return NativePieceFactory.create_infinite(shape) if _is_infinite() else NativePieceFactory.create(shape)
+	return NativePieceFactory.create_infinite(shape) if _is_infinite() or local_mode == "campaign" else NativePieceFactory.create(shape)
 
 
 func _prepare_current_asset() -> void:
@@ -739,6 +759,7 @@ func _prepare_current_asset() -> void:
 			current_stackable.global_transform = spawn
 			current_stackable.sync_manual_transform()
 			_apply_active_piece_physics()
+			_refresh_solo_piece_name()
 			return
 		if _is_infinite():
 			spawn.origin += _infinite_offset(bounds, _infinite_difficulty())
@@ -858,10 +879,10 @@ func _apply_infinite_defaults(piece) -> void:
 
 
 func _apply_active_piece_physics(_unused = 0) -> void:
-	if not is_instance_valid(current_stackable) or (_is_infinite() and current_stackable.is_dropped):
+	if not is_instance_valid(current_stackable) or (current_stackable.infinite_piece and current_stackable.is_dropped):
 		return
 	var controls = $GameHUD/PhysicsPanel/Controls
-	current_stackable.set_face_snapping(not _is_infinite() and controls.get_node("FaceSnap").button_pressed)
+	current_stackable.set_face_snapping(not current_stackable.infinite_piece and controls.get_node("FaceSnap").button_pressed)
 	current_stackable.apply_physics_settings(
 		controls.get_node("Bounce").value,
 		controls.get_node("Friction").value,
@@ -897,8 +918,10 @@ func _constrain_placement(
 ) -> Transform3D:
 	if mode_25d_enabled:
 		proposed_transform.origin.z = GAMEPLAY_PLANE_DEPTH
-	if run.variant and not stackable.is_dropped:
+	if stackable.solo_experiment and not stackable.is_dropped:
 		var current: Transform3D = stackable.global_transform
+		if local_mode == "campaign":
+			proposed_transform = terrain.restrict_pose(current, proposed_transform)
 		if proposed_transform.origin.y >= current.origin.y:
 			return proposed_transform
 		var progress := Solo.progress(run.count)
@@ -912,7 +935,7 @@ func _constrain_placement(
 		var down := Vector3.DOWN * maxf(0.0, current.origin.y + run.origin_y + 8.0)
 		var hit := KinematicCollision3D.new()
 		if stackable.test_move(probe, down, hit, 0.001):
-			var gap := lerpf(PLACEMENT_HEIGHT_MARGIN, Solo.gap(run.count), progress)
+			var gap: float = terrain.level.clearance if local_mode == "campaign" else lerpf(PLACEMENT_HEIGHT_MARGIN, Solo.gap(run.count), progress)
 			var floor_y := probe.origin.y + hit.get_travel().y + gap
 			proposed_transform.origin.y = maxf(proposed_transform.origin.y, minf(current.origin.y, floor_y))
 		else:
@@ -961,6 +984,15 @@ func _refresh_infinite_score() -> void:
 	$GameHUD/Elite.visible = best_height == InfiniteTower.ELITE_CM and run.elite_at > 0 and run.elite_at == run.count
 
 
+func _refresh_solo_piece_name() -> void:
+	var label: Label = $GameHUD/InfinitePieceName
+	label.visible = (
+		run.variant != 0 and not game_over and is_instance_valid(current_stackable)
+		and current_stackable.asset_loaded and not current_stackable.is_dropped
+	)
+	label.text = current_stackable.piece_name if label.visible else ""
+
+
 func _confirm_solo_height(height_cm: int) -> void:
 	best_height = maxi(best_height, height_cm)
 	if best_height == InfiniteTower.ELITE_CM and run.elite_at == 0:
@@ -969,6 +1001,7 @@ func _confirm_solo_height(height_cm: int) -> void:
 	stack_settled.emit(run.count, best_height)
 	if best_height >= InfiniteTower.CAP_CM:
 		game_over = true
+		_refresh_solo_piece_name()
 		drop_hud_button.disabled = true
 		current_stackable.set_input_enabled(false)
 		$GameHUD/ResultPanel/Content/Title.text = "9,999 m · Tower complete!"
@@ -978,26 +1011,29 @@ func _confirm_solo_height(height_cm: int) -> void:
 
 
 func _apply_mode_camera_and_world() -> void:
-	if _is_infinite():
+	if _is_infinite() or local_mode == "campaign":
 		run.configure(self)
-		if run.variant:
+		if run.variant or local_mode == "campaign":
 			camera.mouse_orbit_scale = Solo.MOUSE_ORBIT_SCALE
+			camera.trackpad_orbit_gain = Solo.TRACKPAD_ORBIT_GAIN
+			camera.trackpad_pan_gain = Solo.TRACKPAD_PAN_GAIN
 		var controls = $GameHUD/PhysicsPanel/Controls
-		controls.get_node("Friction").value = Solo.FRICTION if run.variant else run.FRICTION
+		controls.get_node("Friction").value = Solo.FRICTION if run.variant or local_mode == "campaign" else run.FRICTION
 		controls.get_node("Rough").button_pressed = false
 		controls.get_node("AngularDamp").value = run.ANGULAR
 		controls.get_node("LinearDamp").value = run.LINEAR
 		piece_name_label.hide()
 		$GameHUD/HelpPanel/Guide/FaceSnapTitle.hide()
 		$GameHUD/HelpPanel/Guide/FaceSnapDetail.hide()
-		$GameHUD/InfiniteCount.show()
-		stats_label.position = Vector2(24, 14)
-		stats_label.size = Vector2(460, 48)
-		stats_label.add_theme_font_size_override("font_size", 34)
-		stats_label.add_theme_color_override("font_outline_color", Color("071219"))
-		stats_label.add_theme_constant_override("outline_size", 6)
-		controls_label.position.y = 106
-		_refresh_infinite_score()
+		if _is_infinite():
+			$GameHUD/InfiniteCount.show()
+			stats_label.position = Vector2(24, 14)
+			stats_label.size = Vector2(460, 48)
+			stats_label.add_theme_font_size_override("font_size", 34)
+			stats_label.add_theme_color_override("font_outline_color", Color("071219"))
+			stats_label.add_theme_constant_override("outline_size", 6)
+			controls_label.position.y = 106
+			_refresh_infinite_score()
 	camera.set_25d_mode(mode_25d_enabled)
 	controls_label.text = (
 		"A / D   Move left or right        R / F   Raise or lower\nLeft / Right arrows   Rotate        Space   Drop"
@@ -1010,7 +1046,7 @@ func _apply_mode_camera_and_world() -> void:
 		if mode_25d_enabled
 		else "Q / E   Turn camera       Wheel or pinch   Zoom\nMiddle drag or two fingers   Orbit       Hold Shift to pan"
 	)
-	if run.variant:
+	if run.variant or local_mode == "campaign":
 		$DesktopUI/CameraGuide.text += "\nP / Esc   Pause       Enter   Restart       F11   Full screen"
 	elif not multiplayer_active:
 		$DesktopUI/CameraGuide.text += "\nEsc   %s       F11   Full screen" % ("Pause" if local_mode == "infinite" else "Return to menu")
@@ -1099,19 +1135,27 @@ func _race_contact(body: Node) -> void:
 
 
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
-	if run.variant:
-		if not piece.foundation:
-			_fail_local_game("A piece touched the platform.")
-		return
 	if (multiplayer_active and not network_round) or game_over or campaign_completed or (not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped))):
 		return
 	_fail_local_game("A piece touched the platform." if _is_infinite() else "%s touched the platform." % piece.piece_name)
 
 
-func _fail_local_game(reason: String) -> void:
+func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3D = null, contact_position = null) -> void:
 	if game_over:
 		return
 	game_over = true
+	if run.variant:
+		_refresh_solo_piece_name()
+		var details := {"version": run.variant, "reason": reason, "piece_count": run.count}
+		if is_instance_valid(piece):
+			details["piece_id"] = piece.get_instance_id()
+			details["shape"] = piece.piece_name
+			details["position"] = piece.global_position
+		if is_instance_valid(collider):
+			details["collider"] = str(collider.get_path())
+			details["collider_type"] = collider.get_class()
+			details["contact_position"] = contact_position
+		print("Infinite loss ", details)
 	drop_hud_button.disabled = true
 	if current_stackable and is_instance_valid(current_stackable):
 		current_stackable.set_input_enabled(false)

@@ -5,6 +5,14 @@ const Save = preload("res://scripts/infinite_save.gd")
 var failed := false
 
 
+class MemoryArena extends "res://frontend/multiplayer/arena.gd":
+	func _ready() -> void:
+		pass
+
+	func record_result(scope: String, _count: int, height: int) -> void:
+		config.set_value(scope, "last_height_cm", height)
+
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -48,8 +56,12 @@ func contact(board, position: Vector3, tilt := 0.0) -> void:
 func validate(version: int) -> void:
 	var board = start(version)
 	check(is_equal_approx(board.camera.mouse_orbit_scale, 0.6), "orbit scale")
+	var name_label: Label = board.get_node("GameHUD/InfinitePieceName")
+	check(name_label.visible and name_label.text == "Cube", "Initial catalog name")
+	check(not name_label.get_rect().intersects(board.controls_label.get_rect()), "Shape overlaps controls")
 	await contact(board, Vector3(0, 2, 0))
 	check(board.run.count == 1 and board.best_height > 0 and not board.game_over, "Foundation contact")
+	check(name_label.visible and name_label.text == board.current_asset.trim_prefix("native:"), "Next catalog name")
 	var dropped = board.current_stackable
 	await contact(board, Vector3(0, 4.5, 0), 0.19)
 	check(board.run.count == 2 and not dropped.sleeping, "Spawn waited for rest")
@@ -76,6 +88,8 @@ func validate(version: int) -> void:
 	root.add_child(board)
 	board.run.variant = version
 	check(Save.consume(board,path) and not Save.consume(board,path), "Single use restore")
+	name_label = board.get_node("GameHUD/InfinitePieceName")
+	check(name_label.visible and name_label.text == data.next_piece.trim_prefix("native:"), "Restored catalog name")
 	check(board.best_height >= peak and board.run.count == 2 and board.stackable_objects[1].linear_velocity.is_equal_approx(saved), "Moving state and peak")
 	# Deliberate recovery below the original landing height using the held body.
 	held = board.current_stackable
@@ -101,6 +115,7 @@ func validate(version: int) -> void:
 	pending.linear_velocity.x = 0.01
 	await frames(1900)
 	check(not board.game_over and board.current_stackable == pending and board.run.count == 1, "Airborne piece or timeout lost")
+	check(not board.get_node("GameHUD/InfinitePieceName").visible, "Released piece name still visible")
 	check(Save.write(board,path), "Pending save")
 	board.queue_free()
 	await process_frame
@@ -108,12 +123,66 @@ func validate(version: int) -> void:
 	root.add_child(board)
 	board.run.variant = version
 	check(Save.consume(board,path) and board.current_stackable.is_dropped and board.dropped_count == 2, "Pending restore")
+	check(not board.get_node("GameHUD/InfinitePieceName").visible, "Pending restore showed a held name")
 	pose(board.current_stackable,Basis.IDENTITY,Vector3(31,40,0))
 	await frames(4)
 	check(board.game_over and board.best_height > 0, "Boundary loss")
 	board.queue_free()
 	await process_frame
 	print("Infinite V",version," live contact, moving saves, catch, loss and peak checks complete")
+
+
+func ground_identity(version: int) -> void:
+	var board = start(version)
+	await contact(board, Vector3(0, 2, 0))
+	if version == 1:
+		board.stackable_objects.front().freeze = true
+		var upper = board.current_stackable
+		await contact(board, Vector3(0, 4.5, 0))
+		check(not board.game_over and board.run.count == 2, "Locked support caused a ground loss")
+		upper.freeze = true
+	var count: int = board.run.count
+	# A second static collider with the legacy tag is still not the board floor.
+	var decoy := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(4, 1, 4)
+	shape.shape = box
+	decoy.add_child(shape)
+	decoy.add_to_group("stackem_ground")
+	board.add_child(decoy)
+	decoy.position = Vector3(8, 4, 0)
+	var falling = board.current_stackable
+	pose(falling, Basis.IDENTITY, Vector3(8, 8, 0))
+	board._request_drop()
+	await frames(120)
+	check(falling.get_colliding_bodies().has(decoy), "Static test collider was not contacted")
+	check(not board.game_over and board.run.count == count, "Static collider caused a ground loss or credit")
+	var losses: Array[String] = []
+	board.tower_lost.connect(func(reason: String): losses.append(reason))
+	decoy.queue_free()
+	pose(falling, Basis.IDENTITY, Vector3(8, 8, 0))
+	falling.sleeping = false
+	await frames(220)
+	check(losses == ["A piece touched the platform."] and board.run.count == count, "Floor loss missing, repeated, or credited")
+	board.queue_free()
+	await process_frame
+
+
+func gestures(version: int) -> void:
+	var board = start(version)
+	var camera = board.camera
+	var event := InputEventPanGesture.new()
+	event.delta = Vector2(2, 3)
+	var initial_pitch: float = camera.pitch
+	camera._unhandled_input(event)
+	check(is_equal_approx(camera.current_yaw, 1.2) and is_equal_approx(camera.pitch - initial_pitch, 1.8), "Trackpad orbit gain")
+	event.shift_pressed = true
+	var expected: Vector3 = (camera.global_basis.x * 2 - camera.global_basis.y * 3) * 0.036 * camera.size
+	camera._unhandled_input(event)
+	check(camera.focus_offset.is_equal_approx(expected), "Trackpad pan gain")
+	board.queue_free()
+	await process_frame
 
 
 func key(code: Key, echo := false) -> void:
@@ -126,7 +195,13 @@ func key(code: Key, echo := false) -> void:
 
 func controls(version: int) -> void:
 	var app = load("res://app.tscn").instantiate()
+	app.arena.free()
+	app.arena = MemoryArena.new()
+	var audio = app.get_node("AudioManager")
+	audio.lobby_music_path = ""
+	audio.gameplay_music_path = ""
 	root.add_child(app)
+	audio.fallback_sfx.clear()
 	app.infinite_menu.variant = version
 	app._start_local_game()
 	await process_frame
@@ -162,8 +237,10 @@ func controls(version: int) -> void:
 	await process_frame
 	await process_frame
 	check(app.get_node("Main")!=board and not paused,"Confirmed restart")
-	check(app.arena.config.get_value("infinite_v%d" % version,"last_height_cm")==6800,"Restart peak")
 	board = app.get_node("Main")
+	var name_label: Label = board.get_node("GameHUD/InfinitePieceName")
+	check(name_label.visible and name_label.text == board.current_asset.trim_prefix("native:"), "Restart catalog name")
+	check(app.arena.config.get_value("infinite_v%d" % version,"last_height_cm")==6800,"Restart peak")
 	board._fail_local_game("test")
 	key(KEY_P)
 	check(not paused,"P after loss")
@@ -254,11 +331,15 @@ func score_limits(version: int) -> void:
 
 
 func run() -> void:
+	var focused := "--focused-loss-hud-camera" in OS.get_cmdline_user_args()
 	for version in [1,2]:
 		await validate(version)
-		await movement(version)
+		await ground_identity(version)
+		await gestures(version)
 		await controls(version)
-		await windows(version)
-		await score_limits(version)
+		if not focused:
+			await movement(version)
+			await windows(version)
+			await score_limits(version)
 	print("Live validation finished")
 	quit(int(failed))

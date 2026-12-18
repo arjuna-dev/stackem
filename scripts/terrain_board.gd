@@ -12,6 +12,19 @@ var zones: Array
 func setup(owner_game, areas: Array) -> void:
 	game = owner_game
 	zones = areas
+	_build_pads()
+	game.camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	game.camera.pitch = -52
+	game.camera.distance_from_target = 42
+	game.camera.focus_position = Vector3(0, 1, 0)
+	game.camera.size = 37 if game.piece_queue.size() > 12 else 31
+	game.camera._update_camera()
+	_fill_ground()
+	game.piece_name_label.text = "Click a piece, then drop it on a glowing base"
+	game.drop_hud_button.disabled = true
+
+
+func _build_pads() -> void:
 	for zone in zones:
 		var pad = StaticBody3D.new()
 		pad.position = Vector3(zone.x, PAD_HEIGHT / 2, zone.y)
@@ -33,15 +46,6 @@ func setup(owner_game, areas: Array) -> void:
 		mat.emission_energy_multiplier = 1.8
 		surface.material_override = mat
 		pad.add_child(surface)
-	game.camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	game.camera.pitch = -52
-	game.camera.distance_from_target = 42
-	game.camera.focus_position = Vector3(0, 1, 0)
-	game.camera.size = 37 if game.piece_queue.size() > 12 else 31
-	game.camera._update_camera()
-	_fill_ground()
-	game.piece_name_label.text = "Click a piece, then drop it on a glowing base"
-	game.drop_hud_button.disabled = true
 
 
 func _fill_ground() -> void:
@@ -49,7 +53,7 @@ func _fill_ground() -> void:
 		game.current_asset = game.piece_queue[index]
 		var piece = game.create_stackable_object(false)
 		piece.set_input_enabled(false)
-		piece.set_downloaded_model(Factory.create(game.current_asset.trim_prefix("native:")))
+		piece.set_downloaded_model(game._native_model())
 		var count = game.piece_queue.size()
 		var angle = TAU * index / count
 		var radius = 13.0 if count > 12 else 10.0

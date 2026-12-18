@@ -34,7 +34,7 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	var game = app.get_node_or_null("Main")
-	if event is InputEventKey and event.pressed and game and game.run.variant:
+	if event is InputEventKey and event.pressed and game and (game.run.variant or game.local_mode == "campaign"):
 		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_P]:
 			get_viewport().set_input_as_handled()
 			if event.echo:
@@ -45,8 +45,10 @@ func _input(event: InputEvent) -> void:
 						close()
 					else:
 						pause_run(game)
+			elif game.campaign_completed:
+				return
 			elif restart_dialog:
-				app.restart_infinite(game)
+				app.restart_attempt(game)
 			else:
 				request_restart(game)
 			return
@@ -57,13 +59,16 @@ func _input(event: InputEvent) -> void:
 
 func request_restart(game) -> void:
 	if game.game_over:
-		app.restart_infinite(game)
+		app.restart_attempt(game)
 		return
 	if restart_dialog:
 		return
 	return_to_pause = visible and get_tree().paused
 	restart_dialog = true
-	_open("Restart Run?", "Are you sure you want to restart?\n\nYour current run will end, but your high score will be preserved.")
+	if game.local_mode == "campaign":
+		_open("Restart Level?", "Start this level again with all its pieces?")
+	else:
+		_open("Restart Run?", "Are you sure you want to restart?\n\nYour current run will end, but your high score will be preserved.")
 	cancel = func():
 		restart_dialog = false
 		if return_to_pause:
@@ -71,7 +76,7 @@ func request_restart(game) -> void:
 		else:
 			close()
 	_button("Cancel", cancel)
-	_button("Restart", app.restart_infinite.bind(game))
+	_button("Restart", app.restart_attempt.bind(game))
 
 
 func _open(title: String, detail: String) -> void:
@@ -152,6 +157,16 @@ func _resume() -> void:
 
 
 func pause_run(game) -> void:
+	if game.local_mode == "campaign":
+		_open("Level paused", game.campaign_level_name)
+		cancel = close
+		_button("Resume", close)
+		_button("Restart Level", request_restart.bind(game))
+		_button("Level Select", func():
+			close()
+			app._exit_to_menu()
+		)
+		return
 	var ready := Save.allowed(game)
 	_open("Infinite V%d paused" % variant, "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if ready
 		else "Resume and wait for the piece to settle before saving.")

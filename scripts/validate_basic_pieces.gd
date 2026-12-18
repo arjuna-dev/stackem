@@ -10,8 +10,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for level in Levels.LEVELS:
-		for shape in level.pieces:
+	for index in Levels.LEVELS.size():
+		for shape in Levels.level(index).pieces:
 			if not shape.begins_with("native:"):
 				push_error("Non geometric campaign piece")
 				quit(1)

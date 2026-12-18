@@ -134,6 +134,7 @@ static func consume(game, path := "") -> bool:
 	else:
 		game.current_stackable.global_transform = data.held
 		game.current_stackable.sync_manual_transform()
+	game._refresh_solo_piece_name()
 	game.camera.current_yaw = data.yaw
 	game.camera.target_yaw = data.yaw
 	game.camera.pitch = data.pitch
