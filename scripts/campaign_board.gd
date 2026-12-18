@@ -496,7 +496,7 @@ func finish(won: bool, reason: String) -> void:
 	if level.type == Levels.RANGE:
 		reason += "   ·   Target %.2f–%.2f m" % [level.min_cm / 100.0, level.max_cm / 100.0]
 	content.get_node("Message").text = reason
-	content.get_node("Restart").text = "Replay" if won else "Restart Level"
+	content.get_node("Restart").text = "Play Again" if won else "Restart Level"
 	content.get_node("Menu").text = "Level Select"
 	if won:
 		game.campaign_level_completed.emit(game.campaign_level_number)
@@ -510,5 +510,6 @@ func finish(won: bool, reason: String) -> void:
 			content.move_child(next, 3)
 	else:
 		print("Campaign loss ", level.id, " ", reason)
+	game.replay.finish(content, won)
 	panel.show()
 	get_tree().paused = true

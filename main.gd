@@ -79,7 +79,10 @@ var cleanup_elapsed = 0.0
 var cached_height_cm = 0
 var game_over = false
 
+var replay := preload("res://scripts/run_replay.gd").new()
+
 func _ready():
+	add_child(replay)
 	$GameHUD/ResultPanel.theme = StackTheme.create()
 	_initialize_asset_preloader()
 	start_button.pressed.connect(start_local_game)
@@ -113,6 +116,7 @@ func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
 	add_child(new_object)
 	new_object.infinite_piece = _is_infinite() or local_mode == "campaign"
+	new_object.live_infinite = run.variant != 0
 	new_object.solo_experiment = run.variant != 0 or local_mode == "campaign"
 	if new_object.solo_experiment:
 		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
@@ -1012,6 +1016,7 @@ func _confirm_solo_height(height_cm: int) -> void:
 		current_stackable.set_input_enabled(false)
 		$GameHUD/ResultPanel/Content/Title.text = "9,999 m · Tower complete!"
 		$GameHUD/ResultPanel/Content/Message.text = "You reached the summit! Final height %.2f m" % (best_height / 100.0)
+		replay.finish($GameHUD/ResultPanel/Content, true)
 		$GameHUD/ResultPanel.show()
 		$GameHUD/ResultPanel/Content/Restart.grab_focus()
 
@@ -1178,6 +1183,7 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 	tower_lost.emit(reason)
 	if network_round:
 		return
+	replay.finish($GameHUD/ResultPanel/Content, false)
 	$GameHUD/ResultPanel.visible = true
 	_focus_result_restart.call_deferred()
 

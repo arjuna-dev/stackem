@@ -6,6 +6,9 @@ const PolyhedraMap = preload("res://native_polyhedra_map.gd")
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
 
 
+var failed := false
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -36,6 +39,25 @@ func _run() -> void:
 		"Animal/native default friction must be 0.9"
 	)
 	_assert(body.stackem_physics_material.rough, "Rough mode must default on")
+
+	# Let the physics server register the new shapes before querying them.
+	await physics_frame
+	await physics_frame
+	var probe := SphereShape3D.new()
+	probe.radius = 0.45
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = probe
+	query.transform = body.global_transform
+	var space = body.get_world_3d().direct_space_state
+	_assert(space.intersect_shape(query).is_empty(), "Torus hole blocks a fitting sphere")
+	query.transform = body.global_transform.translated_local(Vector3.RIGHT * 0.95)
+	_assert(not space.intersect_shape(query).is_empty(), "Torus rim has no collision")
+
+	probe.radius = 0.65
+	query.transform = body.global_transform.translated_local(Vector3.UP * 0.5)
+	_assert(space.intersect_shape(query).is_empty(), "Sphere cannot settle into the opening")
+	query.transform = body.global_transform
+	_assert(not space.intersect_shape(query).is_empty(), "Wide sphere slips through the rim")
 
 	var initial_mass = body.mass
 	body.set_density("Gold")
@@ -69,16 +91,17 @@ func _run() -> void:
 	_assert_edge_lines("Cube")
 	_assert_edge_lines("Rhombic dodecahedron")
 
-	print("[native physics validate] catalog, collisions, materials, and mass passed")
+	if not failed:
+		print("[native physics validate] catalog, collisions, materials, and mass passed")
 	body.queue_free()
 	await process_frame
-	quit(0)
+	quit(1 if failed else 0)
 
 
 func _assert(condition: bool, message: String) -> void:
 	if not condition:
 		push_error(message)
-		quit(1)
+		failed = true
 
 
 func _assert_surface_triangles(piece_name: String, expected: int) -> void:

@@ -26,6 +26,7 @@ var phase := ""
 var revision := 0
 var attempt := 0
 var game
+var recording
 var order := []
 var queue := []
 var retry_at := 0
@@ -145,7 +146,16 @@ func open(index: int) -> void:
 	start_button.hide()
 
 
+func _clear_recording() -> void:
+	if is_instance_valid(recording):
+		if is_instance_valid(recording.actions):
+			recording.actions.queue_free()
+		recording.queue_free()
+		recording = null
+
+
 func leave() -> void:
+	_clear_recording()
 	if room != "":
 		send({"action":"leave"})
 	room = ""
@@ -204,6 +214,7 @@ func _offline() -> void:
 	queue.clear()
 	unavailable.emit(message)
 	if room != "":
+		_clear_recording()
 		room = ""
 		phase = ""
 		if is_instance_valid(game):
@@ -286,6 +297,9 @@ func _state(data: Dictionary) -> void:
 		lobby.text = "Share the code with friends on this server.\n" + "    /    ".join(names)
 		return
 	if phase == "finished":
+		# Keep the last view for everyone, including ties and shared wins.
+		if is_instance_valid(recording):
+			recording.finish(heading.get_parent(), true)
 		if mode == "coop":
 			record_result("coop", int(data.get("settled_count",0)), int(data.best))
 		hud.hide()
@@ -340,6 +354,12 @@ func _unhandled_input(event: InputEvent) -> void:
 func _new_game() -> void:
 	game = app._replace_game(false)
 	game.network_round = true
+	# The board is replaced on each shared turn and race attempt.
+	if not is_instance_valid(recording):
+		recording = game.replay
+		recording.reparent(self)
+	else:
+		game.replay.set_process(false)
 	game.get_node("GameHUD/RestartButton").hide()
 	game.get_node("GameHUD/ResultPanel/Content/Restart").hide()
 	game.exit_requested.disconnect(app._exit_to_menu)

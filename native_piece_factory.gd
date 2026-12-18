@@ -127,6 +127,16 @@ static func _add_part(
 			edge_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(edge_visual)
 
+	if mesh is TorusMesh:
+		# Each pair of adjacent tube cross sections forms one convex rim segment.
+		# Godot repeats the seam vertex at the end of each row.
+		var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var stride: int = mesh.ring_segments + 1
+		for i in mesh.rings:
+			var points := vertices.slice(i * stride, (i + 2) * stride)
+			_add_collision(root, _convex_hull_mesh(points), transform, "rim_%d" % i)
+		return
+
 	# A single convex hull would bridge the empty space between star tips.
 	if piece_name.to_lower() in ["star prism", "hexagrammic prism"]:
 		var count = 5 if piece_name.to_lower() == "star prism" else 6
