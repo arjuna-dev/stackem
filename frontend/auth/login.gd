@@ -24,8 +24,21 @@ var _steam_adapter = SteamAdapter.new()
 var _continuing = false
 
 
+func _enter_tree() -> void:
+	if not OS.has_feature("web"):
+		$NakamaAuth.set_script(load("res://backend/client/nakama_auth.gd"))
+
+
 func _ready() -> void:
 	theme = StackTheme.create()
+	if OS.has_feature("web"):
+		$Layout/Card/Content/DeveloperToggle.hide()
+		google_button.hide()
+		steam_button.hide()
+		guest_button.pressed.connect(_continue_as_guest)
+		guest_button.grab_focus.call_deferred()
+		_set_busy(false, "Play as a guest. Progress is stored in this browser when available.")
+		return
 	for plugin_name in GoogleAdapter.GOOGLE_PLUGIN_SINGLETONS:
 		if Engine.has_singleton(plugin_name):
 			var plugin = Engine.get_singleton(plugin_name)
@@ -45,8 +58,9 @@ func _ready() -> void:
 	google_button.pressed.connect(_google_adapter.begin_sign_in.bind(self))
 	steam_button.pressed.connect(_steam_adapter.begin_sign_in.bind(self))
 	guest_button.pressed.connect(_continue_as_guest)
+	$Layout/Card/Content/DeveloperToggle.visible = not preload("res://scripts/playtest.gd").restricted()
 	$Layout/Card/Content/DeveloperToggle.toggled.connect(
-		func(visible: bool): developer_panel.visible = visible
+		func(visible: bool): developer_panel.visible = visible and not preload("res://scripts/playtest.gd").restricted()
 	)
 	$Layout/Card/Content/DeveloperPanel/Submit.pressed.connect(_submit_development_token)
 	_google_adapter.token_received.connect(submit_provider_token)
@@ -65,6 +79,8 @@ func _ready() -> void:
 
 
 func submit_provider_token(provider: String, token: String) -> void:
+	if OS.has_feature("web"):
+		return
 	var clean_token = token.strip_edges()
 	if clean_token.is_empty():
 		_set_busy(false, "Paste a provider token before authenticating.")
@@ -81,6 +97,8 @@ func show_provider_error(provider: String, message: String) -> void:
 
 
 func _submit_development_token() -> void:
+	if preload("res://scripts/playtest.gd").restricted():
+		return
 	var provider = "google" if provider_select.selected == 0 else "steam"
 	submit_provider_token(provider, token_input.text)
 

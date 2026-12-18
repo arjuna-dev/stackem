@@ -6,7 +6,6 @@ signal drop_blocked(message: String)
 signal first_contact
 signal ground_contact
 
-const RuntimeTransformGizmo = preload("res://runtime_transform_gizmo.gd")
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
 
 @export var speed = 6.0
@@ -40,6 +39,7 @@ var face_snapping = false
 var infinite_piece := false
 var solo_experiment := false
 var live_infinite := false
+var inset_stacking_contacts := false
 var rotation_collision_mask := 0xffffffff
 var credited := false
 var foundation := false
@@ -54,8 +54,8 @@ var cached_local_collision_bounds = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 
 func set_camera(cam: Camera3D):
 	camera = cam
-	if mouse_controls and not transform_gizmo:
-		transform_gizmo = RuntimeTransformGizmo.new()
+	if mouse_controls and not transform_gizmo and not preload("res://scripts/playtest.gd").restricted():
+		transform_gizmo = load("res://runtime_transform_gizmo.gd").new()
 		transform_gizmo.name = "RuntimeTransformGizmo"
 		add_child(transform_gizmo)
 		transform_gizmo.setup(self, camera)
@@ -273,10 +273,12 @@ func _add_face_contacts(hull: CollisionShape3D) -> void:
 		center /= points.size()
 		for v in points:
 			var inset := v.lerp(center, 0.14)
-			_add_contact(hull, pad, inset)
+			# Keep Campaign contact samples inside the modeled face.
+			var depth := normal * pad.radius if inset_stacking_contacts else Vector3.ZERO
+			_add_contact(hull, pad, inset - depth)
 			# The ends of the long beam often both overhang its support.
 			if piece_name == "Beam":
-				_add_contact(hull, pad, Vector3(inset.x * 0.35, inset.y, inset.z))
+				_add_contact(hull, pad, Vector3(inset.x * 0.35, inset.y, inset.z) - depth)
 
 
 func _add_contact(hull: CollisionShape3D, pad: SphereShape3D, at: Vector3) -> void:
@@ -462,7 +464,7 @@ func movement_multiplier(precision: bool, boost: bool) -> float:
 
 
 func _physics_process(delta):
-	if is_dropped or not input_enabled:
+	if is_dropped or not input_enabled or get_viewport().get_meta("menu_blocks_piece_input", false):
 		return
 
 	var input_vector = Vector3.ZERO

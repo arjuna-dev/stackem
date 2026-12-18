@@ -1,5 +1,7 @@
 extends Node
 
+const Preferences = preload("res://scripts/player_settings.gd")
+var last_fullscreen := false
 const GAME_SCENE = preload("res://main.tscn")
 const Pieces = preload("res://utils/available_objects.gd")
 const Levels = preload("res://game_levels.gd")
@@ -21,8 +23,19 @@ var arena = preload("res://frontend/multiplayer/arena.gd").new()
 
 
 func _ready() -> void:
+	Preferences.restore()
+	Preferences.apply_audio(audio_manager)
+	if not OS.has_feature("web") and DisplayServer.get_name() != "headless" and not Preferences.values.fullscreen and is_fullscreen():
+		_toggle_screen()
+	last_fullscreen = is_fullscreen()
 	add_child(arena)
 	add_child(infinite_menu)
+	menu.settings_requested.connect(infinite_menu.settings)
+	var version := Label.new()
+	version.text = "v" + str(ProjectSettings.get_setting("application/config/version"))
+	version.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.main_content.add_child(version)
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	$LeaderboardPanel.connect_arena(arena)
 	menu.get_node("Backdrop/Panel/Content/QuickPlay/Screen").pressed.connect(_toggle_screen)
 	login.continue_requested.connect(_enter_game)
@@ -108,10 +121,11 @@ func _replace_game(
 		remove_child(existing)
 		existing.queue_free()
 	var game = GAME_SCENE.instantiate()
-	game.mouse_controls = menu.gizmo.button_pressed
+	game.mouse_controls = not preload("res://scripts/playtest.gd").restricted() and menu.gizmo.button_pressed
 	add_child(game)
 	if mode == "infinite":
 		game.run.variant = infinite_menu.variant
+		game.personal_best = arena.config.get_value("infinite_v%d" % game.run.variant, "best_height_cm", 0)
 		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
 		game.stack_settled.connect(func(_count, height):
 			if height >= game.run.CAP_CM:
@@ -123,11 +137,13 @@ func _replace_game(
 	if mode == GameModes.CAMPAIGN:
 		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
 		game.next_level_requested.connect(_next_level)
+		var home := Button.new()
+		home.text = "Main Menu"
+		home.theme_type_variation = &"ModeButton"
+		home.pressed.connect(_main_menu)
+		game.get_node("GameHUD/ResultPanel/Content").add_child(home)
 	game.exit_requested.connect(_exit_to_menu)
-	if mode in ["infinite", GameModes.CAMPAIGN]:
-		game.restart_requested.connect(infinite_menu.request_restart.bind(game))
-	else:
-		game.restart_requested.connect(_restart_game)
+	game.restart_requested.connect(infinite_menu.request_restart.bind(game))
 	game.campaign_level_completed.connect(_on_campaign_level_completed)
 	game.sfx_requested.connect(_play_game_sfx)
 	if start_local:
@@ -179,6 +195,12 @@ func _next_level() -> void:
 	var index = campaign_level + 1
 	if index < Levels.LEVELS.size():
 		_start_campaign_level(index, Levels.level(index).pieces)
+
+
+func _main_menu() -> void:
+	infinite_menu.close()
+	_exit_to_menu()
+	menu.show_main_menu()
 
 
 func _exit_to_menu() -> void:
@@ -240,10 +262,16 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+func is_fullscreen() -> bool:
+	return get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+
+
 func _toggle_screen() -> void:
 	var window = get_window()
 	if window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
 		window.mode = Window.MODE_WINDOWED
+		if OS.has_feature("web"):
+			return
 		var area = DisplayServer.screen_get_usable_rect(window.current_screen)
 		window.size = Vector2i(Vector2(area.size) * 0.8)
 		window.position = area.position + (area.size - window.size) / 2

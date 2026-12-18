@@ -15,12 +15,16 @@ func check(condition, message):
 		push_error(message)
 
 
-func key(code, echo := false):
+func key(code, echo := false, release_after := true):
 	var event := InputEventKey.new()
 	event.keycode = code
 	event.pressed = true
 	event.echo = echo
 	root.push_input(event)
+	if not echo and release_after:
+		var release := InputEventKey.new()
+		release.keycode = code
+		root.push_input(release)
 
 
 func frames(ticks):
@@ -38,21 +42,68 @@ func navigation():
 	root.add_child(app)
 	app.audio_manager.fallback_sfx.clear()
 	app._enter_game("")
+	await frames(3)
+	var main = app.menu.main_content
+	var settings = main.get_node("QuickPlay/Settings")
+	settings.grab_focus()
+	key(KEY_ENTER)
+	check(root.gui_get_focus_owner() is HSlider, "Settings focus")
+	key(KEY_ESCAPE)
+	var multiplayer = main.get_node("Multiplayer")
+	multiplayer.grab_focus()
+	key(KEY_ENTER)
+	check(root.gui_get_focus_owner() == app.menu.mode_list.get_child(0), "Multiplayer grid focus")
+	key(KEY_ESCAPE)
+	# Exercise a lobby without connecting to a server or writing a profile.
+	var lobby := VBoxContainer.new()
+	var room_code := LineEdit.new()
+	lobby.add_child(room_code)
+	var back := Button.new()
+	back.text = "Return"
+	lobby.add_child(back)
+	app.arena.add_child(lobby)
+	var shell := PanelContainer.new()
+	app.arena.add_child(shell)
+	lobby.reparent(shell)
+	app.arena.panel = shell
+	room_code.grab_focus()
+	room_code.edit()
+	room_code.text = "AB12"
+	key(KEY_LEFT)
+	check(root.gui_get_focus_owner() == room_code and room_code.text == "AB12", "Lobby text editing")
+	room_code.unedit()
+	shell.hide()
 	app.menu.show_campaign_levels()
 	await frames(3)
 	check(app.menu.level_list.get_child_count() == 12, "Level list")
-	app.menu.level_list.get_child(9).pressed.emit()
+	check(root.gui_get_focus_owner() == app.menu.level_list.get_child(0), "First level focused")
+	for i in 9:
+		key(KEY_DOWN)
+	check(root.gui_get_focus_owner() == app.menu.level_list.get_child(9), "Arrow navigation in level list")
+	key(KEY_ENTER)
 	await frames(4)
 	var board = app.get_node("Main")
 	key(KEY_P)
 	check(paused, "Pause")
 	key(KEY_P)
-	key(KEY_ENTER)
+	key(KEY_ENTER, false, false)
 	key(KEY_ENTER,true)
-	check(paused and app.get_node("Main")==board,"Repeat restart")
+	key(KEY_ENTER, false, false)
+	check(paused and app.get_node("Main")==board,"Held Enter must not restart")
+	var release := InputEventKey.new()
+	release.keycode = KEY_ENTER
+	root.push_input(release)
+	key(KEY_LEFT)
+	check(root.gui_get_focus_owner().text == "Cancel", "Left focuses Cancel")
+	key(KEY_ENTER)
+	check(not paused and app.get_node("Main")==board, "Keyboard cancel")
+	key(KEY_ENTER)
 	key(KEY_ESCAPE)
 	check(not paused,"Cancel")
 	key(KEY_ENTER)
+	key(KEY_LEFT)
+	key(KEY_RIGHT)
+	check(root.gui_get_focus_owner().text == "Restart", "Right focuses Restart")
 	key(KEY_ENTER)
 	await frames(4)
 	check(app.get_node("Main")!=board and not paused,"Restart")
@@ -137,7 +188,7 @@ func failures():
 		await move_to_authored_start(board)
 		if index == 0:
 			Input.action_press("move_left")
-			await frames(70)
+			await frames(140)
 			Input.action_release("move_left")
 		if index == 6:
 			scene.level.balls[0].at = Vector3(3.5,6,0)
@@ -279,7 +330,35 @@ func materials():
 	print("Sliding over 30 ticks ", [reference, pair, on_pad], " · Rebound m/s ", rebound)
 
 
+func edge_support():
+	for x in [0.55, 1.03]:
+		var board = Game.instantiate()
+		root.add_child(board)
+		var data = Levels.level(2)
+		board.start_local_game("campaign", 0, 3, data.pieces, data.name)
+		await frames(3)
+		var terrain = board.terrain
+		var cube = terrain.waiting.keys()[0]
+		terrain.select(cube)
+		while terrain.lifting:
+			await physics_frame
+		# Isolate an overhang on the actual 1.8 m pad. The cube's center
+		# lies inside the pad at 0.55 and beyond its edge at 1.03.
+		cube.position = Vector3(x, 1.70, 0)
+		cube.sync_manual_transform()
+		board._request_drop()
+		await frames(700)
+		if x < 0.9:
+			check(not board.game_over and cube.sleeping and terrain.placed == 1, "Balanced cube should rest")
+		else:
+			check(board.game_over and cube.basis.get_rotation_quaternion().get_angle() > 0.15, "Overhang should tip")
+		paused = false
+		board.queue_free()
+		await process_frame
+
+
 func run():
+	await edge_support()
 	await materials()
 	await precision_contacts()
 	await interaction()

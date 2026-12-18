@@ -65,7 +65,7 @@ func begin(owner_game, data: Dictionary) -> void:
 func _setup_hud() -> void:
 	var hud = game.get_node("GameHUD")
 	hud.get_node("ExitButton").text = "PAUSE"
-	hud.get_node("PhysicsPanel").visible = Levels.DEV_MODE
+	hud.get_node("PhysicsPanel").visible = Levels.DEV_MODE and not preload("res://scripts/playtest.gd").restricted()
 	hud.get_node("PhysicsPanel/Controls/FaceSnap").hide()
 	if level.type == Levels.CATCH:
 		hud.get_node("PhysicsPanel/Controls/Friction").value = level.piece_friction
@@ -79,16 +79,16 @@ func _setup_hud() -> void:
 	objectives.offset_left = -380
 	objectives.offset_right = 380
 	objectives.offset_top = 78
-	_objective_line(objectives, "%s   ·   %s" % [level.name, level.type], 24)
+	game.objective_line(objectives, "%s   ·   %s" % [level.name, level.type], 24)
 	var copy = {
 		Levels.CLASSIC: ["Stack every piece", "Only the first piece may touch the foundation."],
 		Levels.RANGE: ["Build within the target height", "Use every piece. Only the first may touch the foundation."],
 		Levels.CATCH: ["Build a structure that catches the ball", "Use every piece. Multiple pieces may touch the foundation."],
 		Levels.DROP: ["Drop the piece through the opening", "Avoid the top surface. Lowering is disabled."]
 	}
-	_objective_line(objectives, copy[level.type][0], 32)
-	_objective_line(objectives, copy[level.type][1], 19)
-	status = _objective_line(objectives, "", 21)
+	game.objective_line(objectives, copy[level.type][0], 32)
+	game.objective_line(objectives, copy[level.type][1], 19)
+	status = game.objective_line(objectives, "", 21)
 	held_name = hud.get_node("InfinitePieceName")
 	if level.type in [Levels.RANGE, Levels.CATCH]:
 		action = Button.new()
@@ -101,69 +101,7 @@ func _setup_hud() -> void:
 		action.disabled = true
 		action.pressed.connect(commit)
 		hud.add_child(action)
-	_setup_control_guides(hud, objectives)
-
-
-func _setup_control_guides(hud: CanvasLayer, objectives: VBoxContainer) -> void:
-	var piece: Label = game.controls_label
-	var camera_guide: Label = game.get_node("DesktopUI/CameraGuide")
-	var vertical := "R / F — Raise or lower" if level.lower else "R — Raise"
-	var shifted := "Shift + Up / Down — Raise or lower" if level.lower else "Shift + Up — Raise"
-	piece.text = "\n".join([
-		"A / D — Left or right     W / S — Away or closer",
-		vertical + "     Up / Down — Tilt",
-		"Left / Right — Roll     Shift + Left / Right — Turn",
-		shifted + "     Space — Drop",
-		"Command — Caffeinated Mode",
-		"%s — Precision Mode" % game.precision_key_label(),
-	])
-	camera_guide.text = "\n".join([
-		"Q / E — Turn camera     Wheel or pinch — Zoom",
-		"Middle drag or two fingers — Orbit",
-		"Hold Shift — Pan",
-		"P / Esc — Pause     Enter — Restart     F11 — Full screen",
-	])
-	for guide in [piece, camera_guide]:
-		guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		guide.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var layout := _layout_hud.bind(hud, objectives, piece, camera_guide)
-	get_viewport().size_changed.connect(layout)
-	for guide in [piece, camera_guide]:
-		guide.resized.connect(layout)
-	layout.call()
-
-
-func _layout_hud(hud: CanvasLayer, objectives: VBoxContainer, piece: Label, camera_guide: Label) -> void:
-	const CLEARANCE := 14.0
-	const MARGIN := 24.0
-	if not is_inside_tree():
-		return
-	var viewport_width := get_viewport().get_visible_rect().size.x
-	var restart: Button = hud.get_node("RestartButton")
-	var pause_button: Button = hud.get_node("ExitButton")
-	var column_width := minf(530.0, maxf(1.0, viewport_width * 0.5 - 130.0 - MARGIN - CLEARANCE))
-	piece.offset_right = MARGIN + column_width
-	camera_guide.offset_left = -MARGIN - column_width
-	var objective_half_width := minf(380.0, viewport_width * 0.5 - MARGIN)
-	objectives.offset_left = -objective_half_width
-	objectives.offset_right = objective_half_width
-	var top := maxf(restart.get_rect().end.y, pause_button.get_rect().end.y) + CLEARANCE
-	if piece.visible and MARGIN + column_width + CLEARANCE > viewport_width * 0.5 - objective_half_width:
-		top = maxf(top, maxf(piece.get_rect().end.y, camera_guide.get_rect().end.y) + CLEARANCE)
-	objectives.offset_top = top
-
-
-func _objective_line(parent: VBoxContainer, caption: String, font_size: int) -> Label:
-	var label := Label.new()
-	label.text = caption
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_color_override("font_color", Color(1, 0.86, 0.55))
-	label.add_theme_color_override("font_outline_color", Color(0.02, 0.06, 0.08))
-	label.add_theme_constant_override("outline_size", 5)
-	label.add_theme_font_size_override("font_size", font_size)
-	parent.add_child(label)
-	return label
+	game.setup_control_guides(hud, objectives, level.lower)
 
 
 func _setup_highlight(material: StandardMaterial3D, strength: float) -> void:
@@ -496,7 +434,7 @@ func finish(won: bool, reason: String) -> void:
 	if level.type == Levels.RANGE:
 		reason += "   ·   Target %.2f–%.2f m" % [level.min_cm / 100.0, level.max_cm / 100.0]
 	content.get_node("Message").text = reason
-	content.get_node("Restart").text = "Play Again" if won else "Restart Level"
+	content.get_node("Restart").text = "Restart Level"
 	content.get_node("Menu").text = "Level Select"
 	if won:
 		game.campaign_level_completed.emit(game.campaign_level_number)

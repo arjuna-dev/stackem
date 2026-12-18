@@ -5,6 +5,9 @@ signal tower_lost(reason: String)
 var terrain
 var mouse_controls := false
 var best_height := 0
+var personal_best := 0
+var best_label: Label
+var current_caption: Label
 var network_round := false
 var local_turn := false
 var round_locked := false
@@ -117,6 +120,7 @@ func create_stackable_object(focus_camera := true):
 	add_child(new_object)
 	new_object.infinite_piece = _is_infinite() or local_mode == "campaign"
 	new_object.live_infinite = run.variant != 0
+	new_object.inset_stacking_contacts = local_mode == "campaign" and terrain and terrain.opening == null
 	new_object.solo_experiment = run.variant != 0 or local_mode == "campaign"
 	if new_object.solo_experiment:
 		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
@@ -180,6 +184,7 @@ func start_local_game(
 			terrain = preload("res://scripts/campaign_board.gd").new()
 			add_child(terrain)
 			terrain.begin(self, preload("res://game_levels.gd").level(level_number - 1))
+			_reserve_web_badge_space([$GameHUD/PrecisionMode])
 			return
 		terrain = preload("res://scripts/terrain_board.gd").new()
 		add_child(terrain)
@@ -649,7 +654,10 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
-	$GameHUD/PrecisionMode.visible = is_instance_valid(current_stackable) and current_stackable.precision_active()
+	var turtle := is_instance_valid(current_stackable) and bool(current_stackable.precision_active())
+	var boost: bool = run.variant != 0 and not turtle and is_instance_valid(current_stackable) and not current_stackable.is_dropped and Input.is_key_pressed(KEY_META)
+	$GameHUD/PrecisionMode.visible = turtle or boost
+	$GameHUD/PrecisionMode.text = "TURTLE TIME" if turtle else "CAFFEINATED MODE"
 	loading_elapsed += delta
 	hud_update_elapsed += delta
 	cleanup_elapsed += delta
@@ -842,6 +850,10 @@ const PHYSICS_HELP = {
 
 
 func _setup_physics_hud() -> void:
+	if preload("res://scripts/playtest.gd").restricted():
+		$GameHUD/PhysicsPanel.hide()
+		return
+	$GameHUD/PhysicsPanel/Controls/Title.text = "DEVELOPER · ACTIVE PIECE PHYSICS"
 	for material in MaterialCatalog.MATERIALS:
 		density_select.add_item("%s (%d kg/m3)" % [
 			material.name,
@@ -892,6 +904,13 @@ func _apply_active_piece_physics(_unused = 0) -> void:
 	if not is_instance_valid(current_stackable) or (current_stackable.infinite_piece and current_stackable.is_dropped):
 		return
 	var controls = $GameHUD/PhysicsPanel/Controls
+	if preload("res://scripts/playtest.gd").restricted():
+		var tower := _is_infinite() or local_mode == "campaign"
+		var friction: float = Solo.FRICTION if run.variant or local_mode == "campaign" else run.FRICTION
+		if local_mode == "campaign" and terrain.level.type == preload("res://game_levels.gd").CATCH:
+			friction = terrain.level.piece_friction
+		preload("res://scripts/playtest.gd").apply_defaults(current_stackable, friction if tower else 0.9, tower)
+		return
 	current_stackable.set_face_snapping(not current_stackable.infinite_piece and controls.get_node("FaceSnap").button_pressed)
 	current_stackable.apply_physics_settings(
 		controls.get_node("Bounce").value,
@@ -991,6 +1010,8 @@ func set_library_hint() -> void:
 func _refresh_infinite_score() -> void:
 	stats_label.text = "HEIGHT  %.2f m" % (best_height / 100.0)
 	$GameHUD/InfiniteCount.text = "1 piece" if run.count == 1 else "%d pieces" % run.count
+	if best_label:
+		best_label.text = "Personal best   %.2f m" % (maxi(personal_best, best_height) / 100.0)
 	$GameHUD/Elite.visible = best_height == InfiniteTower.ELITE_CM and run.elite_at > 0 and run.elite_at == run.count
 
 
@@ -1001,6 +1022,8 @@ func _refresh_solo_piece_name() -> void:
 		and current_stackable.asset_loaded and not current_stackable.is_dropped
 	)
 	label.text = current_stackable.piece_name if label.visible else ""
+	if current_caption:
+		current_caption.visible = label.visible
 
 
 func _confirm_solo_height(height_cm: int) -> void:
@@ -1034,8 +1057,9 @@ func _apply_mode_camera_and_world() -> void:
 		controls.get_node("AngularDamp").value = run.ANGULAR
 		controls.get_node("LinearDamp").value = run.LINEAR
 		piece_name_label.hide()
-		$GameHUD/HelpPanel/Guide/FaceSnapTitle.hide()
-		$GameHUD/HelpPanel/Guide/FaceSnapDetail.hide()
+		if not preload("res://scripts/playtest.gd").restricted():
+			$GameHUD/HelpPanel/Guide/FaceSnapTitle.hide()
+			$GameHUD/HelpPanel/Guide/FaceSnapDetail.hide()
 		if _is_infinite():
 			$GameHUD/InfiniteCount.show()
 			stats_label.position = Vector2(24, 14)
@@ -1051,7 +1075,7 @@ func _apply_mode_camera_and_world() -> void:
 		if mode_25d_enabled
 		else "A / D   Left or right       W / S   Away or closer       R / F   Raise or lower\nUp / Down   Tilt       Left / Right   Roll       Shift + Left / Right   Turn\nShift + Up / Down   Raise or lower       Space   Drop"
 	)
-	controls_label.text += "       Command — Caffeinated Mode       %s — Precision Mode" % precision_key_label()
+	controls_label.text += "       Command — Caffeinated Mode       %s — Turtle Time" % precision_key_label()
 	$DesktopUI/CameraGuide.text = (
 		"Wheel or pinch   Zoom"
 		if mode_25d_enabled
@@ -1061,6 +1085,8 @@ func _apply_mode_camera_and_world() -> void:
 		$DesktopUI/CameraGuide.text += "\nP / Esc   Pause       Enter   Restart       F11   Full screen"
 	elif not multiplayer_active:
 		$DesktopUI/CameraGuide.text += "\nEsc   %s       F11   Full screen" % ("Pause" if local_mode == "infinite" else "Return to menu")
+	if run.variant and not best_label:
+		_setup_solo_hud()
 	if mode_25d_enabled:
 		_create_25d_barriers()
 	elif barriers_25d and is_instance_valid(barriers_25d):
@@ -1068,8 +1094,12 @@ func _apply_mode_camera_and_world() -> void:
 		barriers_25d = null
 
 
+func apple_keys() -> bool:
+	return OS.get_name() == "macOS" or (OS.has_feature("web") and JavaScriptBridge.eval("/Mac|iPad|iPhone/.test(navigator.platform)"))
+
+
 func precision_key_label() -> String:
-	return "Option" if OS.get_name() == "macOS" else "Alt"
+	return "Option" if apple_keys() else "Alt"
 
 
 func _create_25d_barriers() -> void:
@@ -1228,3 +1258,148 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 	_prepare_current_asset()
 	current_stackable.set_input_enabled(active)
 	current_stackable.dropped.connect(func(): dropped_count += 1)
+
+
+func setup_control_guides(hud: CanvasLayer, objectives: VBoxContainer, lower: bool) -> void:
+	var piece: Label = controls_label
+	var camera_guide: Label = get_node("DesktopUI/CameraGuide")
+	var vertical := "R / F — Raise or lower" if lower else "R — Raise"
+	var shifted := "Shift + Up / Down — Raise or lower" if lower else "Shift + Up — Raise"
+	piece.text = "\n".join([
+		"A / D — Left or right     W / S — Away or closer",
+		vertical + "     Up / Down — Tilt",
+		"Left / Right — Roll     Shift + Left / Right — Turn",
+		shifted + "     Space — Drop",
+		"%s — Caffeinated Mode" % ("Command" if apple_keys() else "Meta"),
+		"%s — Turtle Time" % precision_key_label(),
+	])
+	camera_guide.text = "\n".join([
+		"Q / E — Turn camera     Wheel or pinch — Zoom",
+		"Middle drag or two fingers — Orbit",
+		"Hold Shift — Pan",
+		"P / Esc — Pause     Enter — Restart     F11 — Full screen",
+	])
+	if OS.has_feature("web"):
+		camera_guide.text = camera_guide.text.replace("     F11 — Full screen", "\nSettings — Full screen")
+	for guide in [piece, camera_guide]:
+		guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		guide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var layout := _layout_hud.bind(hud, objectives, piece, camera_guide)
+	get_viewport().size_changed.connect(layout)
+	for guide in [piece, camera_guide]:
+		guide.resized.connect(layout)
+	layout.call()
+
+
+func _layout_hud(hud: CanvasLayer, objectives: VBoxContainer, piece: Label, camera_guide: Label) -> void:
+	const CLEARANCE := 14.0
+	const MARGIN := 24.0
+	if not is_inside_tree():
+		return
+	var viewport_width := get_viewport().get_visible_rect().size.x
+	var restart: Button = hud.get_node("RestartButton")
+	var pause_button: Button = hud.get_node("ExitButton")
+	var column_width := minf(530.0, maxf(1.0, viewport_width * 0.5 - 130.0 - MARGIN - CLEARANCE))
+	piece.offset_right = MARGIN + column_width
+	camera_guide.offset_left = -MARGIN - column_width
+	var objective_half_width := minf(380.0, viewport_width * 0.5 - MARGIN)
+	objectives.offset_left = -objective_half_width
+	objectives.offset_right = objective_half_width
+	var top := maxf(restart.get_rect().end.y, pause_button.get_rect().end.y) + CLEARANCE
+	if piece.visible and MARGIN + column_width + CLEARANCE > viewport_width * 0.5 - objective_half_width:
+		top = maxf(top, maxf(piece.get_rect().end.y, camera_guide.get_rect().end.y) + CLEARANCE)
+	objectives.offset_top = top
+	if run.variant:
+		loading_label.offset_top = top + 145
+		loading_label.offset_bottom = top + 195
+		$GameHUD/Elite.offset_top = top + 88
+		$GameHUD/Elite.offset_bottom = top + 138
+		$GameHUD/PhysicsPanel.position.y = maxf(220, piece.get_rect().end.y + CLEARANCE)
+
+
+func objective_line(parent: VBoxContainer, caption: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_color", Color(1, 0.86, 0.55))
+	label.add_theme_color_override("font_outline_color", Color(0.02, 0.06, 0.08))
+	label.add_theme_constant_override("outline_size", 5)
+	label.add_theme_font_size_override("font_size", font_size)
+	parent.add_child(label)
+	return label
+
+
+func _setup_solo_hud() -> void:
+	var hud := $GameHUD
+	$GameHUD/ResultPanel/Content/Menu.text = "Main Menu"
+	var title := VBoxContainer.new()
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(title)
+	title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	objective_line(title, "Infinite · V%d" % run.variant, 32)
+	objective_line(title, "Stack as high as possible.", 20)
+	controls_label.position.y = 20
+	setup_control_guides(hud, title, true)
+	# Reserve the bottom centre for the drop action, leaving both corners clear.
+	drop_hud_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	drop_hud_button.offset_left = -93
+	drop_hud_button.offset_right = 93
+	drop_hud_button.offset_top = -92
+	drop_hud_button.offset_bottom = -28
+	var catalog: Label = hud.get_node("InfinitePieceName")
+	current_caption = objective_line_at_corner("CURRENT PIECE", 16, -99, false)
+	corner(catalog, 26, -70, false)
+	corner(stats_label, 40, -151, true)
+	corner($GameHUD/InfiniteCount, 20, -88, true)
+	best_label = objective_line_at_corner("", 19, -55, true)
+	corner($GameHUD/PrecisionMode, 18, -190, true)
+	_reserve_web_badge_space([stats_label, $GameHUD/InfiniteCount, best_label, $GameHUD/PrecisionMode])
+	_refresh_infinite_score()
+
+
+func objective_line_at_corner(caption: String, font_size: int, y: int, right: bool) -> Label:
+	var label := Label.new()
+	$GameHUD.add_child(label)
+	label.text = caption
+	label.add_theme_color_override("font_color", Color(1, 0.86, 0.55))
+	corner(label, font_size, y, right)
+	return label
+
+
+func corner(label: Label, font_size: int, y: int, right: bool) -> void:
+	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT if right else Control.PRESET_BOTTOM_LEFT)
+	label.offset_left = -724 if right else 24
+	label.offset_right = -24 if right else 724
+	label.offset_top = y
+	label.offset_bottom = y + font_size * 1.5
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_outline_color", Color("071219"))
+	label.add_theme_constant_override("outline_size", 5)
+
+
+func _reserve_web_badge_space(labels: Array[Label]) -> void:
+	if not OS.has_feature("web"):
+		return
+	var offsets: Array[Vector2] = []
+	var lowest := -INF
+	for label in labels:
+		offsets.append(Vector2(label.offset_top, label.offset_bottom))
+		lowest = maxf(lowest, label.offset_bottom)
+	var layout := _layout_web_badge_space.bind(labels, offsets, lowest)
+	get_viewport().size_changed.connect(layout, CONNECT_DEFERRED)
+	layout.call()
+
+
+func _layout_web_badge_space(labels: Array[Label], offsets: Array[Vector2], lowest: float) -> void:
+	var canvas_height = JavaScriptBridge.eval("document.getElementById('canvas').getBoundingClientRect().height")
+	if canvas_height == null or canvas_height <= 0:
+		return
+	# Convert CSS pixels to HUD units independently of the canvas backing size.
+	var clearance := 70.0 * get_viewport().get_visible_rect().size.y / float(canvas_height)
+	var shift := maxf(0.0, clearance + lowest)
+	for index in labels.size():
+		labels[index].offset_top = offsets[index].x - shift
+		labels[index].offset_bottom = offsets[index].y - shift

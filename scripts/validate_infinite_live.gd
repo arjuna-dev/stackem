@@ -7,7 +7,7 @@ var failed := false
 
 class MemoryArena extends "res://frontend/multiplayer/arena.gd":
 	func _ready() -> void:
-		pass
+		set_process_unhandled_input(false)
 
 	func record_result(scope: String, _count: int, height: int) -> void:
 		config.set_value(scope, "last_height_cm", height)
@@ -191,6 +191,10 @@ func key(code: Key, echo := false) -> void:
 	event.pressed = true
 	event.echo = echo
 	root.push_input(event)
+	if not echo:
+		var release := InputEventKey.new()
+		release.keycode = code
+		root.push_input(release)
 
 
 func controls(version: int) -> void:
@@ -211,8 +215,8 @@ func controls(version: int) -> void:
 	check(paused and app.infinite_menu.visible,"P pause")
 	key(KEY_P,true)
 	check(paused,"P echo")
-	key(KEY_ENTER)
-	check(app.infinite_menu.restart_dialog,"Enter from pause")
+	app.infinite_menu.request_restart(board)
+	check(app.infinite_menu.restart_dialog,"Restart from pause")
 	key(KEY_ENTER,true)
 	check(app.get_node("Main")==board,"Enter echo")
 	key(KEY_ESCAPE)

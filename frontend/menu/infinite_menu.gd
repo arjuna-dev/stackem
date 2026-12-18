@@ -1,5 +1,9 @@
 extends CanvasLayer
 
+const Prefs = preload("res://scripts/player_settings.gd")
+var screen_toggle: CheckBox
+var settings_options: VBoxContainer
+var pause_page := false
 const Save = preload("res://scripts/infinite_save.gd")
 var variant := 1
 var app
@@ -32,29 +36,137 @@ func _ready() -> void:
 	hide()
 
 
-func _input(event: InputEvent) -> void:
+const DIRECTIONS = {KEY_LEFT:SIDE_LEFT, KEY_UP:SIDE_TOP, KEY_RIGHT:SIDE_RIGHT, KEY_DOWN:SIDE_BOTTOM}
+var held_navigation := {}
+var last_scope: Node
+var restart_button: Button
+
+
+func _scope() -> Node:
+	if visible:
+		return body
 	var game = app.get_node_or_null("Main")
-	if event is InputEventKey and event.pressed and game and (game.run.variant or game.local_mode == "campaign"):
-		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_P]:
-			get_viewport().set_input_as_handled()
-			if event.echo:
-				return
-			if event.keycode == KEY_P:
-				if not restart_dialog and not game.game_over:
-					if visible:
-						close()
-					else:
-						pause_run(game)
-			elif game.campaign_completed:
-				return
-			elif restart_dialog:
-				app.restart_attempt(game)
-			else:
-				request_restart(game)
-			return
-	if visible and event.is_action_pressed("ui_cancel"):
+	if game:
+		var result = game.get_node("GameHUD/ResultPanel")
+		if result.visible:
+			return result
+	if is_instance_valid(app.arena.panel) and app.arena.panel.visible:
+		return app.arena.panel
+	var leaderboard = app.get_node("LeaderboardPanel")
+	if leaderboard.visible and leaderboard.drawer.visible:
+		return leaderboard.drawer
+	if app.menu.visible:
+		return app.menu.library if is_instance_valid(app.menu.library) else app.menu.get_node("Backdrop/Panel")
+	return app.get_node_or_null("Login") if not game else null
+
+
+func _available(control: Control, scope: Node) -> bool:
+	return is_instance_valid(control) and scope.is_ancestor_of(control) and control.is_visible_in_tree() \
+		and control.focus_mode == Control.FOCUS_ALL and (not control is BaseButton or not control.disabled)
+
+
+func _focus(scope: Node) -> Control:
+	var focused := get_viewport().gui_get_focus_owner()
+	if _available(focused, scope):
+		return focused
+	for button in scope.find_children("*", "BaseButton", true, false):
+		if _available(button, scope):
+			button.grab_focus()
+			return button
+	return null
+
+
+func _sync_input_block() -> void:
+	get_viewport().set_meta("menu_blocks_piece_input", _scope() != null or not held_navigation.is_empty())
+
+
+func _process(_delta: float) -> void:
+	var full: bool = app.is_fullscreen()
+	if full != app.last_fullscreen:
+		app.last_fullscreen = full
+		Prefs.values.fullscreen = full
+		Prefs.save()
+	if is_instance_valid(screen_toggle):
+		screen_toggle.set_pressed_no_signal(full)
+	var scope := _scope()
+	get_viewport().set_meta("menu_blocks_piece_input", scope != null or not held_navigation.is_empty())
+	if scope and (scope != last_scope or not _available(get_viewport().gui_get_focus_owner(), scope)):
+		_focus(scope)
+	last_scope = scope
+
+
+func _direction(scope: Node, focused: Control, side: Side) -> void:
+	if not focused:
+		return
+	if visible and restart_dialog and side in [SIDE_LEFT, SIDE_RIGHT]:
+		var row := restart_button.get_parent()
+		row.get_child(0 if side == SIDE_LEFT else 1).grab_focus()
+		return
+	var next := focused.find_valid_focus_neighbor(side)
+	if _available(next, scope):
+		next.grab_focus()
+
+
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey:
+		return
+	var code: int = event.keycode
+	var accept: bool = code in [KEY_ENTER, KEY_KP_ENTER]
+	var scope := _scope()
+	var game = app.get_node_or_null("Main")
+	var local_game: bool = game != null and not game.network_round and not game.multiplayer_active
+	if not event.pressed:
+		held_navigation.erase(code)
+		_sync_input_block()
+		return
+	if accept and (event.echo or held_navigation.has(code)):
 		get_viewport().set_input_as_handled()
-		cancel.call()
+		return
+	if code == KEY_P and local_game and (game.run.variant or game.local_mode == "campaign") and (visible or not scope):
+		get_viewport().set_input_as_handled()
+		if not event.echo and (not visible or pause_page) and not game.game_over:
+			if visible:
+				close()
+			else:
+				pause_run(game)
+		return
+	if scope:
+		if visible and event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			if not event.echo:
+				cancel.call()
+			return
+		if not accept and not DIRECTIONS.has(code) and code != KEY_SPACE:
+			return
+		var focused := _focus(scope)
+		if (focused is LineEdit and focused.is_editing()) or focused is TextEdit:
+			return
+		get_viewport().set_input_as_handled()
+		held_navigation[code] = true
+		_sync_input_block()
+		if DIRECTIONS.has(code):
+			if focused is HSlider and code in [KEY_LEFT, KEY_RIGHT]:
+				focused.value += 1 if code == KEY_RIGHT else -1
+			else:
+				_direction(scope, focused, DIRECTIONS[code])
+		elif accept and focused is LineEdit:
+			focused.edit()
+		elif accept and not event.echo and focused is BaseButton:
+			if focused is OptionButton:
+				focused.show_popup()
+			else:
+				if focused.toggle_mode:
+					focused.button_pressed = not focused.button_pressed
+				focused.pressed.emit()
+		return
+	if accept and local_game:
+		get_viewport().set_input_as_handled()
+		if not event.echo:
+			held_navigation[code] = true
+			request_restart(game)
+	elif DIRECTIONS.has(code) and game and not get_viewport().gui_get_focus_owner() is LineEdit:
+		# Keep the arrow action available to gameplay polling without moving HUD focus.
+		get_viewport().set_input_as_handled()
 
 
 func request_restart(game) -> void:
@@ -75,11 +187,26 @@ func request_restart(game) -> void:
 			pause_run(game)
 		else:
 			close()
-	_button("Cancel", cancel)
-	_button("Restart", app.restart_attempt.bind(game))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	body.add_child(row)
+	_button("Cancel", cancel, true, row)
+	restart_button = _button("Restart", app.restart_attempt.bind(game), true, row)
+	restart_button.grab_focus()
+
+
+func _clear_options() -> void:
+	pause_page = false
+	screen_toggle = null
+	if is_instance_valid(settings_options):
+		settings_options.hide()
+		settings_options.reparent(app.menu.main_content)
+		app.menu.main_content.move_child(settings_options, app.menu.mode_list.get_parent().get_index())
+		settings_options = null
 
 
 func _open(title: String, detail: String) -> void:
+	_clear_options()
 	for child in body.get_children():
 		if child != message:
 			body.remove_child(child)
@@ -89,30 +216,44 @@ func _open(title: String, detail: String) -> void:
 	heading.text = title
 	body.add_child(heading)
 	body.move_child(heading, 0)
+	message.show()
 	message.text = detail
 	show()
 	get_tree().paused = true
 
 
-func _button(caption: String, action: Callable, enabled := true) -> void:
+func _button(caption: String, action: Callable, enabled := true, parent: Container = null) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.disabled = not enabled
 	button.theme_type_variation = &"ModeButton"
 	button.custom_minimum_size.y = 64
-	body.add_child(button)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(parent if parent else body).add_child(button)
 	button.pressed.connect(action)
-	if body.get_child_count() == 3:
+	if parent == null and enabled and not _available(get_viewport().gui_get_focus_owner(), body):
 		var focus := func():
-			if is_instance_valid(button) and button.is_inside_tree() and visible:
+			if is_instance_valid(button) and button.is_inside_tree() and visible and not _available(get_viewport().gui_get_focus_owner(), body):
 				button.grab_focus()
 		focus.call_deferred()
+	return button
+
+
+func _exit_tree() -> void:
+	get_viewport().remove_meta("menu_blocks_piece_input")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		held_navigation.clear()
 
 
 func close() -> void:
+	_clear_options()
 	restart_dialog = false
 	hide()
 	get_tree().paused = false
+	_sync_input_block()
 
 
 func choose(version := 1) -> void:
@@ -161,17 +302,19 @@ func pause_run(game) -> void:
 		_open("Level paused", game.campaign_level_name)
 		cancel = close
 		_button("Resume", close)
+		pause_page = true
+		_button("Settings", settings.bind(game))
 		_button("Restart Level", request_restart.bind(game))
-		_button("Level Select", func():
-			close()
-			app._exit_to_menu()
-		)
+		_button("Level Select", confirm_exit.bind(game, false))
+		_button("Main Menu", confirm_exit.bind(game, true))
 		return
 	var ready := Save.allowed(game)
 	_open("Infinite V%d paused" % variant, "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if ready
 		else "Resume and wait for the piece to settle before saving.")
 	cancel = close
 	_button("Resume", close)
+	pause_page = true
+	_button("Settings", settings.bind(game))
 	_button("Save & Quit", func():
 		if not Save.write(game):
 			message.text = "Could not save. Your run is still open."
@@ -179,7 +322,120 @@ func pause_run(game) -> void:
 		close()
 		app._exit_to_menu()
 	, ready)
-	_button("Quit without saving", func():
+	_button("Main Menu", confirm_exit.bind(game, true))
+
+
+func confirm_exit(game, home: bool) -> void:
+	_open("Leave attempt?", "Unsaved progress in this attempt will be lost. Completed levels and high scores are kept.")
+	cancel = pause_run.bind(game)
+	_button("Cancel", cancel).grab_focus()
+	_button("Main Menu" if home else "Level Select", func():
+		if game.run.variant:
+			app._record_infinite_result(game)
 		close()
-		app._exit_to_menu()
+		if home:
+			app._main_menu()
+		else:
+			app._exit_to_menu()
 	)
+
+
+func _section(title: String) -> void:
+	var label := Label.new()
+	label.text = title
+	label.add_theme_color_override("font_color", Color(1, 0.86, 0.55))
+	label.add_theme_font_size_override("font_size", 21)
+	body.add_child(label)
+
+
+func _save_preferences() -> void:
+	if not Prefs.save():
+		message.show()
+		message.text = "Storage unavailable. Changes apply for this session."
+
+
+func settings(game = null) -> void:
+	_open("Settings", "")
+	message.hide()
+	cancel = pause_run.bind(game) if game else close
+	var first: HSlider
+	for key in Prefs.LABELS:
+		if key == "master" or key == "orbit":
+			_section("Audio" if key == "master" else "Camera")
+		var row := HBoxContainer.new()
+		body.add_child(row)
+		var caption := Label.new()
+		row.add_child(caption)
+		caption.custom_minimum_size.x = 220
+		caption.text = Prefs.LABELS[key]
+		var slider := HSlider.new()
+		row.add_child(slider)
+		slider.name = key
+		slider.custom_minimum_size = Vector2(240, 30)
+		slider.min_value = Prefs.minimum(key)
+		slider.max_value = 200 if slider.min_value else 100
+		slider.value = Prefs.values[key]
+		var percent := Label.new()
+		row.add_child(percent)
+		percent.custom_minimum_size.x = 62
+		percent.text = "%d%%" % slider.value
+		slider.value_changed.connect(func(value):
+			Prefs.update(key, value)
+			percent.text = "%d%%" % value
+			Prefs.apply_audio(app.audio_manager)
+			_save_preferences()
+		)
+		if not first:
+			first = slider
+	if OS.has_feature("web"):
+		var scroll := OptionButton.new()
+		for choice in ["Scroll input · Auto", "Scroll input · Trackpad", "Scroll input · Mouse wheel"]:
+			scroll.add_item(choice)
+		scroll.select(Prefs.values.scroll)
+		scroll.item_selected.connect(func(index):
+			Prefs.values.scroll = index
+			_save_preferences()
+		)
+		body.add_child(scroll)
+	_section("Display")
+	screen_toggle = CheckBox.new()
+	screen_toggle.text = "Fullscreen"
+	screen_toggle.button_pressed = app.is_fullscreen()
+	screen_toggle.pressed.connect(app._toggle_screen)
+	body.add_child(screen_toggle)
+	if not game:
+		settings_options = app.menu.main_content.get_node("Options")
+		if not settings_options.has_meta("ordered"):
+			settings_options.set_meta("ordered", true)
+			settings_options.move_child(app.menu.gizmo, -1)
+			settings_options.move_child(settings_options.get_node("Info"), -1)
+			if app.menu.gizmo.visible:
+				_section("Developer")
+				var label := body.get_child(-1)
+				label.reparent(settings_options)
+				settings_options.move_child(label, app.menu.gizmo.get_index())
+		settings_options.reparent(body)
+		settings_options.show()
+	elif not preload("res://scripts/playtest.gd").restricted():
+		_section("Developer")
+		var physics := CheckBox.new()
+		physics.text = "Show active piece physics controls"
+		var panel = game.get_node("GameHUD/PhysicsPanel")
+		physics.button_pressed = panel.visible
+		physics.toggled.connect(panel.set_visible)
+		body.add_child(physics)
+	_button("Restore Default Settings", func():
+		Prefs.values.scroll = 0
+		for key in Prefs.LABELS:
+			Prefs.update(key, 100)
+		Prefs.apply_audio(app.audio_manager)
+		if not app.is_fullscreen():
+			app._toggle_screen()
+		Prefs.values.fullscreen = app.is_fullscreen()
+		settings(game)
+		_save_preferences()
+	)
+	_button("Back", cancel)
+	if game:
+		_button("Main Menu", confirm_exit.bind(game, true))
+	first.grab_focus()

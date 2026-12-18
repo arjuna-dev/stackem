@@ -1,0 +1,72 @@
+name: Stackem web playtest
+on:
+  push:
+    branches: [santi-development]
+permissions:
+  contents: read
+concurrency:
+  group: stackem-web-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'arjuna-dev/stackem' && github.ref == 'refs/heads/santi-development' && vars.STACKEM_WEB_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: stackem-playtesting
+    env:
+      GODOT: /home/runner/godot
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.8 stable and matching single-threaded release template
+        working-directory: /home/runner
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot/releases/download/4.8-stable
+          editor=Godot_v4.8-stable_linux.x86_64
+          templates=Godot_v4.8-stable_export_templates.tpz
+          for file in "$editor.zip" "$templates"; do
+            curl --fail --silent --show-error --location --retry 2 -O "$base/$file"
+          done
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $editor.zip" | sha256sum -c -
+          echo "b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  $templates" | sha256sum -c -
+          unzip -q "$editor.zip"
+          mv "$editor" "$GODOT"
+          dir="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$dir"
+          unzip -j "$templates" templates/web_nothreads_release.zip -d "$dir"
+      - name: Validate developer and restricted gameplay
+        run: python3 scripts/export_web.py --validate
+      - name: Export and inspect isolated release
+        run: |
+          python3 scripts/export_web.py "$RUNNER_TEMP/site"
+          cd "$RUNNER_TEMP/site"
+          zip -q "$RUNNER_TEMP/site.zip" *
+      - name: Verify branch tip and publish atomically
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$NETLIFY_AUTH_TOKEN"
+          [[ "$NETLIFY_SITE_ID" =~ ^[0-9a-fA-F-]{36}$ ]]
+          tip=$(gh api repos/arjuna-dev/stackem/git/ref/heads/santi-development --jq .object.sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then echo "Superseded revision, skipping."; exit 0; fi
+          api=https://api.netlify.com/api/v1
+          request() {
+            curl --fail --silent --show-error --max-time 120 -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" "$@"
+          }
+          id=$(request -H 'Content-Type: application/zip' --data-binary "@$RUNNER_TEMP/site.zip" \
+            "$api/sites/$NETLIFY_SITE_ID/deploys?title=$GITHUB_SHA" | jq -er .id)
+          for i in {1..60}; do
+            state=$(request "$api/deploys/$id" | jq -er .state)
+            case "$state" in
+              ready) echo "Published $GITHUB_SHA"; exit 0 ;;
+              error|failed) exit 1 ;;
+            esac
+            sleep 5
+          done
+          exit 1
