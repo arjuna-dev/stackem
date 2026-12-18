@@ -1046,7 +1046,7 @@ func _apply_mode_camera_and_world() -> void:
 		if mode_25d_enabled
 		else "A / D   Left or right       W / S   Away or closer       R / F   Raise or lower\nUp / Down   Tilt       Left / Right   Roll       Shift + Left / Right   Turn\nShift + Up / Down   Raise or lower       Space   Drop"
 	)
-	controls_label.text += "       Command   2x speed       Hold %s   Precision" % ("⌥ Option" if OS.get_name() == "macOS" else "Alt")
+	controls_label.text += "       Command — Caffeinated Mode       %s — Precision Mode" % precision_key_label()
 	$DesktopUI/CameraGuide.text = (
 		"Wheel or pinch   Zoom"
 		if mode_25d_enabled
@@ -1061,6 +1061,10 @@ func _apply_mode_camera_and_world() -> void:
 	elif barriers_25d and is_instance_valid(barriers_25d):
 		barriers_25d.queue_free()
 		barriers_25d = null
+
+
+func precision_key_label() -> String:
+	return "Option" if OS.get_name() == "macOS" else "Alt"
 
 
 func _create_25d_barriers() -> void:
