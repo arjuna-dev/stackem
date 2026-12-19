@@ -9,6 +9,7 @@ var best_height := 0
 var personal_best := 0
 var best_label: Label
 var current_caption: Label
+var turtle_animation: Node2D
 var network_round := false
 var local_turn := false
 var round_locked := false
@@ -680,7 +681,7 @@ func _notification(what: int) -> void:
 
 func _process(delta: float) -> void:
 	var turtle := is_instance_valid(current_stackable) and bool(current_stackable.precision_active())
-	var boost: bool = run.variant != 0 and not turtle and is_instance_valid(current_stackable) and not current_stackable.is_dropped and Input.is_key_pressed(KEY_META)
+	var boost: bool = run.variant != 0 and not turtle and is_instance_valid(current_stackable) and not current_stackable.is_dropped and Input.is_action_pressed("caffeinated_mode")
 	$GameHUD/PrecisionMode.visible = turtle or boost
 	$GameHUD/PrecisionMode.text = "TURTLE TIME" if turtle else "CAFFEINATED MODE"
 	loading_elapsed += delta
@@ -1045,7 +1046,7 @@ func _refresh_infinite_score() -> void:
 func _refresh_solo_piece_name() -> void:
 	var label: Label = $GameHUD/InfinitePieceName
 	label.visible = (
-		run.variant != 0 and not game_over and is_instance_valid(current_stackable)
+		(run.variant != 0 or local_mode == "campaign") and not game_over and is_instance_valid(current_stackable)
 		and current_stackable.asset_loaded and not current_stackable.is_dropped
 	)
 	label.text = current_stackable.piece_name if label.visible else ""
@@ -1074,6 +1075,9 @@ func _confirm_solo_height(height_cm: int) -> void:
 
 
 func _apply_mode_camera_and_world() -> void:
+	if not turtle_animation and (run.variant or local_mode == "campaign" or network_round or multiplayer_active):
+		turtle_animation = preload("res://scripts/caffeinated_turtle.gd").new(self)
+		$GameHUD.add_child(turtle_animation)
 	if _is_infinite() or local_mode == "campaign":
 		run.configure(self)
 		if run.variant or local_mode == "campaign":
@@ -1372,21 +1376,26 @@ func _setup_solo_hud() -> void:
 	objective_line(title, "Stack as high as possible.", 20)
 	controls_label.position.y = 20
 	setup_control_guides(hud, title, true)
-	# Reserve the bottom centre for the drop action, leaving both corners clear.
-	drop_hud_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	drop_hud_button.offset_left = -93
-	drop_hud_button.offset_right = 93
-	drop_hud_button.offset_top = -92
-	drop_hud_button.offset_bottom = -28
-	var catalog: Label = hud.get_node("InfinitePieceName")
-	current_caption = objective_line_at_corner("CURRENT PIECE", 16, -99, false)
-	corner(catalog, 26, -70, false)
+	setup_piece_hud()
 	corner(stats_label, 40, -151, true)
 	corner($GameHUD/InfiniteCount, 20, -88, true)
 	best_label = objective_line_at_corner("", 19, -55, true)
 	corner($GameHUD/PrecisionMode, 18, -190, true)
 	_reserve_web_badge_space([stats_label, $GameHUD/InfiniteCount, best_label, $GameHUD/PrecisionMode])
 	_refresh_infinite_score()
+
+
+func setup_piece_hud() -> void:
+	# Reserve the bottom centre for the drop action, leaving both corners clear.
+	drop_hud_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	drop_hud_button.offset_left = -93
+	drop_hud_button.offset_right = 93
+	drop_hud_button.offset_top = -92
+	drop_hud_button.offset_bottom = -28
+	var catalog: Label = $GameHUD/InfinitePieceName
+	current_caption = objective_line_at_corner("CURRENT PIECE", 16, -99, false)
+	corner(catalog, 26, -70, false)
+	_refresh_solo_piece_name()
 
 
 func objective_line_at_corner(caption: String, font_size: int, y: int, right: bool) -> Label:

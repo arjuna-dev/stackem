@@ -461,7 +461,7 @@ func _basis_projected_to_25d(source_basis: Basis) -> Basis:
 func precision_active() -> bool:
 	return (
 		input_enabled and not is_dropped and not get_tree().paused
-		and DisplayServer.window_is_focused() and Input.is_physical_key_pressed(KEY_ALT)
+		and DisplayServer.window_is_focused() and Input.is_action_pressed("turtle_time")
 	)
 
 
@@ -489,7 +489,7 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	var multiplier := movement_multiplier(precision_active(), Input.is_key_pressed(KEY_META))
+	var multiplier := movement_multiplier(precision_active(), Input.is_action_pressed("caffeinated_mode"))
 	var rotation_speed = deg_to_rad(90) * delta * multiplier
 	var transform_changed = false
 	var candidate_basis := global_basis

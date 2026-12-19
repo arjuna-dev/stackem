@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="800" viewBox="0 0 480 400">
+  <defs>
+    <linearGradient id="leaf" x2=".3" y2="1">
+      <stop stop-color="#c6f766"/><stop offset=".56" stop-color="#75d353"/><stop offset="1" stop-color="#28a56b"/>
+    </linearGradient>
+    <linearGradient id="shell" x2=".5" y2="1">
+      <stop stop-color="#ecaf45"/><stop offset=".5" stop-color="#b96531"/><stop offset="1" stop-color="#6d3833"/>
+    </linearGradient>
+    <linearGradient id="belly" x2=".3" y2="1">
+      <stop stop-color="#fff6ad"/><stop offset="1" stop-color="#eda846"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#172d31" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Tail and rear foot -->
+    <path fill="url(#leaf)" d="M104 303Q58 322 28 298Q30 347 101 344Z"/>
+    <path fill="url(#leaf)" d="M177 309Q188 343 159 364Q146 373 112 369C93 367 93 344 119 332L132 305Z"/>
+    <path fill="none" stroke-width="4" d="M115 368Q112 358 121 354M132 369Q129 358 138 354"/>
+    <!-- Segmented carapace -->
+    <path fill="url(#shell)" d="M72 316C34 214 87 124 173 126C251 129 277 223 252 307C227 357 107 374 72 316Z"/>
+    <path fill="#79412c" stroke="#522f2b" stroke-width="6" d="M65 202L112 193L144 150L136 133M113 194L144 257L117 314L65 299M144 257L212 245L234 182L186 155L144 150M117 314L159 347"/>
+    <path fill="#bb7335" stroke="none" d="M77 209L108 203L132 256L111 301L73 288Q62 242 77 209Z"/>
+    <path fill="#dd9240" stroke="none" d="M125 195L151 160L183 165L207 182L194 234L150 246Z"/>
+    <path fill="none" stroke="#ffd46e" stroke-width="6" d="M79 186Q96 151 128 143M82 224L88 215L101 214M141 195L156 176L173 178"/>
+    <path fill="none" stroke="#f7b34b" stroke-width="4" d="M77 239L78 249"/>
+    <path fill="#f9c157" d="M64 286Q107 348 214 304L227 329C188 366 89 363 62 311Q54 295 64 286Z"/>
+    <path stroke="#fff2a5" stroke-width="5" fill="none" d="M69 298Q113 345 190 322"/>
+    <!-- Neck, chest and front foot -->
+    <path fill="url(#leaf)" d="M189 199Q240 172 292 203C263 249 321 248 321 305Q316 352 232 350C188 350 160 317 167 270Q184 226 189 199Z"/>
+    <path fill="url(#belly)" stroke-width="6" d="M266 236Q327 261 301 330Q276 356 233 345Q208 300 232 262Z"/>
+    <path fill="none" stroke="#c18440" stroke-width="5" d="M226 293Q263 309 307 287M233 321Q268 337 302 318"/>
+    <path fill="url(#leaf)" d="M225 314C226 328 233 337 254 340C285 345 282 372 261 375L210 375C187 369 179 342 188 322Q202 304 225 314Z"/>
+    <path fill="none" stroke-width="4" d="M246 373Q242 361 251 357M263 372Q261 361 268 359"/>
+    <path stroke="none" fill="#b5ed63" d="M197 335Q202 322 215 324Q207 334 210 343Q199 348 197 335Z"/>
+    <path fill="none" stroke="#157458" stroke-width="5" d="M169 299Q166 282 174 271"/>
+  </g>
+</svg>
