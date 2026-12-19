@@ -22,6 +22,7 @@ var drag_start_vector = Vector3.ZERO
 var target_start_transform = Transform3D.IDENTITY
 var last_drag_amount := 0.0
 var applied_drag_amount := 0.0
+var pending_transform := Transform3D.IDENTITY
 var selection_box: MeshInstance3D
 var enabled_translation_axes = [true, true, true]
 var enabled_rotation_axes = [true, true, true]
@@ -34,11 +35,15 @@ func setup(p_target: Node3D, p_camera: Camera3D) -> void:
 	_build_visuals()
 	refresh_selection_bounds()
 	set_selected(true)
+	set_physics_process(false)
 
 
 func set_selected(selected: bool) -> void:
 	visible = selected
 	set_process_unhandled_input(selected)
+	if not selected:
+		_end_drag()
+		set_physics_process(false)
 
 
 func configure_axes(translation_axes: Array, rotation_axes: Array) -> void:
@@ -106,7 +111,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if active_handle_type >= 0:
-			_apply_target_transform(target_start_transform)
+			_queue_target_transform(target_start_transform)
 			_end_drag()
 			get_viewport().set_input_as_handled()
 
@@ -180,7 +185,7 @@ func _update_drag(mouse_position: Vector2) -> void:
 		var distance = (hit - drag_start_point).dot(axis)
 		var translated_transform = target_start_transform
 		translated_transform.origin += axis * _drag_amount(distance)
-		_apply_target_transform(translated_transform)
+		_queue_target_transform(translated_transform)
 	else:
 		var current_vector = (hit - global_position).normalized()
 		if current_vector.length_squared() < 0.001:
@@ -190,7 +195,7 @@ func _update_drag(mouse_position: Vector2) -> void:
 			drag_start_vector.dot(current_vector)
 		)
 		var rotated_basis = Basis(axis, _drag_amount(angle, true)) * target_start_transform.basis
-		_apply_target_transform(Transform3D(
+		_queue_target_transform(Transform3D(
 			rotated_basis.orthonormalized(),
 			target_start_transform.origin
 		))
@@ -206,6 +211,18 @@ func _drag_amount(raw: float, angular := false) -> float:
 		scale_factor = target.PRECISION_MULTIPLIER
 	applied_drag_amount += step * scale_factor
 	return applied_drag_amount
+
+
+func _queue_target_transform(new_transform: Transform3D) -> void:
+	# A kinematic body's next physics step can overwrite poses set in a mouse
+	# callback. Apply the latest drag using the usual constrained movement.
+	pending_transform = new_transform
+	set_physics_process(true)
+
+
+func _physics_process(_delta: float) -> void:
+	set_physics_process(false)
+	_apply_target_transform(pending_transform)
 
 
 func _apply_target_transform(new_transform: Transform3D) -> void:

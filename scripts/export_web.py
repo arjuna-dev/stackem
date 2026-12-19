@@ -48,7 +48,7 @@ def stage(project, revision):
     seen = set()
     while pending:
         name = pending.pop()
-        if name in seen or name in ("runtime_transform_gizmo.gd", "scripts/physics_flight_recorder.gd") or name.startswith("backend/client/"):
+        if name in seen or name == "scripts/physics_flight_recorder.gd" or name.startswith("backend/client/"):
             continue
         seen.add(name)
         src = ROOT / name
@@ -67,7 +67,7 @@ def stage(project, revision):
 
 def validate():
     # Unused collision experiments and their materials aren't game dependencies.
-    # Keep native-only clients, developer controls and tests out of the release.
+    # Keep native-only clients, developer diagnostics and tests out of the release.
     suites = ("physics_hud", "infinite_live", "campaign_prototypes", "player_settings")
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "test"
@@ -77,7 +77,7 @@ def validate():
         (project / "override.cfg").write_text(
             '[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="Stackem-Validation"\n'
         )
-        for name in ["runtime_transform_gizmo.gd", "backend/client/nakama_auth.gd",
+        for name in ["backend/client/nakama_auth.gd",
                      "backend/client/nakama_leaderboards.gd"] + [f"scripts/validate_{suite}.gd" for suite in suites]:
             (project / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, project / name)
@@ -111,9 +111,9 @@ def export(out):
             require(path.is_file() and path.stat().st_size and not PRIVATE.search(path.read_bytes()),
                     "Public file check failed: " + path.name)
         pack = (site / "index.pck").read_bytes()
-        require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", revision.encode())),
+        require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", b"runtime_transform_gizmo.gd", revision.encode())),
                 "Build identity or playtesting flag missing")
-        for marker in (b"backend/", b"scripts/validate", b"runtime_transform_gizmo.gdc", b"scripts/benchmark",
+        for marker in (b"backend/", b"scripts/validate", b"scripts/benchmark",
                        b"physics_flight_recorder.gdc", b"physics_flight_recorder.gd.remap",
                        b"quick_play.cfg.remap", b"export_presets.cfg"):
             require(marker not in pack, "Disallowed content in pack")

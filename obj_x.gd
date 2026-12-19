@@ -56,7 +56,7 @@ var cached_local_collision_bounds = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 
 func set_camera(cam: Camera3D):
 	camera = cam
-	if mouse_controls and not transform_gizmo and not preload("res://scripts/playtest.gd").restricted():
+	if mouse_controls and not transform_gizmo:
 		transform_gizmo = load("res://runtime_transform_gizmo.gd").new()
 		transform_gizmo.name = "RuntimeTransformGizmo"
 		add_child(transform_gizmo)

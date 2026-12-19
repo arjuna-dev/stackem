@@ -27,10 +27,7 @@ func _ready() -> void:
 	$Backdrop.theme = StackTheme.create()
 	var config = ConfigFile.new()
 	config.load(SETTINGS)
-	var developer := not preload("res://scripts/playtest.gd").restricted()
-	gizmo.visible = developer
-	gizmo.get_parent().get_node("Info").visible = developer
-	gizmo.button_pressed = developer and config.get_value("quick_play", "gizmo", false)
+	gizmo.button_pressed = config.get_value("quick_play", "gizmo", false)
 	$Backdrop/Panel/Levels/Back.text = "Main Menu"
 	gizmo.toggled.connect(func(enabled):
 		config.set_value("quick_play", "gizmo", enabled)
