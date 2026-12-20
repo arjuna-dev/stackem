@@ -89,7 +89,6 @@ func attempt(index):
 			await physics_frame
 	if scene.action and not board.game_over:
 		scene.action.pressed.emit()
-		scene.commit()
 		check(scene.balls.size()==level.balls.size(),"ball count")
 	if index == 3:
 		await physics_frame
@@ -111,15 +110,52 @@ func attempt(index):
 		for piece in board.stackable_objects:
 			check(not piece.is_dropped or not piece.freeze, "Construction locked")
 	else:
-		check(board.get_node("GameHUD/ResultPanel/Content").get_child_count() == (5 if index==11 else 6), "Next Level visibility")
+		check(board.dropped_count == level.pieces.size(), "Precision drops")
+	check_result(board, true, index)
 	paused = false
 	board.queue_free()
 	await process_frame
 	await process_frame
 
 
+func check_result(board, won: bool, index: int):
+	var panel = board.get_node("GameHUD/ResultPanel")
+	var content = panel.get_node("Content")
+	check(board.game_over and panel.is_visible_in_tree() and paused, "Missing result on " + str(index+1))
+	check(not board.terrain.status.is_visible_in_tree(), "Objectives overlap the result")
+	check(content.get_node("Title").text == ("Level Complete" if won else "Level Failed"), "Result title")
+	var next := false
+	for child in content.get_children():
+		if child is Button and child.text == "Next Level":
+			next = child.is_visible_in_tree() and child.can_process() and not child.disabled
+	check(next == (won and index+1 < Levels.LEVELS.size()), "Next Level availability")
+
+
+func missed_drop():
+	var board = Board.instantiate()
+	root.add_child(board)
+	var level = Levels.level(9)
+	board.start_local_game("campaign", 0, 10, level.pieces, level.name)
+	await physics_frame
+	await physics_frame
+	await hold("move_right", 100)
+	await hold("drop_object", 1)
+	for tick in 700:
+		if board.game_over:
+			break
+		await physics_frame
+	check(board.dropped_count == 1 and not board.campaign_completed, "Expected missed drop")
+	check_result(board, false, 9)
+	paused = false
+	board.free()
+
+
 func run():
 	for index in Levels.LEVELS.size():
 		if OS.get_cmdline_user_args().is_empty() or OS.get_cmdline_user_args() == PackedStringArray(["--playtesting"]) or str(index+1) in OS.get_cmdline_user_args():
 			await attempt(index)
+	if OS.get_cmdline_user_args().is_empty() or "--playtesting" in OS.get_cmdline_user_args():
+		await missed_drop()
+		if not failed:
+			print("All campaign wins and missed drop passed")
 	quit(int(failed))

@@ -1,0 +1,45 @@
+name: Gameplay
+on:
+  pull_request:
+  push:
+    branches: [main, santi-development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gameplay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GODOT: /home/runner/godot
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Godot 4.8 and virtual display
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
+          editor=Godot_v4.8-stable_linux.x86_64
+          curl -fsSL --retry 2 "https://github.com/godotengine/godot/releases/download/4.8-stable/$editor.zip" -o "$RUNNER_TEMP/editor.zip"
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $RUNNER_TEMP/editor.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/$editor" "$GODOT"
+          "$GODOT" --headless --import
+      - name: Play campaign, Infinite, multiplayer and replays
+        run: xvfb-run -a python3 scripts/dev_console.py --full
+      - name: Save test results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gameplay-results
+          path: .console/
+          include-hidden-files: true
+          retention-days: 7

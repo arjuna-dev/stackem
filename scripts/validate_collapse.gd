@@ -96,6 +96,7 @@ func run():
 		recorder._stop()
 		board.queue_free()
 		await process_frame
+	print("Replay playback passed")
 	quit()
 
 

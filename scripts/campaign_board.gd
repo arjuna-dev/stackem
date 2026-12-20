@@ -394,6 +394,7 @@ func finish(won: bool, reason: String) -> void:
 		return
 	game.game_over = true
 	game.campaign_completed = won
+	status.get_parent().hide()
 	_highlight(hovered, null)
 	_highlight(game.current_stackable, null)
 	game._refresh_solo_piece_name()

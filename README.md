@@ -125,6 +125,30 @@ modules or repair paths after moving the project, run
 
 ## Testing gameplay
 
+On a fresh checkout, run `godot --headless --import` once with Godot 4.8.
+Use Python 3 and Docker Compose. The quick suite reads the Compose configuration
+without starting a server.
+
+* Run `python3 scripts/dev_console.py` before committing. It plays all twelve
+  campaign levels with movement, rotation and drop inputs, misses a precision
+  drop, checks the results and exercises both Infinite variants. A skipped
+  test, engine error, missing completion message or timeout fails the run.
+* Run `python3 scripts/dev_console.py --full` before merging. Start Docker
+  Desktop and use Node 22 or newer and a graphical session. Allow several
+  minutes for the real match clocks. Two game windows open during the run.
+  The suite creates its own Godot profile, Nakama port and PostgreSQL volume
+  and removes them afterwards. It exercises rooms with two through four
+  players, both save slots, shared turns, recovery, disconnects and timers.
+  It also plays through loss, restart, victory, next level and level selection
+  in the app, and checks cinematic frames against the live game and AVI export.
+* Open `.console/report.html` and select Tests for the latest results.
+  Expand the gameplay entries for logs and screenshots. Campaign images
+  support manual review. Replay comparisons use the current board as the reference.
+
+The Gameplay workflow runs the full suite on pull requests and pushes to
+`main` and `santi-development`. Download the gameplay-results artifact
+to inspect failures. Repository rules determine whether the check blocks a merge.
+
 Run `godot --headless --fixed-fps 60 -s scripts/validate_infinite_live.gd`
 for the live solo Infinite gameplay checks. For synthetic performance measurements,
 run `VERSION=2 COUNT=1000 godot -s scripts/benchmark_solo.gd` and repeat
@@ -146,7 +170,7 @@ tests the Nakama Lua callbacks with synthetic poses.
 For network tests use a separate test database and port. Point
 `STACKEM_URL` at that server, then run `uv run scripts/verify_arena.py`
 and `godot --headless -s scripts/validate_arena.gd` with an isolated user
-directory. The timer tests take two minutes.
+directory. The longest match clock runs for three minutes.
 
 ## Run the game
 

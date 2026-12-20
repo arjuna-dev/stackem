@@ -18,6 +18,18 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_infinite_contact_save_resume_loss_and_controls(self):
+        self.run_validator("infinite_live", "Live validation finished")
+
+    def test_campaign_menu_launches_each_level(self):
+        self.run_validator("campaign_level_menu", "All terrain levels launch directly")
+
+    def test_campaign_physics_and_results(self):
+        self.run_validator("campaign_prototypes", "All campaign wins and missed drop passed", fps=120)
+
+    def test_campaign_win_and_loss_results(self):
+        self.run_validator("campaign_results", "Campaign results passed")
+
     def test_replay_capture(self):
         self.run_validator("run_replay", "Replay capture passed")
 
@@ -39,13 +51,14 @@ class GodotTest(unittest.TestCase):
     def test_physical_drop_crosses_height_cap(self):
         self.run_validator("infinite_limits", "Score, ELITE, skip, repeat, exact cap and physical crossing passed at ")
 
-    def run_validator(self, name, marker):
+    def run_validator(self, name, marker, fps=60):
+        self.fps = fps
         self.validator = f"scripts/validate_{name}.gd"
         engine = os.environ.get("GODOT", "godot")
         if not shutil.which(engine):
             self.skipTest("Godot unavailable")
         result = subprocess.run(
-            [engine, "--headless", "--fixed-fps", "60", "--path", ".", "--script", "res://" + self.validator],
+            [engine, "--headless", "--fixed-fps", str(fps), "--path", ".", "--script", "res://" + self.validator],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
         )
         self.observation = validate_output(result.returncode, result.stdout, marker)

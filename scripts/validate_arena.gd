@@ -46,6 +46,11 @@ func press_menu(menu, caption: String) -> void:
 
 
 func run() -> void:
+	var profile := OS.get_environment("STACKEM_TEST_PROFILE")
+	if profile != "" and OS.get_user_data_dir().get_file() != profile:
+		push_error("Expected an isolated test profile")
+		quit(1)
+		return
 	if OS.get_environment("STACKEM_URL").is_empty():
 		push_error("Set STACKEM_URL to a test server.")
 		quit(1)
@@ -70,6 +75,7 @@ func run() -> void:
 	print("Server reachable")
 	if "--rooms" in OS.get_cmdline_user_args():
 		await rooms()
+		print("Room scenarios passed")
 		for player in clients:
 			player.app.audio_manager.stop_all()
 		await create_timer(0.25).timeout

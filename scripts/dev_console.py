@@ -47,6 +47,7 @@ class Evidence(unittest.TextTestResult):
         row = dict(test=name, status=status, detail=detail)
         if hasattr(test, "validator"):
             row["validator"] = test.validator
+            row["fps"] = test.fps
             row["detail"] = getattr(test, "observation", detail)
         self.rows.append(row)
 
@@ -123,7 +124,13 @@ def inputs(file):
     return paths
 
 
+def passed(rows):
+    return bool(rows) and all(row["status"] == "Passed" for row in rows)
+
+
 def render(run):
+    full = any(r["test"].startswith("gameplay.") for r in run["results"])
+    scope = "See Tests for live match results." if full else "Offline run. Use python3 scripts/dev_console.py --full for live matches and screenshots."
     files = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "-z"],
                                     cwd=ROOT).decode().split("\0")
     docs = [link(p) for p in sorted(set(files)) if p.lower().endswith(".md") and (ROOT/p).is_file()]
@@ -134,9 +141,11 @@ def render(run):
         found = source.is_file() and marker in source.read_text()
         label = description if found else "<strong>Check this assumption</strong> " + description
         steps += f"<li>{label}<br><small>{link(file)}</small></li>"
+    outcome = "Passed" if passed(run["results"]) else "Failed or incomplete"
     page("report.html", "How it works", f"""
+<p><b>{outcome}</b> · <a href="tests.html">{run["count"]} checks</a></p>
 <p>Source review at {run['time']}. The checks look for code and configuration.
-The Tests page lists separate Godot runs, including a physics check. No live server is contacted.</p>
+The Tests page lists separate Godot runs, including a physics check. {scope}</p>
 <h2>Online play</h2><ol>{steps}</ol>
 <p>The separate {link('backend/modules/rooms.lua')} handles matchmaking.
 Its tests alone cannot verify the menu route.</p>
@@ -147,9 +156,9 @@ The app records personal bests in the local arena profile.</p>
 {link('scripts/verify_arena.py')} is a separate client for an isolated test server.
 This report does not run it.</p>""", docs)
     body = f"""<header>{run['time']}<b>{run['count']} tests run</b></header>
-<p><code>{COMMAND}</code> · <a href="run.json">Run data</a></p>
+<p><code>{escape(run["command"])}</code> · <a href="run.json">Run data</a></p>
 <p>Most tests inspect source files. Godot checks run the game engine when available. The backend stack suite also renders
-Docker Compose with synthetic credentials. No live match was tested.
+Docker Compose with synthetic credentials. {scope}
 Open a test for its input and assertion source.</p>"""
     previous = None
     for row in sorted(run["results"], key=lambda r: (r["status"] == "Passed", r["test"])):
@@ -159,7 +168,7 @@ Open a test for its input and assertion source.</p>"""
             body += f"<h2>{escape(module.removeprefix('test_').replace('_',' ').capitalize())}</h2>"
             previous = module
             if module == "test_godot":
-                body += """<p>Godot runs without a window at 60 frames per simulated second.
+                body += """<p>Godot runs without a window at a fixed frame rate.
 The arena test uses synthetic packets and captures outgoing messages.
 The solo test uses seed 41 and support 0.479 for counts 0 through 300.
 The two runner checks use synthetic logs.</p>"""
@@ -178,7 +187,17 @@ The two runner checks use synthetic logs.</p>"""
         validator = row.get("validator")
         evidence = ""
         if validator:
-            evidence = f"<br>{link(validator)}<br><code>godot --headless --fixed-fps 60 --path . --script res://{escape(validator)}</code>"
+            evidence = f"<br>{link(validator)}<br><code>godot --headless --fixed-fps {row['fps']} --path . --script res://{escape(validator)}</code>"
+        if "directory" in row:
+            folder = OUT / "gameplay" / row["directory"]
+            log = folder / (method + ".log")
+            if log.exists():
+                evidence = f'<br><a href="{log.relative_to(OUT)}">Run log</a>'
+            if method in ("replay", "campaign_navigation"):
+                for png in sorted(folder.glob("*.png")):
+                    if png.name.startswith(("victory", "loss")) == (method == "campaign_navigation"):
+                        src = png.relative_to(OUT)
+                        evidence += f'<a href="{src}"><img width="240" alt="{escape(png.name)}" src="{src}"></a>'
         body += f"""<article><details><summary>{status} · {escape(expected)}</summary>
 <code>{escape(row['test'])}</code><br>{escape(row['detail'])}{evidence}
 <br>Inputs and assertions in {link(file) if (ROOT/file).is_file() else 'suite setup'}</details></article>"""
@@ -191,9 +210,16 @@ if __name__ == "__main__":
     (OUT / "browser.html").unlink(missing_ok=True)
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     result = unittest.TextTestRunner(resultclass=Evidence).run(suite)
+    full = "--full" in sys.argv
+    extra = []
+    if full:
+        from scripts.gameplay import run_full
+        extra = run_full()
     run = dict(time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-               command=COMMAND, count=result.testsRun, results=result.rows)
+               command=COMMAND + (" --full" if full else ""), count=result.testsRun + len(extra), results=result.rows + extra)
     (OUT / "run.json").write_text(json.dumps(run, indent=2))
     render(run)
     print((OUT / "report.html").as_uri())
-    sys.exit(not result.wasSuccessful())
+    success = passed(run["results"])
+    print("Passed" if success else "Failed or incomplete", run["count"], "checks")
+    sys.exit(not success)

@@ -1,0 +1,125 @@
+"""Exercise the current game in a disposable project and Nakama database."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / ".console" / "gameplay"
+
+
+ROOM_MARKERS = (
+    "Server reachable",
+    "PASS Godot pieces with 2 clients",
+    "PASS Godot pieces with 3 clients",
+    "PASS Godot pieces with 4 clients",
+    "PASS Godot height with 3 clients",
+    "PASS Godot survival with 3 clients",
+    "PASS Godot coop with 2 clients",
+    "Room scenarios passed",
+)
+
+
+def failure_reason(code, output, markers):
+    missing = [marker for marker in markers if marker not in output]
+    errors = sum("ERROR:" in line for line in output.splitlines())
+    if code or errors or missing:
+        return f"Exit {code}, {errors} engine errors. Missing {missing}"
+    return ""
+
+
+def run_full():
+    OUT.mkdir(parents=True, exist_ok=True)
+    name = "stackemtest" + secrets.token_hex(6)
+    folder = OUT / name
+    folder.mkdir()
+    rows = []
+    engine = os.environ.get("GODOT", "godot")
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp) / "game"
+        project.mkdir()
+        paths = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT)
+        for path in paths.decode().split("\0"):
+            src = ROOT / path
+            if path.startswith("collision-experiments/"):
+                continue
+            if src.is_file() and src.suffix in {".gd", ".tscn", ".tres", ".godot", ".svg", ".png", ".jpg", ".ogg", ".wav", ".ttf", ".obj", ".glb", ".json", ".uid", ".gdshader", ".cfg"}:
+                dst = project / path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+        (project / "override.cfg").write_text(
+            f'[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="{name}"\n')
+        env = dict(os.environ, STACKEM_CAPTURE="", STACKEM_TEST_PROFILE=name)
+        compose = ["docker", "compose", "-p", name, "--env-file", ".env.example",
+                   "-f", "docker-compose.yml", "-f", str(Path(tmp) / "test.yml")]
+        Path(tmp, "test.yml").write_text('services:\n  nakama:\n    ports: !override\n      - "127.0.0.1::7350"\n')
+        for line in (ROOT / ".env.example").read_text().splitlines():
+            key, _, value = line.partition("=")
+            if value:
+                env[key] = secrets.token_hex(32) if value.startswith("replace-") else value
+
+        def check(label, cmd, markers=(), cwd=ROOT, timeout=180):
+            print("Testing", label, flush=True)
+            started = time.monotonic()
+            row = dict(test="gameplay." + label, status="Failed", detail="Process failed")
+            rows.append(row)
+            row["directory"] = name
+            try:
+                result = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True, timeout=timeout)
+                (folder / (label + ".log")).write_text(result.stdout)
+                failure = failure_reason(result.returncode, result.stdout, markers)
+                if failure:
+                    row["detail"] = failure
+                    print(label, failure, folder / (label + ".log"), flush=True)
+                    return False
+                row.update(status="Passed", detail=f"{time.monotonic()-started:.1f} seconds")
+                return True
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                if isinstance(exc, subprocess.TimeoutExpired):
+                    (folder / (label + ".log")).write_bytes(exc.stdout or b"")
+                row["detail"] = type(exc).__name__
+                return False
+
+        def game(label, suite, markers, *args, rendered=False):
+            env["STACKEM_CAPTURE"] = str(folder) if rendered else ""
+            flags = ["--windowed", "--resolution", "960x540", "--audio-driver", "Dummy"] if rendered else ["--headless"]
+            return check(label, [engine, *flags, "-s", f"scripts/validate_{suite}.gd", *args],
+                         markers, project, 360)
+
+        try:
+            if not check("import", [engine, "--headless", "--import"], cwd=project):
+                return rows
+            if check("server", compose + ["up", "-d", "--wait"]):
+                port = subprocess.check_output(compose + ["port", "nakama", "7350"], cwd=ROOT, env=env, text=True).strip()
+                env["STACKEM_URL"] = "http://" + port
+                if not port.startswith("127.0.0.1:"):
+                    raise ValueError("Expected a local test server")
+                client = build_opener(ProxyHandler({}))
+                with client.open(env["STACKEM_URL"] + "/healthcheck", timeout=5) as response:
+                    if response.status != 200:
+                        raise ValueError("Server health check failed")
+                # Let real match clocks run while other clients play in separate rooms.
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    timers = pool.submit(check, "timers", ["node", "scripts/test_arena.mjs", "--expiry"],
+                                         ["pieces expiry", "height expiry", "Survival 2 passed"], timeout=220)
+                    check("protocol", ["node", "scripts/test_arena.mjs"], ["Sprint recovery", "Sky sequence", "Survival 4 passed"])
+                    game("rooms", "arena", ROOM_MARKERS, "--", "--rooms")
+                    game("save_resume_and_coop", "arena", ["Both solo buttons", "13 alternating", "Arena integration passed"])
+                    timers.result()
+            game("campaign_navigation", "campaign_flow", ["Campaign navigation passed"], rendered=True)
+            game("replay", "collapse", ["PASS cinematic 2 pieces", "PASS cinematic 32 pieces", "Replay playback passed"], rendered=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            rows.append(dict(test="gameplay.setup", status="Failed", detail=type(exc).__name__))
+        finally:
+            check("cleanup", compose + ["down", "-v"])
+            base = Path.home() / "Library/Application Support" if sys.platform == "darwin" else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+            if (base / name).is_dir():
+                shutil.rmtree(base / name)
+    return rows
