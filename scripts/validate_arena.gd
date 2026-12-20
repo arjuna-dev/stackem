@@ -4,6 +4,7 @@ extends SceneTree
 var clients = []
 var scores = []
 var failures = 0
+var mouse_viewport: SubViewport
 
 
 func _initialize() -> void:
@@ -32,7 +33,7 @@ func capture(client, filename: String) -> void:
 		RenderingServer.force_draw(false)
 	var image = vp.get_texture().get_image()
 	image.save_png(folder.path_join(filename))
-	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if "--clocks" in OS.get_cmdline_user_args() else SubViewport.UPDATE_DISABLED
 	await process_frame
 
 
@@ -203,6 +204,14 @@ func rooms():
 	a.app.menu.main_content.get_node("Multiplayer").pressed.emit()
 	await capture(a,"multiplayer.png")
 	var specs = [[1,2],[1,3],[1,4],[2,2],[2,3],[2,4],[3,2],[3,3],[3,4],[0,2]]
+	var clocks := "--clocks" in OS.get_cmdline_user_args()
+	if clocks:
+		var n := int(OS.get_cmdline_user_args()[-1])
+		assert(n in [2,3,4])
+		specs = [[1,n],[2,n],[3,n]]
+		# Record live frames between captures, including the full countdown.
+		for player in clients.slice(0,n):
+			player.app.get_parent().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	if "--sky" in OS.get_cmdline_user_args():
 		specs = [[2,2]]
 	if "--standing" in OS.get_cmdline_user_args():
@@ -225,6 +234,9 @@ func rooms():
 		await wait_until(func():return not a.start_button.disabled,"readiness")
 		a.start_button.pressed.emit()
 		await wait_until(func():return group.all(func(p):return p.phase=="playing"),"start")
+		if clocks:
+			var initial := {1:"3:00",2:"2:00",3:"0:30"}
+			assert(group.all(func(p):return p.hud.timer.text == initial[mode]))
 		await create_timer(0.4).timeout
 		if mode in [1,2]:
 			var race = a.game.terrain
@@ -257,7 +269,10 @@ func rooms():
 			a.hud.overview.pressed.emit()
 			var piece = a.game.current_stackable
 			var axis = a.game.Faces.preferred_axis(piece)
-			place_fixture(piece, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(9,3,0)))
+			if clocks:
+				await steer_off_pad(piece)
+			else:
+				place_fixture(piece, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(9,3,0)))
 			await press_space(a)
 			await wait_until(func():return not race.busy and not race.waiting_ack and race.fallen.size()==1,"miss")
 			assert(a.game.current_stackable == null)
@@ -304,6 +319,13 @@ func rooms():
 				await wait_until(func():return not race.waiting_ack,"inventory ack")
 				await pick_item(a,a.game.stackable_objects[12])
 				assert(a.game.current_stackable != piece)
+			if clocks:
+				await wait_until(func():return group.all(func(p):return p.hud.timer.text=="0:01"),"last second",190)
+				await wait_until(func():return group.all(func(p):return p.phase=="finished"),"expiry")
+				for player in group:
+					assert(player.heading.text == "Winner: Tester0")
+					assert("Tester0" in player.lobby.text and "1 stacked" in player.lobby.text)
+				await playback(a.recording,false)
 		else:
 			await capture(a,a.mode+"-hud.png")
 			var opening = a.game.current_stackable
@@ -312,14 +334,19 @@ func rooms():
 				place_fixture(opening, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,6,0)))
 			else:
 				opening.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
-			await press_space(a)
+			if clocks and mode == 3:
+				await wait_until(func():return group.all(func(p):return p.hud.timer.text=="Auto-drop in 0:01"),"turn deadline",35)
+			else:
+				await press_space(a)
 			await wait_until(func():return a.revision==1 and b.revision==1,"first turn",18)
 			assert(b.game.local_turn)
 			if mode == 3:
 				assert(b.responsible == a.pid and not b.game.stackable_objects[0].sleeping)
 				assert(b.game.stackable_objects[0].position.y > 3)
 			var miss = b.game.current_stackable
-			if mode == 3:
+			if clocks and mode == 3:
+				await steer_off_pad(miss)
+			elif mode == 3:
 				place_fixture(miss, Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
 			else:
 				miss.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
@@ -353,6 +380,8 @@ func rooms():
 					assert("Winner: Tester0" in player.heading.text)
 					if DisplayServer.get_name() != "headless":
 						assert(player.recording.watch.text == "Watch collapse")
+				if clocks:
+					await playback(a.recording,true)
 			else:
 				await wait_until(func():return a.phase=="finished","coop loss",10)
 		print("PASS Godot ",a.mode," with ",group.size()," clients")
@@ -360,9 +389,30 @@ func rooms():
 			player.leave()
 		await create_timer(0.3).timeout
 
+func steer_off_pad(piece):
+	var action := "move_right" if piece.position.x >= 0 else "move_left"
+	Input.action_press(action)
+	await wait_until(func():return absf(piece.position.x) > 8,"move clear of pad")
+	Input.action_release(action)
+
+
+func playback(recording, collapse: bool):
+	assert(recording.finished and recording.frames.size() > 1)
+	assert(recording.frames.front() != recording.frames.back())
+	recording.watch.pressed.emit()
+	await wait_until(func():return recording.cursor > 0,"playback",90)
+	assert(recording.cinematic == collapse and recording.screen.texture != null)
+	await wait_until(func():return recording.cursor == -1,"replay end",60)
+	print("Replay completed ",recording.frames.size()," samples, ",recording.cinema.size()," cinematic frames")
+
+
 func click_at(player, point: Vector2):
 	var vp = player.game.get_viewport()
-	vp.notify_mouse_entered()
+	if vp != mouse_viewport:
+		if is_instance_valid(mouse_viewport):
+			mouse_viewport.notify_mouse_exited()
+		vp.notify_mouse_entered()
+		mouse_viewport = vp
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	vp.push_input(motion,true)
@@ -413,6 +463,9 @@ func press_space(player):
 		key.keycode = KEY_SPACE
 		key.pressed = pressed
 		Input.parse_input_event(key)
+		# Several physics ticks can run before the next rendered frame.
+		# Deliver each edge before checking the piece or enabling other clients.
+		Input.flush_buffered_events()
 		await physics_frame
 		await physics_frame
 	for piece in others:
@@ -434,7 +487,7 @@ func place_fixture(piece, pose: Transform3D):
 class ImpactClient extends "res://frontend/multiplayer/arena.gd":
 	var messages := []
 	func _ready():
-		pass
+		set_process_unhandled_input(false)
 	func send(data: Dictionary):
 		messages.append(data)
 
