@@ -121,6 +121,7 @@ local function update(s,d,msg)
   msg = msg or {}
   msg.event, msg.players, msg.phase = "state", s.players, s.phase
   msg.turn, msg.seconds, msg.revision = s.turn, s.seconds, s.revision
+  if s.last then msg.responsible = s.last.owner end
   msg.best, msg.result, msg.pending = s.best, s.result, s.pending
   if s.collapse then msg.collapse = true end
   msg.settled_count, msg.origin_y, msg.elite_at = s.count, s.origin, s.elite
@@ -174,10 +175,8 @@ local function arm_turn(s)
   s.pending,s.preview,s.deadline,s.seconds = false,nil,nil,0
   if s.mode == "survival" then
     s.seconds = 30
-    -- Start on the first control acknowledgement. Bound any missing
-    -- acknowledgement so a silent client cannot extend a turn indefinitely.
-    s.awaiting_control = true
-    s.deadline = nk.time()+32000
+    s.deadline = nk.time()+30000
+    s.before,s.before_height,s.impacts = s.tower,s.best,{}
   end
 end
 
@@ -293,7 +292,7 @@ local function race(s,d,p,m)
   update(s,d,extra)
 end
 
-local function advance(s,d,index)
+local function advance(s,d,index,extra)
   for i=1,#s.players do
     local candidate = s.players[(index+i-1)%#s.players+1]
     if candidate.lives > 0 then s.turn = candidate.id break end
@@ -301,7 +300,9 @@ local function advance(s,d,index)
   s.revision = s.revision+1
   next_piece(s,s.support or 1)
   arm_turn(s)
-  update(s,d,{order=s.order,tower=s.tower})
+  extra = extra or {}
+  extra.order,extra.tower = s.order,s.tower
+  update(s,d,extra)
 end
 
 local function release(s,d,value)
@@ -321,59 +322,142 @@ local function valid_basis(b,q)
   return true
 end
 
+-- The active client simulates the world. Accept complete frames only from
+-- its current turn and bind every body to its server-issued release ID.
+local function live_frame(s,poses)
+  if type(poses) ~= "table" or #poses ~= #s.tower then return end
+  local frame = {}
+  for i,body in ipairs(s.tower) do
+    local input = poses[i]
+    local value = pose(input)
+    if not value or input.id ~= body.id or not valid_basis(input.basis,value.quaternion)
+        or not vector(input.linear,3) or not vector(input.angular,3)
+        or type(input.sleeping) ~= "boolean" then return end
+    value.physics = nil
+    value.basis,value.linear,value.angular,value.sleeping = input.basis,input.linear,input.angular,input.sleeping
+    frame[i] = {id=body.id,piece=body.piece,pose=value}
+  end
+  return frame
+end
+
+local function standing_drop(s,d,value)
+  local index = 0
+  for i,p in ipairs(s.players) do
+    if p.id == s.turn then index = i end
+  end
+  -- Keep immutable snapshots. Each subsequent preview replaces the entire
+  -- live frame, so it cannot rewrite the pre-turn state used for rollback.
+  s.last = {owner=s.turn,before=s.before,height=s.before_height,previous=s.last}
+  local tower = {}
+  for i,body in ipairs(s.tower) do tower[i] = body end
+  s.serial = (s.serial or 0)+1
+  value.linear,value.angular,value.sleeping = {0,0,0},{0,0,0},false
+  tower[#tower+1] = {id=s.serial,pose=value,piece=s.order[1]}
+  s.tower,s.count = tower,#tower
+  advance(s,d,index,{drop=value})
+end
+
+-- If an earlier release belongs to someone already out, step back to
+-- the last survivor with a valid rollback snapshot.
+local function previous_survivor(s)
+  while s.last do
+    for _,player in ipairs(s.players) do
+      if player.id == s.last.owner and player.lives > 0 then return end
+    end
+    s.tower,s.best,s.last = s.last.before,s.last.height,s.last.previous
+  end
+end
+
+local function standing_loss(s,d,impact)
+  local owner = impact and s.turn or s.last and s.last.owner
+  if not owner then return end
+  local index
+  for i,p in ipairs(s.players) do
+    if p.id == owner and p.lives > 0 then
+      p.lives,index = 0,i
+      break
+    end
+  end
+  if not index then return end
+  local remaining = alive(s)
+  if #remaining == 1 then
+    s.collapse = true
+    return finish(s,d,"Winner: "..remaining[1].name)
+  end
+  if impact then
+    s.tower,s.best = s.before,s.before_height
+  else
+    s.tower,s.best,s.last = s.last.before,s.last.height,s.last.previous
+  end
+  previous_survivor(s)
+  s.count = #s.tower
+  if owner == s.turn then return advance(s,d,index) end
+  -- Invalidate outstanding events without granting more time or a new draw.
+  s.revision = s.revision+1
+  s.before,s.before_height,s.impacts = s.tower,s.best,{}
+  update(s,d,{order=s.order,tower=s.tower,held=s.preview,preserve=true})
+end
+
+local function standing(s,d,m)
+  if m.action == "impact" then
+    if not vector(m.impulse,3) then return end
+    for _,body in ipairs(s.tower) do
+      if body.id == m.id and (m.impulse[1]^2+m.impulse[2]^2+m.impulse[3]^2)>0 then
+        s.impacts[m.id] = true
+      end
+    end
+    return
+  end
+  if m.action == "lost" then
+    s.preview = pose(m.held) or s.preview
+    return standing_loss(s,d,s.impacts[m.affected])
+  end
+  if m.action ~= "preview" and m.action ~= "drop" then return end
+  local value = pose(m.pose)
+  local frame = live_frame(s,m.poses)
+  if not value or not frame then return end
+  value.physics = nil
+  s.tower = frame
+  if integer(m.height,1000000) then s.best = m.height end
+  if m.action == "drop" then return standing_drop(s,d,value) end
+  s.preview = value
+  send(d,{event="preview",revision=s.revision,pose=value,frame=frame})
+end
+
 local function shared(s,d,p,index,m)
   if s.turn ~= p.id or m.revision ~= s.revision then return end
-  local coop = s.mode == "coop"
+  if s.mode == "survival" then return standing(s,d,m) end
   if not s.pending then
     if m.action ~= "drop" and m.action ~= "preview" then return end
     local value = pose(m.pose)
     if not value then return end
-    if not coop then value.physics = nil end
     if m.action == "drop" then return release(s,d,value) end
-    if s.awaiting_control then
-      s.awaiting_control = false
-      s.deadline = math.min(s.deadline,nk.time()+30000)
-    end
     s.preview = value
     send(d,{event="preview",revision=s.revision,pose=value})
     return
   end
   if m.action == "lost" then
-    if coop then return finish(s,d,string.format("Team best: %.2f m",s.best/100)) end
-    -- No mutation of the last accepted snapshot on a failed turn.
-    p.lives = 0
-    s.collapse = #alive(s) == 1
-    local remaining = alive(s)
-    if #remaining == 1 then return finish(s,d,"Winner: "..remaining[1].name) end
-  elseif m.action == "settled" then
-    local count = s.count+1
-    local expected = coop and math.min(count,40) or count
-    if type(m.poses) ~= "table" or #m.poses ~= expected or not integer(m.height,count*600) then return end
-    local tower = {}
-    local offset = count > 40 and coop and 1 or 0
-    for i=1,expected do
-      local value = pose(m.poses[i])
-      if not value then return end
-      if not coop then
-        value.physics = nil
-        if not valid_basis(m.poses[i].basis,value.quaternion) then return end
-        if value.origin[2] < 0 or value.origin[2] > count*6 then return end
-        value.basis = m.poses[i].basis
-      end
-      tower[i] = {pose=value,piece=i == expected and s.order[1] or s.tower[i+offset].piece}
-    end
-    if coop then
-      local origin,support = m.origin_y or 0,m.support or 1
-      if origin ~= s.origin and origin ~= s.origin+32 then return end
-      if type(support) ~= "number" or support < 0 or support > 4 then return end
-      s.origin,s.support = origin,support
-    end
-    s.tower,s.best,s.count = tower,coop and math.max(s.best,m.height) or m.height,count
-    if coop and s.best == 133700 and s.elite == 0 then s.elite = count end
-    if coop and s.best >= 999900 then
-      return finish(s,d,string.format("9,999 m · Tower complete! Team best: %.2f m",s.best/100))
-    end
-  else return end
+    return finish(s,d,string.format("Team best: %.2f m",s.best/100))
+  elseif m.action ~= "settled" then return end
+  local count = s.count+1
+  local expected = math.min(count,40)
+  if type(m.poses) ~= "table" or #m.poses ~= expected or not integer(m.height,count*600) then return end
+  local tower = {}
+  local offset = count > 40 and 1 or 0
+  for i=1,expected do
+    local value = pose(m.poses[i])
+    if not value then return end
+    tower[i] = {pose=value,piece=i == expected and s.order[1] or s.tower[i+offset].piece}
+  end
+  local origin,support = m.origin_y or 0,m.support or 1
+  if origin ~= s.origin and origin ~= s.origin+32 then return end
+  if type(support) ~= "number" or support < 0 or support > 4 then return end
+  s.origin,s.support = origin,support
+  s.tower,s.best,s.count = tower,math.max(s.best,m.height),count
+  if s.best == 133700 and s.elite == 0 then s.elite = count end
+  if s.best >= 999900 then
+    return finish(s,d,string.format("9,999 m · Tower complete! Team best: %.2f m",s.best/100))
+  end
   advance(s,d,index)
 end
 
@@ -435,6 +519,20 @@ function arena.match_leave(_,d,t,s,presences)
   if s.phase == "playing" and s.mode == "survival" and #active == 1 then
     finish(s,d,"Winner: "..active[1].name)
   elseif #active == 0 then rank(s,d)
+  elseif s.phase == "playing" and s.mode == "survival" then
+    local prior = s.last
+    if departed then s.tower,s.best = s.before,s.before_height end
+    previous_survivor(s)
+    s.count = #s.tower
+    if departed then
+      advance(s,d,departed)
+    elseif prior ~= s.last then
+      s.revision = s.revision+1
+      s.before,s.before_height,s.impacts = s.tower,s.best,{}
+      update(s,d,{tower=s.tower,order=s.order,held=s.preview,preserve=true})
+    else
+      update(s,d)
+    end
   elseif departed then advance(s,d,departed)
   else update(s,d) end
   return s
@@ -443,12 +541,11 @@ end
 local function clock(s,d)
   if s.phase ~= "playing" or not s.deadline then return end
   local seconds = math.max(0,math.ceil((s.deadline-nk.time())/1000))
-  if s.awaiting_control and not s.race then seconds = math.min(30,seconds) end
   if seconds == s.seconds then return end
   s.seconds = seconds
   if seconds > 0 then return update(s,d) end
   if s.race then return rank(s,d) end
-  release(s,d,s.preview or {origin={0,s.best/100+5,0},quaternion={0,0,0,1}})
+  standing_drop(s,d,s.preview or {origin={0,s.best/100+5,0},quaternion={0,0,0,1}})
 end
 
 function arena.match_loop(_,d,t,s,messages)

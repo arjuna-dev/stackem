@@ -165,34 +165,73 @@ async function sky(){
   a.send("pick",{seq:r.seq+1,id:23});
   r.stack(2,1,200);
   await c.read("state",s=>s.players[0].fallen===21 && s.players[0].count===1);
+  const recovery=[22,1,19,...Array.from({length:18},(_,i)=>i+3).filter(i=>i!==19),21];
+  for(const [index,id] of recovery.entries()) r.stack(id,index+2,300+100*index);
+  const recovered=await c.read("state",s=>s.players[0].fallen===0 && s.players[0].count===22);
+  assert.equal(recovered.players[0].issued,23);
+  r.stack(23,23,2400);
+  const resumed=await c.read("state",s=>s.spawn?.id===24);
+  assert.equal(resumed.players[0].lives,2);
   close();console.log("Sky sequence, >20, independent progress and recovery lock passed");
 }
 
 async function survival(n){
   const {group,state,close}=await room("survival",n);
   const [a,b]=group;
+  const ids=state.players.map(p=>p.id);
   assert.equal(state.seconds,30);
+  const drop={...pose,origin:[0,5,0]};
   if(n===2) {
-    a.send("preview",{revision:0,pose});
+    a.send("preview",{revision:0,pose:drop,poses:[]});
     await b.read("state",s=>s.seconds===5,33);
-    assert.deepEqual((await b.read("state",s=>s.drop,8)).drop.origin,pose.origin);
-  } else a.send("drop",{revision:0,pose});
-  a.send("settled",{revision:0,height:200,poses:[pose]});
-  const good=await b.read("state",s=>s.revision===1);
-  assert.equal(good.turn,state.players[1].id);
-  for(let i=1;i<n;i++){
-    group[i].send("drop",{revision:i,pose});
-    group[i].send("lost",{revision:i});
-    if(i<n-1){
-      const next=await a.read("state",s=>s.revision===i+1);
-      assert.deepEqual(next.tower,good.tower);
-      assert.equal(next.turn,state.players[i+1].id);
+  } else a.send("drop",{revision:0,pose:drop,poses:[]});
+  const good=await b.read("state",s=>s.drop,8);
+  assert.equal(good.turn,ids[1]);
+  assert.equal(good.seconds,30);
+  assert.equal(good.responsible,ids[0]);
+  assert.equal(good.revision,1);
+  assert.deepEqual(good.drop.origin,drop.origin);
+  assert.equal(good.tower.length,1);
+  const moving={...drop,id:good.tower[0].id,linear:[0,-2,0],angular:[0,1,0],sleeping:false};
+  a.send("drop",{revision:0,pose:drop,poses:[]});
+  b.send("lost",{revision:0});
+  if(n===2){
+    b.send("lost",{revision:1});
+    assert.equal((await a.read("state",s=>s.phase==="finished")).result,"Winner: P1");
+  } else {
+    b.send("drop",{revision:1,pose:drop,poses:[moving]});
+    const second=await a.read("state",s=>s.revision===2);
+    assert.equal(second.responsible,ids[1]);
+    assert.deepEqual(second.tower[0].pose.linear,moving.linear);
+    const c=group[2];
+    if(n===4){
+      c.send("impact",{revision:2,id:second.tower[1].id,impulse:[1,0,0]});
+      c.send("lost",{revision:2,affected:second.tower[1].id});
+      const restored=await a.read("state",s=>s.revision===3);
+      assert.equal(restored.players[2].lives,0);
+      assert.equal(restored.turn,ids[3]);
+      assert.equal(restored.responsible,ids[1]);
+      assert.deepEqual(restored.tower,second.tower);
     }
+    const current=group[n-1];
+    const held={...drop,origin:[2,7,1]};
+    current.send("preview",{revision:n-1,pose:held,poses:second.tower.map(t=>({...t.pose,basis:pose.basis,id:t.id}))});
+    const tick=await a.read("state",s=>s.revision===n-1&&s.seconds<=29);
+    current.send("lost",{revision:n-1});
+    current.send("lost",{revision:n-1});
+    const restored=await a.read("state",s=>s.revision===n);
+    assert.equal(restored.players[1].lives,0);
+    assert.equal(restored.turn,ids[n-1]);
+    assert.equal(restored.responsible,ids[0]);
+    assert.equal(restored.tower.length,1);
+    assert.deepEqual(restored.tower,good.tower);
+    assert.deepEqual(restored.held.origin,held.origin);
+    assert.ok(restored.seconds<=tick.seconds);
+    current.send("lost",{revision:n});
+    assert.equal((await a.read("state",s=>s.phase==="finished")).result,"Winner: P"+(n-1));
   }
-  assert.equal((await a.read("state",s=>s.phase==="finished")).result,"Winner: P0");
   close();console.log("Survival",n,"passed");
 }
-
 async function eliminated(mode,tie) {
   const {group:[a,b],close}=await room(mode,2);
   for(const [i,c] of [a,b].entries()){
@@ -234,7 +273,7 @@ async function disconnect() {
   console.log("Lobby host transfer, active join rejection and disconnect forfeit passed");
 }
 
-const tests=process.argv.includes("--turn")?[survival(2)]:process.argv.includes("--expiry")?[timed("pieces"),timed("height"),survival(2)]:
+const tests=process.argv.includes("--standing")?[survival(3),survival(4)]:process.argv.includes("--turn")?[survival(2)]:process.argv.includes("--expiry")?[timed("pieces"),timed("height"),survival(2)]:
   [disconnect(),sprint(),sky(),survival(3),survival(4),...["pieces","height"].flatMap(m=>[eliminated(m,true),eliminated(m,false)])];
 const results=await Promise.allSettled(tests);
 for(const result of results) if(result.status==="rejected") console.error(result.reason);

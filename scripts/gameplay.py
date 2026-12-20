@@ -19,7 +19,12 @@ ROOM_MARKERS = (
     "PASS Godot pieces with 2 clients",
     "PASS Godot pieces with 3 clients",
     "PASS Godot pieces with 4 clients",
+    "Controlled collision passed",
+    "PASS Godot height with 2 clients",
     "PASS Godot height with 3 clients",
+    "PASS Godot height with 4 clients",
+    "PASS Godot survival with 2 clients",
+    "PASS Godot survival with 4 clients",
     "PASS Godot survival with 3 clients",
     "PASS Godot coop with 2 clients",
     "Room scenarios passed",
@@ -110,7 +115,7 @@ def run_full():
                     timers = pool.submit(check, "timers", ["node", "scripts/test_arena.mjs", "--expiry"],
                                          ["pieces expiry", "height expiry", "Survival 2 passed"], timeout=220)
                     check("protocol", ["node", "scripts/test_arena.mjs"], ["Sprint recovery", "Sky sequence", "Survival 4 passed"])
-                    game("rooms", "arena", ROOM_MARKERS, "--", "--rooms")
+                    game("rooms", "arena", ROOM_MARKERS, "--", "--rooms", rendered=True)
                     game("save_resume_and_coop", "arena", ["Both solo buttons", "13 alternating", "Arena integration passed"])
                     timers.result()
             game("campaign_navigation", "campaign_flow", ["Campaign navigation passed"], rendered=True)

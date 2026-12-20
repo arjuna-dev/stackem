@@ -4,6 +4,7 @@ const Factory = preload("res://native_piece_factory.gd")
 const COLORS := [Color("63e6c5"),Color("f4a778"),Color("9fb3ff"),Color("f288b8")]
 const SIDE := 42.0
 var centers := {}
+var walls: Array[RID] = []
 var markers: Array[Label3D] = []
 var models := {}
 var frames := {}
@@ -61,6 +62,7 @@ func setup(board, players: Array, pid: String) -> void:
 			wall.position = axis*20.5*side + Vector3.UP*499
 			wall.add_child(shape)
 			add_child(wall)
+			walls.append(wall.get_rid())
 	game.camera.max_zoom = 165
 	game.camera.distance_from_target = 180
 	game.camera.far = 2000

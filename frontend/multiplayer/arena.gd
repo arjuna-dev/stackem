@@ -32,6 +32,9 @@ var pid := ""
 var room := ""
 var phase := ""
 var revision := 0
+var responsible := ""
+var impacted := {}
+var last_frame := []
 var game
 var recording
 var order := []
@@ -266,6 +269,10 @@ func _process(delta: float) -> void:
 	if phase != "playing" or not is_instance_valid(game) or not game.local_turn or game.round_locked:
 		return
 	preview_elapsed += delta
+	if mode == "survival":
+		if preview_elapsed >= 0.08 and not game.game_over:
+			_standing_frame("preview")
+		return
 	if preview_elapsed >= 0.08 and game.current_stackable.global_transform != preview_pose:
 		preview_elapsed = 0
 		preview_pose = game.current_stackable.global_transform
@@ -285,7 +292,10 @@ func _receive(data: Dictionary) -> void:
 				game.terrain.view.receive(data)
 		"preview":
 			if phase == "playing" and is_instance_valid(game) and not game.competitive and not game.local_turn and data.revision == revision and not game.current_stackable.is_dropped:
-				game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.pose))
+				if mode == "survival":
+					_follow_frame(data)
+				else:
+					game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.pose))
 		"scores":
 			scores_received.emit(data)
 		"saved":
@@ -310,6 +320,12 @@ func _receive(data: Dictionary) -> void:
 
 
 func _state(data: Dictionary) -> void:
+	if mode == "survival" and phase == "finished":
+		return
+	if phase == "playing" and mode == "survival":
+		if int(data.revision) < revision or (data.has("tower") and int(data.revision) == revision):
+			return
+	responsible = data.get("responsible","")
 	phase = data.phase
 	var names = PackedStringArray()
 	var me = {}
@@ -361,16 +377,28 @@ func _state(data: Dictionary) -> void:
 			game.begin_shared(data.tower if data.get("tower") is Array else [], order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
 			preview_pose = Transform3D.IDENTITY
 			preview_elapsed = 1
-			if mode == "survival" and game.local_turn:
-				preview_pose = game.current_stackable.global_transform
-				send({"action":"preview","revision":revision,"pose":game._transform_to_dictionary(preview_pose)})
+			if mode == "survival":
+				impacted.clear()
+				last_frame.clear()
+				if data.get("held") is Dictionary:
+					var held = game._dictionary_to_transform(data.held)
+					var piece = game.current_stackable
+					if piece.test_move(held,Vector3.UP * 0.001,null,0.001,true):
+						held.origin.y = maxf(held.origin.y, piece.position.y)
+					piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+					piece.global_transform = held
+					piece.sync_manual_transform()
+					piece.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+				if game.local_turn:
+					game.current_stackable.controlled_impulse.connect(_impact)
+					_standing_frame("preview")
 		hud = preload("res://frontend/multiplayer/round_hud.gd").new()
 		hud.setup(game,self)
 	if not is_instance_valid(game):
 		return
 	if race:
 		game.terrain.accept(data,me)
-	elif data.has("drop"):
+	elif data.has("drop") and mode == "coop":
 		game.round_locked = true
 		if game.infinite_together and data.drop.has("physics"):
 			game.run.apply_physics(game.current_stackable,data.drop.physics)
@@ -409,6 +437,9 @@ func request_local_drop(_index, _asset, transform) -> void:
 	if not game.round_locked and game.local_turn:
 		game.round_locked = true
 		game.current_stackable.set_input_enabled(false)
+		if mode == "survival":
+			_standing_frame("drop")
+			return
 		var pose = game._transform_to_dictionary(transform)
 		if game.infinite_together:
 			pose.physics = game.run.physics(game.current_stackable)
@@ -447,6 +478,74 @@ func _settle_shared(board, turn: int) -> void:
 			return
 
 
+func _standing_frame(action: String) -> void:
+	var poses := []
+	for body in game.stackable_objects:
+		if not body.is_dropped:
+			continue
+		var value = game._transform_to_dictionary(body.global_transform)
+		var b = body.global_basis
+		value.basis = [b.x.x,b.x.y,b.x.z,b.y.x,b.y.y,b.y.z,b.z.x,b.z.y,b.z.z]
+		value.id = body.multiplayer_piece_index
+		var v = body.linear_velocity
+		var w = body.angular_velocity
+		value.linear = [v.x,v.y,v.z]
+		value.angular = [w.x,w.y,w.z]
+		value.sleeping = body.sleeping
+		poses.append(value)
+	preview_elapsed = 0
+	var held = game.current_stackable.global_transform
+	if action == "preview" and held == preview_pose and poses == last_frame:
+		return
+	last_frame = poses
+	preview_pose = held
+	send({"action":action,"revision":revision,"pose":game._transform_to_dictionary(held),
+		"height":game.get_tower_height_cm(),"poses":poses})
+
+
+func _follow_frame(data: Dictionary) -> void:
+	if data.get("frame") is Array:
+		for i in data.frame.size():
+			var body = game.stackable_objects[i]
+			if body.multiplayer_piece_index != int(data.frame[i].id):
+				return
+			body.global_transform = game._dictionary_to_transform(data.frame[i].pose)
+	game.current_stackable.global_transform = game._dictionary_to_transform(data.pose)
+
+
+func _impact(body, impulse: Vector3, _point: Vector3) -> void:
+	if impacted.has(body) or impulse.is_zero_approx() or game.round_locked:
+		return
+	impacted[body] = body.multiplayer_piece_index
+	send({"action":"impact","revision":revision,"id":body.multiplayer_piece_index,
+		"impulse":[impulse.x,impulse.y,impulse.z]})
+
+
+func _physics_process(_delta: float) -> void:
+	if mode != "survival" or phase != "playing" or not is_instance_valid(game) or not game.local_turn:
+		return
+	# Follow momentum through actual contacts. A stationary touch or a
+	# distant piece falling independently does not implicate the holder.
+	for body in impacted.keys():
+		if not is_instance_valid(body) or body.sleeping:
+			impacted.erase(body)
+			continue
+		var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
+		if not state:
+			continue
+		for i in state.get_contact_count():
+			var other = state.get_contact_collider_object(i)
+			if other is RigidBody3D and other.is_dropped and not other.sleeping:
+				var impulse := state.get_contact_impulse(i)
+				if impulse.length() > 0.05 * other.mass:
+					impacted[other] = impacted[body]
+
+
 func _lost(_reason) -> void:
-	if game.local_turn:
-		send({"action":"lost","revision":revision})
+	if not game.local_turn:
+		return
+	var message := {"action":"lost","revision":revision}
+	if mode == "survival":
+		message["affected"] = impacted.get(game.loss_piece,0)
+		message["held"] = game._transform_to_dictionary(game.current_stackable.global_transform)
+	send(message)

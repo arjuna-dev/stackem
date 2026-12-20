@@ -55,6 +55,11 @@ func run() -> void:
 		push_error("Set STACKEM_URL to a test server.")
 		quit(1)
 		return
+	if "--rooms" in OS.get_cmdline_user_args():
+		await check_controlled_impact()
+		if "--impact" in OS.get_cmdline_user_args():
+			quit()
+			return
 	for i in (4 if "--rooms" in OS.get_cmdline_user_args() else 2):
 		var vp = SubViewport.new()
 		vp.own_world_3d = true
@@ -197,7 +202,11 @@ func rooms():
 	var b = clients[1]
 	a.app.menu.main_content.get_node("Multiplayer").pressed.emit()
 	await capture(a,"multiplayer.png")
-	var specs = [[1,2],[1,3],[1,4],[2,3],[3,3],[0,2]]
+	var specs = [[1,2],[1,3],[1,4],[2,2],[2,3],[2,4],[3,2],[3,3],[3,4],[0,2]]
+	if "--sky" in OS.get_cmdline_user_args():
+		specs = [[2,2]]
+	if "--standing" in OS.get_cmdline_user_args():
+		specs = [[3,2],[3,3],[3,4]]
 	for spec in specs:
 		var mode = spec[0]
 		var group = clients.slice(0,spec[1])
@@ -230,7 +239,14 @@ func rooms():
 				assert(race.waiting.size()==20)
 				for i in 20:
 					assert(a.game.stackable_objects[i].position == b.game.stackable_objects[i].position)
-				race.select(a.game.stackable_objects[7])
+				a.hud.overview.pressed.emit()
+				await process_frame
+				var remote = race.view.models.values()[0]
+				await click_at(a,a.game.camera.unproject_position(remote.global_position))
+				assert(not a.game.current_stackable)
+				a.hud.overview.pressed.emit()
+				await process_frame
+				await pick_item(a,a.game.stackable_objects[7])
 				await wait_until(func():return not race.lifting,"lift")
 			else:
 				assert(a.game.current_stackable.global_transform.is_equal_approx(b.game.current_stackable.global_transform))
@@ -241,60 +257,97 @@ func rooms():
 			a.hud.overview.pressed.emit()
 			var piece = a.game.current_stackable
 			var axis = a.game.Faces.preferred_axis(piece)
-			piece.global_transform = Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(9,3,0))
-			piece.sync_manual_transform()
-			a.game._request_drop()
+			place_fixture(piece, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(9,3,0)))
+			await press_space(a)
 			await wait_until(func():return not race.busy and not race.waiting_ack and race.fallen.size()==1,"miss")
 			assert(a.game.current_stackable == null)
 			assert("2 lives" in a.hud.detail.text)
 			assert(race.waiting.has(piece))
-			race.select(piece)
+			if mode == 2:
+				a.hud.overview.pressed.emit()
+				await process_frame
+				await click_at(a,a.game.camera.unproject_position(race.view.models.values()[0].global_position))
+				assert(race.waiting.has(piece) and not a.game.current_stackable)
+				a.hud.overview.pressed.emit()
+				await process_frame
+			await pick_item(a,piece)
 			await wait_until(func():return not race.lifting,"recovery")
 			assert(a.game.current_stackable==piece)
-			piece.global_transform = Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0))
-			piece.sync_manual_transform()
-			a.game._request_drop()
+			place_fixture(piece, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0)))
+			await press_space(a)
 			await wait_until(func():return "1" in a.hud.detail.text.left(1),"restack",6)
 			assert(race.fallen.is_empty())
 			if mode == 2:
 				assert(a.game.stackable_objects.size()==2 and b.game.stackable_objects.size()==1)
 				var pending = a.game.current_stackable
+				# A small disturbance must not consume a life or park the next draw.
+				piece.sleeping = false
+				piece.linear_velocity = Vector3.UP * 0.12
+				await create_timer(0.65).timeout
+				await wait_until(func():return not race.changing and not race.waiting_ack,"temporary motion")
+				assert(race.fallen.is_empty() and pending == a.game.current_stackable)
+				assert("2 lives" in a.hud.detail.text)
 				# Topple the foundation after the successor is already held.
 				piece.sleeping = false
 				piece.apply_central_impulse(Vector3.RIGHT*piece.mass*11)
 				await wait_until(func():return not race.busy and not race.waiting_ack and race.fallen.has(piece),"delayed collapse",10)
 				assert(race.parked == pending and not pending.visible and not a.game.current_stackable)
-				race.select(piece)
+				await pick_item(a,piece)
 				await wait_until(func():return not race.lifting,"second recovery")
-				piece.global_transform = Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0))
-				piece.sync_manual_transform()
-				a.game._request_drop()
+				place_fixture(piece, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0)))
+				await press_space(a)
 				await wait_until(func():return not race.waiting_ack and a.game.current_stackable==pending,"parked piece",8)
 				assert(pending.visible and a.game.stackable_objects.size()==2)
 				assert("1 life" in a.hud.detail.text)
 			else:
 				assert(a.game.stackable_objects.size()==20)
+				await wait_until(func():return not race.waiting_ack,"inventory ack")
+				await pick_item(a,a.game.stackable_objects[12])
+				assert(a.game.current_stackable != piece)
 		else:
 			await capture(a,a.mode+"-hud.png")
 			var opening = a.game.current_stackable
 			var axis = a.game.Faces.preferred_axis(opening)
-			opening.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
-			a.game._request_drop()
+			if mode == 3:
+				place_fixture(opening, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,6,0)))
+			else:
+				opening.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
+			await press_space(a)
 			await wait_until(func():return a.revision==1 and b.revision==1,"first turn",18)
 			assert(b.game.local_turn)
-			var before = b.game.stackable_objects[0].global_transform
-			b.game.current_stackable.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
-			b.game._request_drop()
+			if mode == 3:
+				assert(b.responsible == a.pid and not b.game.stackable_objects[0].sleeping)
+				assert(b.game.stackable_objects[0].position.y > 3)
+			var miss = b.game.current_stackable
+			if mode == 3:
+				place_fixture(miss, Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
+			else:
+				miss.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
+			await press_space(b)
 			if mode==3:
-				await wait_until(func():return group.all(func(p):return p.revision==2),"restore",10)
-				await create_timer(0.15).timeout
-				for player in group:
-					assert(player.game.stackable_objects.size()==2)
-					assert(player.game.stackable_objects[0].global_transform.is_equal_approx(before))
-				assert(group[2].game.local_turn)
-				var last = group[2].game
-				last.current_stackable.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(-12,5,0)))
-				last._request_drop()
+				await wait_until(func():return group.all(func(p):return p.revision==2),"rapid release")
+				var current = group[2%group.size()]
+				assert(current.game.local_turn and current.responsible == b.pid)
+				if group.size() > 2:
+					var held = current.game.current_stackable
+					place_fixture(held, Transform3D(held.basis, Vector3(5,10,0)))
+					var name_before = held.piece_name
+					await wait_until(func():return group.all(func(p):return p.revision==3),"restore",10)
+					for player in group:
+						assert(player.game.stackable_objects.size()==2)
+						assert(player.game.stackable_objects[0].multiplayer_piece_index == 1)
+						assert(player.responsible == a.pid)
+						assert(player.game.current_stackable.piece_name == name_before)
+						assert(player.game.current_stackable.position.is_equal_approx(Vector3(5,10,0)))
+					assert(current.game.local_turn)
+					for i in range(2,group.size()):
+						var player = group[i]
+						await wait_until(func():return player.game.local_turn,"next survivor")
+						var last = player.game.current_stackable
+						place_fixture(last, Transform3D(last.basis, Vector3(-12,5,0)))
+						await press_space(player)
+						if i+1 < group.size():
+							await wait_until(func():return a.revision==5,"second restoration")
 				await wait_until(func():return group.all(func(p):return p.phase=="finished"),"last survivor",10)
 				for player in group:
 					assert("Winner: Tester0" in player.heading.text)
@@ -306,3 +359,119 @@ func rooms():
 		for player in group:
 			player.leave()
 		await create_timer(0.3).timeout
+
+func click_at(player, point: Vector2):
+	var vp = player.game.get_viewport()
+	vp.notify_mouse_entered()
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	vp.push_input(motion,true)
+	for pressed in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = point
+		event.global_position = point
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		vp.push_input(event,true)
+		await process_frame
+
+
+func pick_item(player, piece):
+	var board = player.game
+	var point = board.camera.unproject_position(piece.global_position)
+	await click_at(player,point)
+	if board.current_stackable != piece:
+		var start = board.camera.project_ray_origin(point)
+		var hit = board.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start,start+board.camera.project_ray_normal(point)*200,3))
+		print("Pick failed ",player.mode," ",point," hit ",hit.collider.get_path() if hit else "none")
+		quit(1)
+		return
+	await wait_until(func():return not board.terrain.lifting,"input pickup")
+	var before = piece.position
+	var basis = piece.basis
+	Input.action_press("rotate_object_right")
+	Input.action_press("move_right")
+	for frame in 5:
+		await physics_frame
+	Input.action_release("move_right")
+	Input.action_release("rotate_object_right")
+	assert(piece.position.x > before.x and not piece.basis.is_equal_approx(basis))
+
+func press_space(player):
+	# Input is global in a single engine. Route the key to one client.
+	var others := []
+	for client in clients:
+		if client != player and is_instance_valid(client.game):
+			var piece = client.game.current_stackable
+			if is_instance_valid(piece) and piece.is_physics_processing():
+				others.append(piece)
+				piece.set_physics_process(false)
+	var held = player.game.current_stackable
+	for pressed in [true, false]:
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_SPACE
+		key.keycode = KEY_SPACE
+		key.pressed = pressed
+		Input.parse_input_event(key)
+		await physics_frame
+		await physics_frame
+	for piece in others:
+		if is_instance_valid(piece):
+			piece.set_physics_process(true)
+	assert(not is_instance_valid(held) or held.is_dropped or not held.input_enabled)
+
+# Teleport test fixtures with the static mode so no stale kinematic target
+# overwrites the starting pose before the next real input event.
+func place_fixture(piece, pose: Transform3D):
+	var mode = piece.freeze_mode
+	piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	piece.global_transform = pose
+	piece.sync_manual_transform()
+	piece.freeze_mode = mode
+
+# Exercise a real swept impact on a repeatable two-block tower. Capture
+# outgoing events separately from the protocol tests that replay this case.
+class ImpactClient extends "res://frontend/multiplayer/arena.gd":
+	var messages := []
+	func _ready():
+		pass
+	func send(data: Dictionary):
+		messages.append(data)
+
+
+func check_controlled_impact():
+	var client = ImpactClient.new()
+	root.add_child(client)
+	client.mode = "survival"
+	client.phase = "playing"
+	var board = preload("res://main.tscn").instantiate()
+	client.game = board
+	root.add_child(board)
+	board.network_round = true
+	board.tower_lost.connect(client._lost)
+	var tower := []
+	for i in 2:
+		tower.append({"id":i+1,"piece":"native:Cube","pose":{
+			"origin":[0,1.35+i*2.7,0],"quaternion":[0,0,0,1],
+			"basis":[1,0,0,0,1,0,0,0,1],"sleeping":true,
+			"linear":[0,0,0],"angular":[0,0,0]}})
+	board.begin_shared(tower,"native:Cube",true,client)
+	var controlled = board.current_stackable
+	controlled.controlled_impulse.connect(client._impact)
+	place_fixture(controlled,Transform3D(Basis.IDENTITY,Vector3(-3.2,4.45,0)))
+	await create_timer(0.15).timeout
+	assert(client.impacted.is_empty())
+	Input.action_press("move_right")
+	for i in 100:
+		await physics_frame
+		if board.game_over:
+			break
+	Input.action_release("move_right")
+	await wait_until(func():return board.game_over,"controlled collision did not topple the tower",4)
+	assert(not controlled.is_dropped)
+	assert(client.messages.any(func(m):return m.action=="impact" and m.id==2))
+	assert(client.messages.back().action=="lost" and client.messages.back().affected==2)
+	print("Controlled collision passed")
+	client.queue_free()
+	board.queue_free()
+	await process_frame

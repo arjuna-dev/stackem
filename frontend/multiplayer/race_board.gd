@@ -87,7 +87,7 @@ func accept(state: Dictionary, me: Dictionary) -> void:
 			# The server may issue the next piece just as a late collapse
 			# starts locally. Keep its index reserved until recovery.
 			pending_spawn = entry
-	if not pending_spawn.is_empty() and fallen.is_empty() and me.fallen == 0 and not busy and me.lives > 0 and int(me.seq) == seq:
+	if not pending_spawn.is_empty() and not changing and not game.current_stackable and fallen.is_empty() and me.fallen == 0 and not busy and me.lives > 0 and int(me.seq) == seq:
 		game.piece_queue.append(pending_spawn.piece)
 		_spawn(pending_spawn.piece,int(pending_spawn.id))
 		pending_spawn = {}
@@ -150,6 +150,18 @@ func _control(piece, lift: bool) -> void:
 	_event("pick",piece)
 
 
+# The camera is outside the containment walls, including in arena view.
+# Exclude only those walls from the ray, keeping physical collisions intact.
+func inventory_at(screen: Vector2):
+	var start: Vector3 = game.camera.project_ray_origin(screen)
+	var end: Vector3 = start + game.camera.project_ray_normal(screen) * game.camera.far
+	var query := PhysicsRayQueryParameters3D.create(start, end, 3, view.walls)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit and waiting.has(hit.collider):
+		return hit.collider
+	return null
+
+
 func select(piece) -> void:
 	if busy or changing or eliminated or waiting_ack or game.current_stackable or not waiting.has(piece):
 		return
@@ -209,6 +221,16 @@ func _fall(piece) -> void:
 	_event("fall",piece)
 
 
+# Contact-monitor lists can lag a lift or separation by a physics tick.
+func _touching(piece, surface) -> bool:
+	var state := PhysicsServer3D.body_get_direct_state(piece.get_rid())
+	if state:
+		for i in state.get_contact_count():
+			if state.get_contact_collider(i) == surface.get_rid():
+				return true
+	return false
+
+
 func _physics_process(delta: float) -> void:
 	if not game:
 		return
@@ -235,7 +257,8 @@ func _physics_process(delta: float) -> void:
 			continue
 		var contacts = piece.get_colliding_bodies()
 		piece.continuous_cd = contacts.is_empty() and piece.linear_velocity.length()*delta > game.SOLO_CCD_STEP
-		if contacts.has(floor_body) or (piece != base and contacts.has(pads[0])):
+		if (contacts.has(floor_body) and _touching(piece, floor_body)) or (
+				piece != base and contacts.has(pads[0]) and _touching(piece, pads[0])):
 			_fall(piece)
 		if not piece.sleeping and (piece.linear_velocity.length() > 0.06 or piece.angular_velocity.length() > 0.06):
 			still = false
@@ -245,7 +268,7 @@ func _physics_process(delta: float) -> void:
 		changing = true
 		quiet = 0
 		_event("moving")
-	if not (busy or changing) or (in_flight and not in_flight.has_contacted):
+	if not (busy or changing) or (in_flight and not in_flight.has_contacted and not in_flight.sleeping):
 		return
 	quiet = quiet + delta if still else 0.0
 	if quiet < 0.42:
@@ -262,16 +285,21 @@ func _physics_process(delta: float) -> void:
 			if other is RigidBody3D and other.is_dropped and not fallen.has(other) and not supported.has(other):
 				supported[other] = true
 				queue.append(other)
-	height = 0
+	var settled_height := 0
 	for piece in game.stackable_objects:
 		if piece.is_dropped and not piece.can_sleep:
 			piece.can_sleep = true
 		if not piece.is_dropped or fallen.has(piece):
 			continue
 		if not supported.has(piece):
+			# A gap in the contact graph alone is not a floor impact.
+			# A moving or temporarily propped piece still needs validation.
+			if not piece.sleeping or game.current_stackable:
+				return
 			_fall(piece)
 			return
-		height = maxi(height,roundi((piece.get_world_top_y()-PAD_HEIGHT)*100))
+		settled_height = maxi(settled_height,roundi((piece.get_world_top_y()-PAD_HEIGHT)*100))
+	height = settled_height
 	view.publish(room)
 	_event("rest",null,{"height":height,"count":supported.size()})
 	waiting_ack = true

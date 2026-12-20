@@ -13,6 +13,7 @@ var turtle_animation: Node2D
 var network_round := false
 var competitive := false
 var local_turn := false
+var loss_piece: RigidBody3D
 var round_locked := false
 const Solo = preload("res://scripts/solo_infinite.gd")
 const Faces = preload("res://scripts/infinite_faces.gd")
@@ -674,7 +675,7 @@ func _cleanup_fallen_objects() -> void:
 			if _is_infinite() and stackable.freeze:
 				continue
 			if (network_round or not multiplayer_active) and not game_over:
-				_fail_local_game("The piece missed the platform.")
+				_fail_local_game("The piece missed the platform.", stackable)
 			stackable_objects.erase(stackable)
 			stackable.queue_free()
 
@@ -1229,7 +1230,7 @@ func _race_contact(body: Node) -> void:
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
 	if (multiplayer_active and not network_round) or game_over or campaign_completed or (not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped))):
 		return
-	_fail_local_game("A piece touched the platform." if _is_infinite() else "%s touched the platform." % piece.piece_name)
+	_fail_local_game("A piece touched the platform." if _is_infinite() else "%s touched the platform." % piece.piece_name, piece)
 
 
 func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3D = null, contact_position = null) -> void:
@@ -1259,6 +1260,7 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 	$GameHUD/ResultPanel/Content/Message.text = reason + "\n" + rule
 	if local_mode == "infinite":
 		$GameHUD/ResultPanel/Content/Message.text += "\nFinal height %.2f m" % (best_height / 100.0)
+	loss_piece = piece
 	tower_lost.emit(reason)
 	if network_round:
 		return
@@ -1286,9 +1288,11 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 		var placed = create_stackable_object(false)
 		placed.set_downloaded_model(_native_model())
 		placed.global_transform = _dictionary_to_transform(body.pose)
-		if not coop and body.pose.has("basis"):
-			var b = body.pose.basis
-			placed.global_basis = Basis(Vector3(b[0],b[1],b[2]),Vector3(b[3],b[4],b[5]),Vector3(b[6],b[7],b[8]))
+		if not coop:
+			placed.multiplayer_piece_index = int(body.id)
+			if body.pose.has("basis"):
+				var b = body.pose.basis
+				placed.global_basis = Basis(Vector3(b[0],b[1],b[2]),Vector3(b[3],b[4],b[5]),Vector3(b[6],b[7],b[8]))
 			preload("res://scripts/playtest.gd").apply_defaults(placed, Solo.FRICTION)
 		placed.sync_manual_transform()
 		if coop:
@@ -1297,9 +1301,18 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 			else:
 				_apply_infinite_defaults(placed)
 		placed.commit_drop()
-		placed.sleeping = true
-	if not coop:
-		run.restore_sleep(self)
+		if coop:
+			placed.sleeping = true
+		elif active:
+			placed.linear_velocity = Vector3(body.pose.linear[0],body.pose.linear[1],body.pose.linear[2])
+			placed.angular_velocity = Vector3(body.pose.angular[0],body.pose.angular[1],body.pose.angular[2])
+			placed.sleeping = body.pose.sleeping
+			if placed.sleeping:
+				placed.load_pose = placed.global_transform
+				placed.restore_until = Engine.get_physics_frames() + 2
+		else:
+			# Only the turn owner simulates. Other clients follow its live frames.
+			placed.freeze = true
 	dropped_count = total if coop and total >= 0 else tower.size()
 	if infinite_together:
 		run.settle(self, dropped_count)
@@ -1314,6 +1327,9 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 	current_stackable.set_input_enabled(active)
 	if not coop:
 		preload("res://scripts/playtest.gd").apply_defaults(current_stackable, Solo.FRICTION)
+		# Reuse swept manipulation and impulse reporting for the held piece.
+		current_stackable.solo_experiment = true
+		current_stackable.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		current_stackable.dropped.connect(_clear_loaded_rest)
 	current_stackable.dropped.connect(func(): dropped_count += 1)
 
