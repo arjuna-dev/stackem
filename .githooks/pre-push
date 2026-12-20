@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Test each outgoing commit in isolation from unstaged edits and player saves."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+def main():
+    commits = set()
+    for line in sys.stdin:
+        _, oid, _, _ = line.split()
+        if oid.strip("0"):
+            commits.add(git("rev-parse", "--verify", oid + "^{commit}"))
+    if not commits:
+        return
+    env = os.environ.copy()
+    for key in git("rev-parse", "--local-env-vars").splitlines():
+        env.pop(key, None)
+    for commit in sorted(commits):
+        print("Checking gameplay for", commit[:10], flush=True)
+        with tempfile.TemporaryDirectory(prefix="stackem-push-") as tmp:
+            project = Path(tmp) / "game"
+            # A local clone gives the console its file list without switching branches.
+            subprocess.run(["git", "clone", "--quiet", "--no-checkout", "--local",
+                            git("rev-parse", "--show-toplevel"), str(project)], env=env, check=True)
+
+            def run(*args):
+                subprocess.run(args, cwd=project, env=env, stdin=subprocess.DEVNULL, check=True)
+
+            run("git", "checkout", "--quiet", "--detach", commit)
+            runner = project / "scripts/dev_console.py"
+            if not runner.exists() or "--full" not in runner.read_text():
+                sys.exit("Push blocked. This commit needs the full gameplay runner.")
+            try:
+                run(env.get("GODOT", "godot"), "--headless", "--import", "--quiet")
+                run(sys.executable, "scripts/dev_console.py", "--full")
+            finally:
+                report = project / ".console"
+                if report.is_dir():
+                    shutil.copytree(report, Path(".console") / "push" / commit, dirs_exist_ok=True)
+                    print("Push report:", Path(".console/push") / commit / "tests.html")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Push blocked. {error}")

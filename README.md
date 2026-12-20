@@ -123,6 +123,22 @@ left untouched. Room state lasts for the active match. To reload changed
 modules or repair paths after moving the project, run
 `docker compose up -d --force-recreate --no-deps nakama` with PostgreSQL running.
 
+## Local push checks
+
+Install the hook once per clone from the project root. Run the same command
+after updating the hook. Check for an existing custom hook before replacing it.
+
+```sh
+install -m 755 .githooks/pre-push "$(git rev-parse --git-path hooks)/pre-push"
+```
+
+Every push runs the full gameplay suite for each distinct outgoing branch or
+tag tip in a temporary local clone. Deleting a branch needs no test. The hook
+blocks pushes if the commit lacks the full runner, a tool is missing, or a
+check fails or skips. It takes several minutes and needs Docker Desktop,
+Godot 4.8, Python 3, Node 22 and a display. See the report under
+`.console/push/<commit>/tests.html`. Local hooks only apply where installed.
+
 ## Testing gameplay
 
 On a fresh checkout, run `godot --headless --import` once with Godot 4.8.
