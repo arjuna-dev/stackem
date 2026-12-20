@@ -108,12 +108,12 @@ func _write(envelope: Dictionary) -> void:
 
 
 func _dispatch(data: Dictionary) -> void:
-	if data.action in ["create","join","score","scores"]:
+	if data.action in ["create","join","score","scores","limits"]:
 		_write({"rpc":{"id":"stackem_arena","payload":JSON.stringify(data)}})
 	elif data.action == "leave":
 		reset()
 	elif not match_id.is_empty():
-		var encoded := Marshalls.raw_to_base64(JSON.stringify(data).to_utf8_buffer())
+		var encoded := Marshalls.raw_to_base64(JSON.stringify(data,"",true,true).to_utf8_buffer())
 		_write({"match_data_send":{"match_id":match_id,"op_code":1,"data":encoded,"reliable":true}})
 
 

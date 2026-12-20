@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_replay_capture(self):
+        self.run_validator("run_replay", "Replay capture passed")
+
     def test_connection_check(self):
         self.run_validator("connection", "Connection check passed")
 

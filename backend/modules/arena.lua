@@ -25,11 +25,14 @@ local function error_event(message)
   return nk.json_encode({event="error", message=message})
 end
 
+local MIN, MAX = 2, 4
 local modes = {coop=true, survival=true, pieces=true, height=true}
 local function arena_rpc(ctx, payload)
   if not ctx.user_id or ctx.user_id == "" then return error_event("Sign in first.") end
   local req = nk.json_decode(payload)
-  if req.action == "scores" then
+  if req.action == "limits" then
+    return nk.json_encode({event="limits",minimum=MIN,maximum=MAX})
+  elseif req.action == "scores" then
     local records = nk.leaderboard_records_list(board, nil, 10, "")
     return nk.json_encode({event="scores", records=records})
   elseif req.action == "score" and integer(req.height,5999400) and req.height > 0 then
@@ -37,7 +40,9 @@ local function arena_rpc(ctx, payload)
     return nk.json_encode({event="saved",height=req.height})
   elseif req.action == "create" and modes[req.mode] then
     local code = nk.uuid_v4():sub(1,8):upper()
-    local id = nk.match_create("arena", {mode=req.mode,code=code,host=ctx.user_id})
+    local capacity = req.capacity or MAX
+    if not integer(capacity,MAX) or capacity < MIN then return error_event("Invalid room size.") end
+    local id = nk.match_create("arena", {mode=req.mode,code=code,host=ctx.user_id,capacity=capacity})
     nk.storage_write({{collection="arena_codes",key=code,value={id=id},version="*",permission_read=0,permission_write=0}})
     return nk.json_encode({event="room",match_id=id})
   elseif req.action == "join" and type(req.code) == "string" then
@@ -106,103 +111,242 @@ local function send(d, msg, target)
   d.broadcast_message(1,nk.json_encode(msg),target)
 end
 
-local function update(s,d,extra)
-  local msg = extra or {}
+local function can_start(s)
+  if #s.players < MIN or next(s.joining) then return false end
+  for _,p in ipairs(s.players) do if not p.ready then return false end end
+  return true
+end
+
+local function update(s,d,msg)
+  msg = msg or {}
   msg.event, msg.players, msg.phase = "state", s.players, s.phase
   msg.turn, msg.seconds, msg.revision = s.turn, s.seconds, s.revision
-  msg.best, msg.result = s.best, s.result
+  msg.best, msg.result, msg.pending = s.best, s.result, s.pending
+  if s.collapse then msg.collapse = true end
   msg.settled_count, msg.origin_y, msg.elite_at = s.count, s.origin, s.elite
+  msg.capacity, msg.can_start = s.capacity, s.phase == "lobby" and can_start(s)
   send(d,msg)
 end
 
 local function alive(s)
-  local players = {}
+  local active = {}
   for _,p in ipairs(s.players) do
-    if p.lives > 0 then table.insert(players,p) end
+    if p.lives > 0 then table.insert(active,p) end
   end
-  return players
+  return active
 end
 
 local function finish(s,d,result)
-  s.phase, s.result = "finished", result
+  s.phase,s.result = "finished",result
   update(s,d)
 end
 
 local function rank(s,d)
-  local players = alive(s)
-  if #players == 0 then players = s.players end
-  local top, winners = -1, {}
-  for _,p in ipairs(players) do
-    local score = p.height
-    if s.mode == "pieces" then score = p.count * 12001 + score end
-    if score > top then top, winners = score, {} end
-    if score == top then table.insert(winners,p.name) end
+  local candidates = alive(s)
+  local peak = s.mode == "pieces" or #candidates == 0
+  if #candidates == 0 then candidates = s.players end
+  local best, count, winners = -1,-1,{}
+  for _,p in ipairs(candidates) do
+    local height = peak and p.peak or p.height
+    local pieces = peak and p.best_count or p.count
+    if height > best or (height == best and pieces > count) then
+      best,count,winners = height,pieces,{}
+    end
+    if height == best and pieces == count then table.insert(winners,p.name) end
   end
-  finish(s,d,(#winners == 1 and "Winner: " or "Tie: ") .. table.concat(winners,", "))
+  finish(s,d,(#winners == 1 and "Winner: " or "Draw: ") .. table.concat(winners,", "))
 end
 
-local basic = {"Cube","Rectangular slab","Octagonal prism","Cylinder","Hexagonal prism",
-               "Decagonal prism","Pentagonal prism","Triangular prism","Beam","Brick"}
 local function clear_code(s)
-  if s.phase == "lobby" then
-    nk.storage_delete({{collection="arena_codes",key=s.code}})
+  if s.phase == "lobby" then nk.storage_delete({{collection="arena_codes",key=s.code}}) end
+end
+
+-- Generate once per index, never from an individual player's geometry.
+local function shape(s,index)
+  if not s.order[index] then
+    local tier = tiers[math.random(math.min(#tiers,2+math.floor(index/4)))]
+    s.order[index] = "native:" .. tier.pieces[math.random(#tier.pieces)]
+  end
+  return s.order[index]
+end
+
+local function arm_turn(s)
+  s.pending,s.preview,s.deadline,s.seconds = false,nil,nil,0
+  if s.mode == "survival" then
+    s.seconds = 30
+    -- Start on the first control acknowledgement. Bound any missing
+    -- acknowledgement so a silent client cannot extend a turn indefinitely.
+    s.awaiting_control = true
+    s.deadline = nk.time()+32000
   end
 end
 
 local function start(s,d,sender)
-  if s.mode ~= "coop" and #s.players < 2 then
-    return send(d,{event="error",message="Wait for another player."},{sender})
+  if not can_start(s) then
+    return send(d,{event="error",message="At least two players, everyone ready."},{sender})
   end
   clear_code(s)
   s.phase = "playing"
+  s.started = nk.time()
   d.match_label_update("")
   if s.race then
-    for i=1,20 do
-      local j = math.random(i)
-      s.order[i] = s.order[j]
-      s.order[j] = "native:" .. basic[(i-1)%10+1]
+    local sprint = s.mode == "pieces"
+    for i=1,sprint and 20 or 1 do shape(s,i) end
+    for _,p in ipairs(s.players) do
+      p.issued = #s.order
+      s.boards[p.id] = {items={},frame=0,poses={},event=false}
+      for i=1,p.issued do s.boards[p.id].items[i]="new" end
     end
-    s.deadline, s.seconds = nk.time()+120000, 120
+    s.seconds = sprint and 180 or 120
+    s.deadline = nk.time()+1000*s.seconds
   else
     s.turn = sender.user_id
     next_piece(s,1)
+    arm_turn(s)
   end
-  update(s,d,{start=true,order=s.order})
+  update(s,d,{start=true,order=s.order,seed=s.seed})
+end
+
+-- Only pose deltas are relayed. The client cannot supply the owner, asset
+-- or sequence. Reliable ordered transport and monotonic frames prevent rewind.
+local function motion(s,d,p,b,m)
+  if not integer(m.frame,1e9) or m.frame <= b.frame or type(m.changes) ~= "table"
+      or #m.changes > p.issued then return end
+  local changes = {}
+  for _,v in ipairs(m.changes) do
+    if type(v) ~= "table" or not integer(v.id,p.issued) or v.id < 1 then return end
+    local value = pose(v)
+    if not value or math.abs(value.origin[1]) > 22 or math.abs(value.origin[3]) > 22 then return end
+    value.id,value.physics = v.id,nil
+    if v.parked == true then value.parked = true end
+    table.insert(changes,value)
+  end
+  b.frame = m.frame
+  for _,v in ipairs(changes) do b.poses[v.id] = v end
+  if #changes > 0 then send(d,{event="motion",owner=p.id,frame=m.frame,changes=changes}) end
 end
 
 local function race(s,d,p,m)
-  if m.attempt ~= p.attempt then return end
-  if m.action == "lost" then
-    p.lives,p.attempt,p.current = p.lives-1,p.attempt+1,0
-    if #alive(s) == 0 then return rank(s,d) end
-  elseif m.action == "settled" and m.count == p.current+1 and integer(m.height,m.count*600) then
-    p.current,p.count,p.height = m.count,math.max(p.count,m.count),math.max(p.height,m.height)
-    if s.mode == "pieces" and m.count == 20 then
-      return finish(s,d,"Winner: " .. p.name .. " stacked all 20 pieces")
+  local b = s.boards[p.id]
+  if m.action == "motion" then return motion(s,d,p,b,m) end
+  if m.seq ~= p.seq+1 then return end
+  local id = m.id
+  local item = integer(id,p.issued) and b.items[id]
+  local extra = {}
+  if m.action == "pick" then
+    if b.held or b.flight or b.event or (item ~= "new" and item ~= "fallen") then return end
+    if s.mode == "height" and p.fallen > 0 and item == "new" then return end
+    b.held = id
+  elseif m.action == "release" then
+    if not item or b.held ~= id or b.flight or b.event then return end
+    b.held,b.flight = nil,id
+    b.items[id] = "air"
+  elseif m.action == "moving" then
+    if b.unstable or p.count == 0 or b.event then return end
+    b.unstable = true
+    p.height,p.count = 0,0
+  elseif m.action == "fall" then
+    if item ~= "stack" and item ~= "air" then return end
+    if not b.event then
+      p.lives = p.lives-1
+      b.event = true
+      -- The unplayed piece is parked until recovery. It remains issued.
+      b.held = nil
+    end
+    if id == b.flight then b.flight = nil end
+    b.items[id] = "fallen"
+    p.height,p.count = 0,0
+  elseif m.action == "rest" then
+    if not b.flight and not b.event and not b.unstable then return end
+    local count,max_y,min_y = 0,0,math.huge
+    for i,state in ipairs(b.items) do
+      if state == "stack" or state == "air" then
+        local v = b.poses[i]
+        if not v or v.parked or v.origin[2] < 0.30 then return end
+        max_y = math.max(max_y,v.origin[2])
+        min_y = math.min(min_y,v.origin[2])
+        count = count+1
+      end
+    end
+    -- Every valid addition needs a quiet interval on the client. Allow
+    -- packet bunching, but reject an entire tower reported in one tick.
+    if count > 1 + math.floor((nk.time()-s.started)/350) or
+       (count > 0 and min_y > 3.4) then return end
+    if not integer(m.height,count*600) or m.count ~= count or
+       (count > 0 and (m.height < max_y*100-33 or m.height > max_y*100+300)) then return end
+    if b.flight then b.items[b.flight] = "stack" end
+    b.flight,b.event,b.unstable = nil,false,false
+    p.count,p.height = count,m.height
+    p.peak,p.best_count = math.max(p.peak,p.height),math.max(p.best_count,count)
+    if s.mode == "height" and count == p.issued and not b.held then
+      p.issued = p.issued+1
+      b.items[p.issued] = "new"
+      extra.spawn = {owner=p.id,id=p.issued,piece=shape(s,p.issued)}
     end
   else return end
-  update(s,d)
+  p.seq,p.fallen = m.seq,0
+  for _,state in ipairs(b.items) do if state == "fallen" then p.fallen = p.fallen+1 end end
+  if s.mode == "pieces" and p.count == 20 then
+    return finish(s,d,"Winner: "..p.name.." stacked all 20 pieces")
+  end
+  if #alive(s) == 0 then return rank(s,d) end
+  update(s,d,extra)
+end
+
+local function advance(s,d,index)
+  for i=1,#s.players do
+    local candidate = s.players[(index+i-1)%#s.players+1]
+    if candidate.lives > 0 then s.turn = candidate.id break end
+  end
+  s.revision = s.revision+1
+  next_piece(s,s.support or 1)
+  arm_turn(s)
+  update(s,d,{order=s.order,tower=s.tower})
+end
+
+local function release(s,d,value)
+  s.pending,s.deadline = true,nil
+  update(s,d,{drop=value})
+end
+
+-- Exact sleeping bases are sent alongside quaternions. Do not accept scale,
+-- shear, reflections or a different orientation from the reported quaternion.
+local function valid_basis(b,q)
+  if not vector(b,9) then return false end
+  local x,y,z,w = q[1],q[2],q[3],q[4]
+  local expected = {1-2*(y*y+z*z), 2*(x*y+w*z), 2*(x*z-w*y),
+                    2*(x*y-w*z), 1-2*(x*x+z*z), 2*(y*z+w*x),
+                    2*(x*z+w*y), 2*(y*z-w*x), 1-2*(x*x+y*y)}
+  for i=1,9 do if math.abs(b[i]-expected[i]) > 0.0001 then return false end end
+  return true
 end
 
 local function shared(s,d,p,index,m)
   if s.turn ~= p.id or m.revision ~= s.revision then return end
-  if m.action == "drop" and not s.pending then
-    local drop = pose(m.pose)
-    if drop then
-      s.pending = true
-      update(s,d,{drop=drop})
+  local coop = s.mode == "coop"
+  if not s.pending then
+    if m.action ~= "drop" and m.action ~= "preview" then return end
+    local value = pose(m.pose)
+    if not value then return end
+    if not coop then value.physics = nil end
+    if m.action == "drop" then return release(s,d,value) end
+    if s.awaiting_control then
+      s.awaiting_control = false
+      s.deadline = math.min(s.deadline,nk.time()+30000)
     end
+    s.preview = value
+    send(d,{event="preview",revision=s.revision,pose=value})
     return
   end
-  if not s.pending then return end
-  local coop, support = s.mode == "coop", 1
   if m.action == "lost" then
     if coop then return finish(s,d,string.format("Team best: %.2f m",s.best/100)) end
-    p.lives,s.tower = p.lives-1,{}
+    -- No mutation of the last accepted snapshot on a failed turn.
+    p.lives = 0
+    s.collapse = #alive(s) == 1
     local remaining = alive(s)
-    if #remaining == 1 then return finish(s,d,"Winner: " .. remaining[1].name) end
+    if #remaining == 1 then return finish(s,d,"Winner: "..remaining[1].name) end
   elseif m.action == "settled" then
-    local count = coop and s.count+1 or #s.tower+1
+    local count = s.count+1
     local expected = coop and math.min(count,40) or count
     if type(m.poses) ~= "table" or #m.poses ~= expected or not integer(m.height,count*600) then return end
     local tower = {}
@@ -210,96 +354,122 @@ local function shared(s,d,p,index,m)
     for i=1,expected do
       local value = pose(m.poses[i])
       if not value then return end
+      if not coop then
+        value.physics = nil
+        if not valid_basis(m.poses[i].basis,value.quaternion) then return end
+        if value.origin[2] < 0 or value.origin[2] > count*6 then return end
+        value.basis = m.poses[i].basis
+      end
       tower[i] = {pose=value,piece=i == expected and s.order[1] or s.tower[i+offset].piece}
     end
     if coop then
-      local origin = m.origin_y or 0
-      support = m.support or 1
+      local origin,support = m.origin_y or 0,m.support or 1
       if origin ~= s.origin and origin ~= s.origin+32 then return end
       if type(support) ~= "number" or support < 0 or support > 4 then return end
-      s.origin,s.count = origin,count
+      s.origin,s.support = origin,support
     end
-    s.tower,s.best = tower,math.max(s.best,m.height)
+    s.tower,s.best,s.count = tower,coop and math.max(s.best,m.height) or m.height,count
     if coop and s.best == 133700 and s.elite == 0 then s.elite = count end
     if coop and s.best >= 999900 then
       return finish(s,d,string.format("9,999 m · Tower complete! Team best: %.2f m",s.best/100))
     end
   else return end
-  for i=1,#s.players do
-    local candidate = s.players[(index+i-1)%#s.players+1]
-    if candidate.lives > 0 then s.turn = candidate.id break end
-  end
-  s.pending,s.revision = false,s.revision+1
-  next_piece(s,support)
-  update(s,d,{order=s.order,tower=s.tower})
+  advance(s,d,index)
 end
 
 local arena = {}
 function arena.match_init(_,params)
   local mode = params.mode
-  return {mode=mode,code=params.code,host=params.host,players={},names={},sessions={},
+  return {mode=mode,code=params.code,host=params.host,players={},joining={},sessions={},
           phase="lobby",turn="",seconds=0,revision=0,best=0,result="",count=0,origin=0,
-          elite=0,order={},tower={},race=mode=="pieces" or mode=="height"}, 10, "stackem:" .. params.code
+          capacity=params.capacity,boards={},seed=math.random(1000000000),
+          elite=0,order={},tower={},race=mode=="pieces" or mode=="height"}, 15, "stackem:" .. params.code
 end
 
 function arena.match_join_attempt(_,d,t,s,p,metadata)
-  if s.phase ~= "lobby" or #s.players >= 4 or s.sessions[p.user_id] or
-      (#s.players == 0 and p.user_id ~= s.host) then
+  local reserved = #s.players
+  for _ in pairs(s.joining) do reserved = reserved+1 end
+  if s.phase ~= "lobby" or reserved >= s.capacity or s.sessions[p.user_id] or s.joining[p.user_id]
+      or (#s.players == 0 and p.user_id ~= s.host) then
     return s,false,"Room unavailable."
   end
-  s.names[p.session_id] = nickname(metadata and metadata.name)
+  s.joining[p.user_id] = {name=nickname(metadata and metadata.name),sid=p.session_id}
   return s,true
 end
 
 function arena.match_join(_,d,t,s,presences)
   for _,p in ipairs(presences) do
-    s.sessions[p.user_id] = p.session_id
-    table.insert(s.players,{id=p.user_id,name=s.names[p.session_id],lives=3,count=0,height=0,current=0,attempt=0})
-    s.names[p.session_id] = nil
-    send(d,{event="joined",id=p.user_id,code=s.code,mode=s.mode},{p})
+    local entry = s.joining[p.user_id]
+    if entry and entry.sid == p.session_id then
+      s.sessions[p.user_id] = p.session_id
+      table.insert(s.players,{id=p.user_id,name=entry.name,lives=s.race and 3 or 1,
+        ready=false,count=0,height=0,best_count=0,peak=0,seq=0,fallen=0})
+      s.joining[p.user_id] = nil
+      send(d,{event="joined",id=p.user_id,code=s.code,mode=s.mode},{p})
+    end
   end
   update(s,d)
   return s
 end
 
 function arena.match_leave(_,d,t,s,presences)
+  local departed
   for _,p in ipairs(presences) do
-    s.sessions[p.user_id] = nil
-    for i,v in ipairs(s.players) do
-      if v.id == p.user_id then table.remove(s.players,i) break end
+    if s.sessions[p.user_id] == p.session_id then
+      s.sessions[p.user_id] = nil
+      for i,v in ipairs(s.players) do
+        if v.id == p.user_id then
+          if s.phase == "lobby" then table.remove(s.players,i)
+          else
+            v.lives,v.left = 0,true
+            if s.turn == v.id then departed = i end
+          end
+          break
+        end
+      end
     end
   end
-  if #s.players == 0 then clear_code(s) return nil end
+  if not next(s.sessions) then clear_code(s) return nil end
   if s.phase == "finished" then return s end
   local active = alive(s)
   if s.phase == "playing" and s.mode == "survival" and #active == 1 then
-    finish(s,d,"Winner: " .. active[1].name)
+    finish(s,d,"Winner: "..active[1].name)
   elseif #active == 0 then rank(s,d)
-  elseif s.turn ~= "" and not s.sessions[s.turn] then
-    s.turn,s.pending,s.revision = active[1].id,false,s.revision+1
-    update(s,d,{order=s.order,tower=s.tower})
+  elseif departed then advance(s,d,departed)
   else update(s,d) end
   return s
 end
 
+local function clock(s,d)
+  if s.phase ~= "playing" or not s.deadline then return end
+  local seconds = math.max(0,math.ceil((s.deadline-nk.time())/1000))
+  if s.awaiting_control and not s.race then seconds = math.min(30,seconds) end
+  if seconds == s.seconds then return end
+  s.seconds = seconds
+  if seconds > 0 then return update(s,d) end
+  if s.race then return rank(s,d) end
+  release(s,d,s.preview or {origin={0,s.best/100+5,0},quaternion={0,0,0,1}})
+end
+
 function arena.match_loop(_,d,t,s,messages)
-  if #s.players == 0 and t > 150 then clear_code(s) return nil end
-  if s.phase == "playing" and s.race then
-    local seconds = math.max(0,math.ceil((s.deadline-nk.time())/1000))
-    if seconds ~= s.seconds then
-      s.seconds = seconds
-      if seconds == 0 then rank(s,d) else update(s,d) end
-    end
-  end
+  if #s.players == 0 and t > 225 then clear_code(s) return nil end
+  clock(s,d)
   for _,msg in ipairs(messages) do
     local ok,m = pcall(nk.json_decode,msg.data)
     local sender = msg.sender
     if ok and type(m) == "table" and msg.op_code == 1 and s.sessions[sender.user_id] == sender.session_id then
       for i,p in ipairs(s.players) do
-        if p.id == sender.user_id and p.lives > 0 then
-          if s.phase == "lobby" and i == 1 and m.action == "start" then start(s,d,sender)
+        if p.id == sender.user_id and (p.lives > 0 or (s.race and m.action=="motion" and not p.left)) then
+          if s.phase == "lobby" then
+            if m.action == "ready" and type(m.ready) == "boolean" then
+              p.ready = m.ready
+              update(s,d)
+            elseif i == 1 and m.action == "start" then start(s,d,sender) end
           elseif s.phase == "playing" then
-            if s.race then race(s,d,p,m) else shared(s,d,p,i,m) end
+            clock(s,d)
+            if s.phase == "playing" then
+              if s.race then race(s,d,p,m) else shared(s,d,p,i,m) end
+            end
           end
         end
       end

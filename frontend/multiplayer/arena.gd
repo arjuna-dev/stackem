@@ -22,13 +22,16 @@ var heading: Label
 var host_button: Button
 var join_button: Button
 var start_button: Button
-var hud: Label
+var ready_button: Button
+var capacity: OptionButton
+var hud
+var preview_elapsed := 0.0
+var preview_pose := Transform3D.IDENTITY
 var mode := ""
 var pid := ""
 var room := ""
 var phase := ""
 var revision := 0
-var attempt := 0
 var game
 var recording
 var order := []
@@ -88,28 +91,15 @@ func _ready() -> void:
 	)
 	nickname.text_changed.connect(_save)
 	endpoint.text_changed.connect(_save)
-	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode}))
+	capacity = OptionButton.new()
+	body.add_child(capacity)
+	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode, "capacity":capacity.get_selected_id()}))
 	code = _field(body, "Enter a friend's room code", "")
 	code.max_length = 8
 	join_button = _button(body, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
+	ready_button = _button(body, "Ready", func(): send({"action":"ready","ready":ready_button.text=="Ready"}))
 	start_button = _button(body, "Start match", func(): send({"action":"start"}))
 	_button(body, "Return to menu", leave)
-	hud = Label.new()
-	hud.theme = panel.theme
-	hud.add_theme_color_override("font_outline_color",Color.BLACK)
-	hud.add_theme_constant_override("outline_size",5)
-	hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hud)
-	hud.anchor_right = 1
-	hud.offset_left = 200
-	hud.offset_right = -200
-	hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hud.anchor_top = 1
-	hud.anchor_bottom = 1
-	hud.offset_top = -88
-	hud.offset_bottom = -5
-	hud.hide()
 	panel.hide()
 	retry_at = Time.get_ticks_msec() + 30000
 
@@ -194,6 +184,11 @@ func open(index: int) -> void:
 	join_button.show()
 	host_button.show()
 	start_button.hide()
+	ready_button.hide()
+	capacity.show()
+	capacity.clear()
+	host_button.disabled = true
+	send({"action":"limits"})
 
 
 func _clear_recording() -> void:
@@ -210,7 +205,7 @@ func leave() -> void:
 	room = ""
 	phase = ""
 	panel.hide()
-	hud.hide()
+	hud = null
 	game = null
 	app._exit_to_menu()
 
@@ -255,7 +250,9 @@ func _offline() -> void:
 			game.queue_free()
 			game = null
 		panel.show()
-		hud.hide()
+		hud = null
+		ready_button.hide()
+		capacity.show()
 		host_button.show()
 		code.show()
 		join_button.show()
@@ -263,13 +260,32 @@ func _offline() -> void:
 	lobby.text = message
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if Time.get_ticks_msec() >= retry_at:
 		_retry_score()
+	if phase != "playing" or not is_instance_valid(game) or not game.local_turn or game.round_locked:
+		return
+	preview_elapsed += delta
+	if preview_elapsed >= 0.08 and game.current_stackable.global_transform != preview_pose:
+		preview_elapsed = 0
+		preview_pose = game.current_stackable.global_transform
+		send({"action":"preview","revision":revision,"pose":game._transform_to_dictionary(preview_pose)})
 
 
 func _receive(data: Dictionary) -> void:
 	match data.get("event",""):
+		"limits":
+			capacity.clear()
+			for n in range(int(data.minimum),int(data.maximum)+1):
+				capacity.add_item("Capacity · %d players" % n,n)
+			capacity.select(capacity.item_count-1)
+			host_button.disabled = false
+		"motion":
+			if phase == "playing" and is_instance_valid(game) and game.competitive and data.owner != pid:
+				game.terrain.view.receive(data)
+		"preview":
+			if phase == "playing" and is_instance_valid(game) and not game.competitive and not game.local_turn and data.revision == revision and not game.current_stackable.is_dropped:
+				game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.pose))
 		"scores":
 			scores_received.emit(data)
 		"saved":
@@ -284,6 +300,7 @@ func _receive(data: Dictionary) -> void:
 			mode = data.mode
 			phase = "lobby"
 			host_button.hide()
+			capacity.hide()
 			join_button.hide()
 			code.hide()
 			heading.text = Modes.online_mode_name(Modes.online_mode_ids().find(mode)) + "   /   " + room
@@ -296,34 +313,34 @@ func _state(data: Dictionary) -> void:
 	phase = data.phase
 	var names = PackedStringArray()
 	var me = {}
-	var active = ""
 	var race = mode in ["pieces","height"]
 	for p in data.players:
 		if p.id == pid:
 			me = p
-		if p.id == data.turn:
-			active = p.name
 		var label = p.name + (" (you)" if p.id == pid else "")
-		if phase != "lobby" and mode != "coop":
-			label += "  %d lives" % int(p.lives)
-			if race:
-				label += "  %d pcs  %.2f m" % [int(p.count),p.height/100.0]
+		if phase == "lobby":
+			label += "  ·  Ready" if p.ready else "  ·  Waiting"
+		elif race:
+			label += "  ·  %d stacked  ·  %.2f m  ·  Peak %.2f m" % [p.count,p.height/100.0,p.peak/100.0]
 		names.append(label)
 	if me.is_empty():
 		return
 	if phase == "lobby":
 		start_button.visible = data.players[0].id == pid
-		lobby.text = "Share the code with friends on this server.\n" + "    /    ".join(names)
+		start_button.disabled = not data.can_start
+		ready_button.show()
+		ready_button.text = "Unready" if me.ready else "Ready"
+		lobby.text = "%d / %d connected  ·  Share the room code with friends.\n" % [names.size(),data.capacity] + "\n".join(names)
 		return
+	ready_button.hide()
+	start_button.hide()
 	if phase == "finished":
-		# Keep the last view for everyone, including ties and shared wins.
 		if is_instance_valid(recording):
-			recording.finish(heading.get_parent(), true)
+			var collapsed: bool = (mode == "coop" and data.best < 999900) or data.get("collapse",false)
+			recording.finish(heading.get_parent(),not collapsed)
 		if mode == "coop":
 			record_result("coop", int(data.get("settled_count",0)), int(data.best))
-		hud.hide()
 		panel.show()
-		start_button.hide()
 		heading.text = data.result
 		lobby.text = "\n".join(names)
 		if is_instance_valid(game):
@@ -331,37 +348,37 @@ func _state(data: Dictionary) -> void:
 			game = null
 		return
 	panel.hide()
-	hud.show()
 	revision = int(data.revision)
 	if data.has("order"):
 		order = data.order
-	if race:
-		if data.has("start") or attempt != int(me.attempt):
-			attempt = int(me.attempt)
-			if me.lives > 0:
-				_new_game()
-				game.start_local_game("race",0,0,order)
-				game.terrain.refill_enabled = mode == "height"
-				game.stack_settled.connect(_race_settled)
-			elif is_instance_valid(game):
-				game._fail_local_game("Out of lives")
-		hud.text = "%s    %d:%02d\n%s" % ["Most pieces" if mode=="pieces" else "Highest tower", int(data.seconds)/60,int(data.seconds)%60,"    /    ".join(names)]
-		if me.lives == 0:
-			hud.text += "\nOut of lives. Waiting for results."
-		return
-	hud.text = "Turn: %s     Best: %.2f m\n%s" % [active,data.best/100.0,"    /    ".join(names)]
-	if mode == "coop":
-		hud.text = "Turn: %s\n%s" % [active, "    /    ".join(names)]
 	if data.has("start") or data.has("tower"):
 		_new_game()
-		game.begin_shared(data.tower if data.get("tower") is Array else [], order[0], pid == data.turn, self, mode == "coop", int(data.get("settled_count", -1)), int(data.get("origin_y",0)), int(data.best), int(data.get("elite_at",0)))
-	elif data.has("drop") and is_instance_valid(game):
+		if race:
+			game.terrain = preload("res://frontend/multiplayer/race_board.gd").new()
+			game.add_child(game.terrain)
+			game.terrain.begin(game,self,data)
+		else:
+			game.begin_shared(data.tower if data.get("tower") is Array else [], order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
+			preview_pose = Transform3D.IDENTITY
+			preview_elapsed = 1
+			if mode == "survival" and game.local_turn:
+				preview_pose = game.current_stackable.global_transform
+				send({"action":"preview","revision":revision,"pose":game._transform_to_dictionary(preview_pose)})
+		hud = preload("res://frontend/multiplayer/round_hud.gd").new()
+		hud.setup(game,self)
+	if not is_instance_valid(game):
+		return
+	if race:
+		game.terrain.accept(data,me)
+	elif data.has("drop"):
+		game.round_locked = true
 		if game.infinite_together and data.drop.has("physics"):
-			game.run.apply_physics(game.current_stackable, data.drop.physics)
+			game.run.apply_physics(game.current_stackable,data.drop.physics)
 		game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.drop))
 		game.current_stackable.commit_drop()
 		if pid == data.turn:
 			_settle_shared(game, revision)
+	hud.refresh(data,me)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -373,13 +390,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _new_game() -> void:
 	game = app._replace_game(false)
 	game.network_round = true
-	# The board is replaced on each shared turn and race attempt.
+	# Preserve the construction recording across shared turns.
 	if not is_instance_valid(recording):
 		recording = game.replay
 		recording.reparent(self)
 	else:
 		game.replay.set_process(false)
-		recording.board = game
+		recording.film.attach(game)
 	game.get_node("GameHUD/RestartButton").hide()
 	game.get_node("GameHUD/ResultPanel/Content/Restart").hide()
 	game.exit_requested.disconnect(app._exit_to_menu)
@@ -399,15 +416,18 @@ func request_local_drop(_index, _asset, transform) -> void:
 
 
 func _settle_shared(board, turn: int) -> void:
-	var stable = 0
-	for frame in (15 * Engine.physics_ticks_per_second if board.infinite_together else 900):
+	var frames := 0
+	while true:
+		frames += 1
 		await get_tree().physics_frame
 		if not is_instance_valid(board) or game != board or board.game_over or revision != turn:
 			return
+		if board.infinite_together and frames > 15 * Engine.physics_ticks_per_second:
+			_lost("Unstable tower")
+			return
 		if not board.current_stackable.has_contacted:
 			continue
-		stable = stable + 1 if board.is_tower_settled(0.22) else 0
-		if (board.run.settled(board) if board.infinite_together else stable >= 25):
+		if board.run.settled(board):
 			if board.infinite_together:
 				board.secure_settled_layers(board.dropped_count)
 			var poses = []
@@ -415,6 +435,9 @@ func _settle_shared(board, turn: int) -> void:
 				var pose = board._transform_to_dictionary(piece.global_transform)
 				if board.infinite_together and not piece.freeze:
 					pose.physics = board.run.physics(piece)
+				if not board.infinite_together:
+					var b = piece.global_basis
+					pose.basis = [b.x.x,b.x.y,b.x.z,b.y.x,b.y.y,b.y.z,b.z.x,b.z.y,b.z.z]
 				poses.append(pose)
 			var message = {"action":"settled","revision":turn,"height":board.get_tower_height_cm(),"poses":poses}
 			if board.infinite_together:
@@ -422,13 +445,8 @@ func _settle_shared(board, turn: int) -> void:
 				message.support = board.Faces.available(board)
 			send(message)
 			return
-	_lost("Unstable tower")
-
-
-func _race_settled(count, height) -> void:
-	send({"action":"settled","count":count,"height":height,"attempt":attempt})
 
 
 func _lost(_reason) -> void:
-	if mode in ["height","pieces"] or game.local_turn:
-		send({"action":"lost","revision":revision,"attempt":attempt})
+	if game.local_turn:
+		send({"action":"lost","revision":revision})

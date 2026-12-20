@@ -36,7 +36,7 @@ ditto -c -k --keepParent build/wifi/Stackem.app build/Stackem.zip
 2. Choose different player names. Under **Room and leaderboard server**, paste the address from step 1. Press **Test connection**. Both should see **Server reachable**. Changes save automatically.
 3. Open **Multiplayer** on both Macs. Choose **Infinite together** for a shared tower.
 4. One player selects **Create room** and reads out the eight character code. The other enters it and selects **Join room**.
-5. Wait for both names, then the room creator selects **Start match**. Take turns placing pieces.
+5. Both players select **Ready**. Once both names show ready, the room creator selects **Start match**. Take turns placing pieces.
 
 ## 4. Finish or play again
 

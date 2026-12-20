@@ -15,12 +15,6 @@ var placed := 0
 var last_status := ""
 var held_name: Label
 var status: Label
-var hovered: Node3D
-var lifting := false
-var lift_y: float
-var original_edge_materials := {}
-var hover_material := StandardMaterial3D.new()
-var selected_material := StandardMaterial3D.new()
 
 
 func begin(owner_game, data: Dictionary) -> void:
@@ -89,6 +83,7 @@ func _setup_hud() -> void:
 	game.objective_line(objectives, copy[level.type][0], 32)
 	game.objective_line(objectives, copy[level.type][1], 19)
 	status = game.objective_line(objectives, "", 21)
+	game.setup_piece_hud()
 	held_name = hud.get_node("InfinitePieceName")
 	if level.type in [Levels.RANGE, Levels.CATCH]:
 		action = Button.new()
@@ -102,24 +97,6 @@ func _setup_hud() -> void:
 		action.pressed.connect(commit)
 		hud.add_child(action)
 	game.setup_control_guides(hud, objectives, level.lower)
-
-
-func _setup_highlight(material: StandardMaterial3D, strength: float) -> void:
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(1.0, 0.055, 0.045, strength)
-
-
-func _highlight(piece, material) -> void:
-	if is_instance_valid(piece):
-		for mesh in piece.downloaded_model.find_children("*_edge_lines", "MeshInstance3D", true, false):
-			if material != null:
-				if not original_edge_materials.has(mesh):
-					original_edge_materials[mesh] = mesh.material_override
-				mesh.material_override = material
-			elif original_edge_materials.has(mesh):
-				mesh.material_override = original_edge_materials[mesh]
-				original_edge_materials.erase(mesh)
 
 
 func _process(_delta: float) -> void:
@@ -191,8 +168,7 @@ func _activate(piece, from_inventory := false) -> void:
 		var center := Vector3(level.offset.x, level.gap - piece.bottom_offset(orientation), level.offset.y)
 		piece.global_transform = Transform3D(orientation, center)
 		piece.sync_manual_transform()
-	held_name.text = piece.piece_name
-	held_name.show()
+	game._refresh_solo_piece_name()
 	game.drop_hud_button.disabled = from_inventory
 	_update_status()
 
@@ -226,8 +202,7 @@ func released(piece) -> void:
 	busy = true
 	_highlight(piece, null)
 	piece.foundation = game.dropped_count <= level.roots
-	held_name.hide()
-	held_name.text = ""
+	game._refresh_solo_piece_name()
 	game.drop_hud_button.disabled = true
 	game.drop_button.pressed.disconnect(piece._on_drop_button_pressed)
 	if opening:
@@ -421,7 +396,7 @@ func finish(won: bool, reason: String) -> void:
 	game.campaign_completed = won
 	_highlight(hovered, null)
 	_highlight(game.current_stackable, null)
-	held_name.hide()
+	game._refresh_solo_piece_name()
 	if game.current_stackable:
 		game.current_stackable.set_input_enabled(false)
 	var panel = game.get_node("GameHUD/ResultPanel")

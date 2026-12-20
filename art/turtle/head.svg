@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="800" viewBox="0 0 480 400">
+  <defs>
+    <linearGradient id="pear" x2=".25" y2="1">
+      <stop stop-color="#dbfb72"/><stop offset=".43" stop-color="#9ee756"/><stop offset=".8" stop-color="#60c858"/><stop offset="1" stop-color="#1d9b69"/>
+    </linearGradient>
+    <linearGradient id="chin" x2=".15" y2="1">
+      <stop stop-color="#f2ff9b"/><stop offset="1" stop-color="#9de368"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#172d31" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="9" fill="url(#pear)" d="M158 173Q149 141 176 112C170 44 238 19 286 59C323 8 393 42 387 119C422 135 424 173 394 191C379 234 329 253 258 247Q170 236 158 173Z"/>
+    <path stroke="none" fill="#43b962" d="M169 189Q188 220 251 216L262 242Q189 235 169 189Z"/>
+    <path stroke="none" fill="url(#chin)" d="M219 187C252 182 260 147 306 147C350 147 377 124 403 145Q424 174 390 190C373 234 325 246 271 242Q230 236 219 187Z"/>
+    <path fill="none" stroke="#f5ffad" stroke-width="8" d="M191 94Q199 58 231 55M242 55L250 57M306 54Q330 38 350 52"/>
+    <g fill="#3ca963" stroke="none">
+      <ellipse cx="181" cy="150" rx="9" ry="12"/><circle cx="195" cy="133" r="5"/><circle cx="184" cy="170" r="4"/>
+    </g>
+    <!-- Freckles, rosy cheek, nostrils -->
+    <ellipse cx="225" cy="186" rx="24" ry="12" fill="#ff9a68" stroke="none"/>
+    <path stroke="#ffdab2" stroke-width="4" d="M213 188L217 182M224 189L228 183M235 188L238 184"/>
+    <path stroke-width="6" d="M359 166L361 169M388 158L389 161"/>
+    <path stroke="#fff8ac" stroke-width="5" fill="none" d="M382 140Q393 139 399 149"/>
+    <path stroke-width="7" fill="#542937" d="M264 191C288 216 336 201 361 191C336 228 288 240 264 191Z"/>
+    <path stroke="none" fill="#ff7a72" d="M288 214Q309 204 326 216Q305 228 288 214Z"/>
+    <path stroke-width="6" fill="none" d="M257 196Q259 186 272 187M355 188L365 192"/>
+  </g>
+</svg>

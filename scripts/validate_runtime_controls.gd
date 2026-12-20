@@ -41,43 +41,32 @@ func _run() -> void:
 	camera._unhandled_input(pan_gesture)
 	_assert(camera.target_yaw != initial_yaw, "Two-finger gesture did not orbit")
 
-	var axis_endpoint = camera.unproject_position(
-		target.global_position
-		+ Vector3.RIGHT * gizmo.AXIS_LENGTH * gizmo.scale.x
-	)
-	var picked_handle = gizmo._pick_handle(axis_endpoint)
-	_assert(
-		picked_handle == Vector2i(gizmo.HANDLE_TRANSLATE, 0),
-		"X translation handle was not ray-picked"
-	)
-
-	var initial_position = target.global_position
-	gizmo._begin_drag(gizmo.HANDLE_TRANSLATE, 0, axis_endpoint)
-	gizmo._update_drag(axis_endpoint + Vector2(120, 0))
-	gizmo._end_drag()
-	await physics_frame
-	await physics_frame
-	_assert(
-		target.global_position.distance_to(initial_position) > 0.01,
-		"Translation handle did not persist the target movement"
-	)
-
-	var rotation_start = camera.unproject_position(
-		target.global_position + Vector3.RIGHT * gizmo.RING_RADIUS * gizmo.scale.x
-	)
-	var rotation_end = camera.unproject_position(
-		target.global_position + Vector3.BACK * gizmo.RING_RADIUS * gizmo.scale.x
-	)
-	var initial_basis = target.global_basis
-	gizmo._begin_drag(gizmo.HANDLE_ROTATE, 1, rotation_start)
-	gizmo._update_drag(rotation_end)
-	gizmo._end_drag()
-	await physics_frame
-	await physics_frame
-	_assert(
-		not target.global_basis.is_equal_approx(initial_basis),
-		"Rotation handle did not persist the target rotation"
-	)
+	camera.current_yaw = 32
+	camera._update_camera()
+	await process_frame
+	for axis in 3:
+		var points = gizmo._project_ring(axis)
+		var initial = target.global_transform
+		var index = 0
+		while index < points.size() and gizmo._pick_handle(points[index]).y != axis:
+			index += 1
+		_assert(index < points.size(), "Missing ring")
+		var click = InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = points[index]
+		click.pressed = true
+		root.push_input(click, true)
+		var drag = InputEventMouseMotion.new()
+		drag.position = points[(index+3)%points.size()]
+		root.push_input(drag, true)
+		click.pressed = false
+		root.push_input(click, true)
+		await physics_frame
+		await physics_frame
+		var rotation = (target.global_basis * initial.basis.inverse()).get_rotation_quaternion()
+		_assert(rotation.get_angle() > 0.01 and absf(rotation.get_axis().dot(gizmo.AXES[axis])) > 0.99, "Wrong axis")
+		_assert(initial.origin.is_equal_approx(target.global_position), "Translated during rotation")
+		_assert(not camera.dragging_ring, "Camera stuck")
 
 	var initial_pitch = camera.pitch
 	var vertical_orbit = InputEventPanGesture.new()
@@ -112,7 +101,7 @@ func _run() -> void:
 		"Camera transition did not restore the default zoom"
 	)
 
-	print("[controls validate] pinch, orbit, axis translation, and axis rotation passed")
+	print("[controls validate] pinch, orbit, and three rotation rings passed")
 	next_target.queue_free()
 	target.queue_free()
 	camera.queue_free()

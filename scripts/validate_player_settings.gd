@@ -60,7 +60,7 @@ func run():
 	await process_frame
 	await process_frame
 	check(body.size.y < 1030 and body.get_global_rect().position.y >= 0, "Settings fit " + str(body.size))
-	check(app.menu.gizmo.is_visible_in_tree() != restricted, "Developer tools")
+	check(app.menu.gizmo.is_visible_in_tree(), "Mouse controls")
 	check(root.gui_get_focus_owner() is HSlider, "First slider focus")
 	key(KEY_LEFT)
 	check(Prefs.values.master == 99, "Keyboard slider")
@@ -85,10 +85,12 @@ func run():
 	for version in [1,2]:
 		app.infinite_menu.variant = version
 		app.arena.config.set_value("infinite_v%d" % version, "best_height_cm", 2200)
+		app.menu.gizmo.set_pressed_no_signal(version == 1)
 		app._start_local_game()
 		await process_frame
 		await process_frame
 		var board = app.get_node("Main")
+		check(is_instance_valid(board.current_stackable.transform_gizmo) == (version == 1), "Mouse handles follow preference")
 		var hud = board.get_node("GameHUD")
 		var controls = hud.get_node("PhysicsPanel/Controls")
 		check(hud.get_node("PhysicsPanel").visible != restricted, "Physics visibility")

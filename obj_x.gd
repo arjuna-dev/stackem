@@ -56,7 +56,7 @@ var cached_local_collision_bounds = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 
 func set_camera(cam: Camera3D):
 	camera = cam
-	if mouse_controls and not transform_gizmo and not preload("res://scripts/playtest.gd").restricted():
+	if mouse_controls and not transform_gizmo:
 		transform_gizmo = load("res://runtime_transform_gizmo.gd").new()
 		transform_gizmo.name = "RuntimeTransformGizmo"
 		add_child(transform_gizmo)
@@ -85,9 +85,9 @@ func _configure_transform_gizmo() -> void:
 	if not transform_gizmo:
 		return
 	if plane_25d_enabled:
-		transform_gizmo.configure_axes([true, true, false], [false, false, true])
+		transform_gizmo.configure_axes([false, false, true])
 	else:
-		transform_gizmo.configure_axes([true, true, true], [true, true, true])
+		transform_gizmo.configure_axes([true, true, true])
 
 func set_server_drop_authority(enabled: bool) -> void:
 	multiplayer_authority = enabled
@@ -461,7 +461,7 @@ func _basis_projected_to_25d(source_basis: Basis) -> Basis:
 func precision_active() -> bool:
 	return (
 		input_enabled and not is_dropped and not get_tree().paused
-		and DisplayServer.window_is_focused() and Input.is_physical_key_pressed(KEY_ALT)
+		and DisplayServer.window_is_focused() and Input.is_action_pressed("turtle_time")
 	)
 
 
@@ -489,7 +489,7 @@ func _physics_process(delta):
 	if Input.is_action_pressed("move_down"):
 		input_vector.y -= 1
 
-	var multiplier := movement_multiplier(precision_active(), Input.is_key_pressed(KEY_META))
+	var multiplier := movement_multiplier(precision_active(), Input.is_action_pressed("caffeinated_mode"))
 	var rotation_speed = deg_to_rad(90) * delta * multiplier
 	var transform_changed = false
 	var candidate_basis := global_basis

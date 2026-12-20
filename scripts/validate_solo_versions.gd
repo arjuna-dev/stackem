@@ -133,10 +133,10 @@ func progression(version):
 			check(g.camera.is_position_in_frustum(bounds.get_endpoint(corner)),"offscreen")
 		tr.origin.y=-999
 		for i in 20:
-			piece.transform_gizmo._apply_target_transform(tr)
+			piece.apply_manual_transform(tr)
 			await physics_frame
 		var low = piece.position.y + piece.bottom_offset(tr.basis)
-		check(absf(low-lerpf(0.2,gap,Solo.progress(count)))<0.04,"gizmo lower")
+		check(absf(low-lerpf(0.2,gap,Solo.progress(count)))<0.04,"manual lower")
 		print("V",version," count ",count," gap ",gap," minimum ",low," convenient ",flat)
 		if count>=250:
 			tr.origin.y=piece.position.y+1

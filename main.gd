@@ -9,7 +9,9 @@ var best_height := 0
 var personal_best := 0
 var best_label: Label
 var current_caption: Label
+var turtle_animation: Node2D
 var network_round := false
+var competitive := false
 var local_turn := false
 var round_locked := false
 const Solo = preload("res://scripts/solo_infinite.gd")
@@ -119,7 +121,7 @@ func _initialize_asset_preloader() -> void:
 func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
 	add_child(new_object)
-	new_object.infinite_piece = _is_infinite() or local_mode == "campaign"
+	new_object.infinite_piece = competitive or _is_infinite() or local_mode == "campaign"
 	# Collision shapes are built before commit_drop assigns the foundation flag.
 	# After V1 compaction, the first restored piece can sit above archived ones.
 	if run.variant:
@@ -127,11 +129,11 @@ func create_stackable_object(focus_camera := true):
 		new_object.live_foundation = stackable_objects.is_empty() and run.archived.is_empty()
 		new_object.inset_stacking_contacts = not new_object.live_foundation
 	else:
-		new_object.inset_stacking_contacts = local_mode == "campaign" and terrain and terrain.opening == null
-	new_object.solo_experiment = run.variant != 0 or local_mode == "campaign"
+		new_object.inset_stacking_contacts = competitive or local_mode == "campaign" and terrain and terrain.opening == null
+	new_object.solo_experiment = competitive or run.variant != 0 or local_mode == "campaign"
 	if new_object.solo_experiment:
 		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-		new_object.continuous_cd = not run.variant
+		new_object.continuous_cd = not run.variant and not competitive
 		new_object.max_contacts_reported = 24
 	new_object.mouse_controls = mouse_controls
 	new_object.set_camera(camera)
@@ -495,6 +497,10 @@ func _infinite_offset(bounds: AABB, difficulty: float) -> Vector3:
 
 
 func _on_object_dropped() -> void:
+	if competitive:
+		sfx_requested.emit("drop")
+		terrain.released(current_stackable)
+		return
 	if local_mode == "campaign":
 		dropped_count += 1
 		sfx_requested.emit("drop")
@@ -680,12 +686,17 @@ func _notification(what: int) -> void:
 
 func _process(delta: float) -> void:
 	var turtle := is_instance_valid(current_stackable) and bool(current_stackable.precision_active())
-	var boost: bool = run.variant != 0 and not turtle and is_instance_valid(current_stackable) and not current_stackable.is_dropped and Input.is_key_pressed(KEY_META)
+	var boost: bool = (run.variant != 0 or network_round) and not turtle and is_instance_valid(current_stackable) and not current_stackable.is_dropped and (not network_round or current_stackable.input_enabled) and Input.is_action_pressed("caffeinated_mode")
 	$GameHUD/PrecisionMode.visible = turtle or boost
 	$GameHUD/PrecisionMode.text = "TURTLE TIME" if turtle else "CAFFEINATED MODE"
 	loading_elapsed += delta
 	hud_update_elapsed += delta
 	cleanup_elapsed += delta
+	if network_round:
+		_refresh_solo_piece_name()
+		drop_hud_button.disabled = round_locked or not is_instance_valid(current_stackable) or current_stackable.is_dropped or not current_stackable.input_enabled
+		if competitive:
+			return
 	if local_mode == "campaign":
 		return
 	if not run.variant and cleanup_elapsed >= CLEANUP_INTERVAL:
@@ -698,7 +709,7 @@ func _process(delta: float) -> void:
 			1 + int(loading_elapsed * 2.0) % 3
 		)
 		drop_hud_button.disabled = round_locked or loading or current_stackable.is_dropped or game_over or campaign_completed
-	if _is_infinite() or hud_update_elapsed < HUD_UPDATE_INTERVAL:
+	if network_round or _is_infinite() or hud_update_elapsed < HUD_UPDATE_INTERVAL:
 		return
 	hud_update_elapsed = 0.0
 	cached_height_cm = get_tower_height_cm()
@@ -760,7 +771,7 @@ func _preload_window(start_index: int) -> void:
 
 func _native_model() -> Node3D:
 	var shape: String = current_asset.trim_prefix("native:")
-	return NativePieceFactory.create_infinite(shape) if _is_infinite() or local_mode == "campaign" else NativePieceFactory.create(shape)
+	return NativePieceFactory.create_infinite(shape) if competitive or _is_infinite() or local_mode == "campaign" else NativePieceFactory.create(shape)
 
 
 func _prepare_current_asset() -> void:
@@ -974,6 +985,9 @@ func _constrain_placement(
 ) -> Transform3D:
 	if mode_25d_enabled:
 		proposed_transform.origin.z = GAMEPLAY_PLANE_DEPTH
+	if competitive:
+		proposed_transform.origin.x = clampf(proposed_transform.origin.x, -17.5, 17.5)
+		proposed_transform.origin.z = clampf(proposed_transform.origin.z, -17.5, 17.5)
 	if stackable.solo_experiment and not stackable.is_dropped:
 		var current: Transform3D = stackable.global_transform
 		if local_mode == "campaign":
@@ -1045,8 +1059,9 @@ func _refresh_infinite_score() -> void:
 func _refresh_solo_piece_name() -> void:
 	var label: Label = $GameHUD/InfinitePieceName
 	label.visible = (
-		run.variant != 0 and not game_over and is_instance_valid(current_stackable)
+		(run.variant != 0 or local_mode == "campaign" or network_round) and not game_over and is_instance_valid(current_stackable)
 		and current_stackable.asset_loaded and not current_stackable.is_dropped
+		and (not network_round or current_stackable.input_enabled)
 	)
 	label.text = current_stackable.piece_name if label.visible else ""
 	if current_caption:
@@ -1068,12 +1083,15 @@ func _confirm_solo_height(height_cm: int) -> void:
 		current_stackable.set_input_enabled(false)
 		$GameHUD/ResultPanel/Content/Title.text = "9,999 m · Tower complete!"
 		$GameHUD/ResultPanel/Content/Message.text = "You reached the summit! Final height %.2f m" % (best_height / 100.0)
-		replay.finish($GameHUD/ResultPanel/Content, true, "Infinite Tower", best_height, run.count)
+		replay.finish($GameHUD/ResultPanel/Content, true)
 		$GameHUD/ResultPanel.show()
 		$GameHUD/ResultPanel/Content/Restart.grab_focus()
 
 
 func _apply_mode_camera_and_world() -> void:
+	if not turtle_animation and (run.variant or local_mode == "campaign" or network_round or multiplayer_active):
+		turtle_animation = preload("res://scripts/caffeinated_turtle.gd").new(self)
+		$GameHUD.add_child(turtle_animation)
 	if _is_infinite() or local_mode == "campaign":
 		run.configure(self)
 		if run.variant or local_mode == "campaign":
@@ -1268,6 +1286,10 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 		var placed = create_stackable_object(false)
 		placed.set_downloaded_model(_native_model())
 		placed.global_transform = _dictionary_to_transform(body.pose)
+		if not coop and body.pose.has("basis"):
+			var b = body.pose.basis
+			placed.global_basis = Basis(Vector3(b[0],b[1],b[2]),Vector3(b[3],b[4],b[5]),Vector3(b[6],b[7],b[8]))
+			preload("res://scripts/playtest.gd").apply_defaults(placed, Solo.FRICTION)
 		placed.sync_manual_transform()
 		if coop:
 			if body.pose.has("physics"):
@@ -1276,6 +1298,8 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 				_apply_infinite_defaults(placed)
 		placed.commit_drop()
 		placed.sleeping = true
+	if not coop:
+		run.restore_sleep(self)
 	dropped_count = total if coop and total >= 0 else tower.size()
 	if infinite_together:
 		run.settle(self, dropped_count)
@@ -1288,6 +1312,9 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 	_connect_current_stackable()
 	_prepare_current_asset()
 	current_stackable.set_input_enabled(active)
+	if not coop:
+		preload("res://scripts/playtest.gd").apply_defaults(current_stackable, Solo.FRICTION)
+		current_stackable.dropped.connect(_clear_loaded_rest)
 	current_stackable.dropped.connect(func(): dropped_count += 1)
 
 
@@ -1310,6 +1337,8 @@ func setup_control_guides(hud: CanvasLayer, objectives: VBoxContainer, lower: bo
 		"Hold Shift — Pan",
 		"P / Esc — Pause     Enter — Restart     F11 — Full screen",
 	])
+	if network_round:
+		camera_guide.text = camera_guide.text.replace("P / Esc — Pause     Enter — Restart", "Esc — Leave match")
 	if OS.has_feature("web"):
 		camera_guide.text = camera_guide.text.replace("     F11 — Full screen", "\nSettings — Full screen")
 	for guide in [piece, camera_guide]:
@@ -1372,21 +1401,26 @@ func _setup_solo_hud() -> void:
 	objective_line(title, "Stack as high as possible.", 20)
 	controls_label.position.y = 20
 	setup_control_guides(hud, title, true)
-	# Reserve the bottom centre for the drop action, leaving both corners clear.
-	drop_hud_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	drop_hud_button.offset_left = -93
-	drop_hud_button.offset_right = 93
-	drop_hud_button.offset_top = -92
-	drop_hud_button.offset_bottom = -28
-	var catalog: Label = hud.get_node("InfinitePieceName")
-	current_caption = objective_line_at_corner("CURRENT PIECE", 16, -99, false)
-	corner(catalog, 26, -70, false)
+	setup_piece_hud()
 	corner(stats_label, 40, -151, true)
 	corner($GameHUD/InfiniteCount, 20, -88, true)
 	best_label = objective_line_at_corner("", 19, -55, true)
 	corner($GameHUD/PrecisionMode, 18, -190, true)
 	_reserve_web_badge_space([stats_label, $GameHUD/InfiniteCount, best_label, $GameHUD/PrecisionMode])
 	_refresh_infinite_score()
+
+
+func setup_piece_hud() -> void:
+	# Reserve the bottom centre for the drop action, leaving both corners clear.
+	drop_hud_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	drop_hud_button.offset_left = -93
+	drop_hud_button.offset_right = 93
+	drop_hud_button.offset_top = -92
+	drop_hud_button.offset_bottom = -28
+	var catalog: Label = $GameHUD/InfinitePieceName
+	current_caption = objective_line_at_corner("CURRENT PIECE", 16, -99, false)
+	corner(catalog, 26, -70, false)
+	_refresh_solo_piece_name()
 
 
 func objective_line_at_corner(caption: String, font_size: int, y: int, right: bool) -> Label:

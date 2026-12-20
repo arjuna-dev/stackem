@@ -41,10 +41,15 @@ class LiveRaceModesContractTest(unittest.TestCase):
         controller = (ROOT / "frontend/multiplayer/arena.gd").read_text()
         self.assertIn("frontend/multiplayer/arena.gd", app)
         self.assertIn('mode in ["pieces","height"]', controller)
-        self.assertIn("game.stack_settled.connect", controller)
-        self.assertIn("data.seconds", controller)
-        self.assertIn("p.lives", controller)
-        self.assertIn("p.height", controller)
+        race = (ROOT / "frontend/multiplayer/race_board.gd").read_text()
+        hud = (ROOT / "frontend/multiplayer/round_hud.gd").read_text()
+        self.assertIn('preload("res://frontend/multiplayer/race_board.gd")', controller)
+        self.assertIn('game.terrain.begin(game,self,data)', controller)
+        self.assertIn('game.terrain.accept(data,me)', controller)
+        self.assertIn('_event("rest",null,{"height":height', race)
+        self.assertIn("data.seconds", hud)
+        self.assertIn("player.lives", hud)
+        self.assertIn("player.height", hud)
 
 
 if __name__ == "__main__":
