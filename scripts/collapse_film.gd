@@ -7,6 +7,7 @@ const HISTORY := 6.0
 const TAIL := 1.6
 var board
 var tracks := {}
+var loss_ids := {}
 var clock := 0.0
 var next_sample := 0.0
 var trigger := -1.0
@@ -26,6 +27,7 @@ var render_size := Vector2i.ZERO
 func attach(game) -> void:
 	board = game
 	tracks.clear()
+	loss_ids.clear()
 	stage = null
 	clock = 0
 	next_sample = 0
@@ -52,6 +54,8 @@ func sample() -> void:
 		if not is_instance_valid(piece) or not piece.is_dropped or not piece.asset_loaded:
 			continue
 		var id = board.run.archived.size()+i if board.run.variant else piece.get_instance_id()
+		if trigger >= 0 and board.run.variant:
+			id = loss_ids.get(piece.get_instance_id(), id)
 		if not tracks.has(id):
 			var visuals := []
 			for mesh in piece.downloaded_model.find_children("*", "MeshInstance3D", true, false):
@@ -89,6 +93,13 @@ func mark() -> bool:
 		return false
 	if not _capture_stage():
 		return false
+	# Cleanup removes fallen bodies while the last seconds are still being
+	# recorded. Keep survivors on their original tracks as indices shift.
+	if board.run.variant:
+		for i in board.stackable_objects.size():
+			var piece = board.stackable_objects[i]
+			if is_instance_valid(piece):
+				loss_ids[piece.get_instance_id()] = board.run.archived.size() + i
 	# Older V1 bodies may already be absent when recording starts on resume.
 	for i in board.run.archived.size():
 		if tracks.has(i):
