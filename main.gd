@@ -887,10 +887,14 @@ const PHYSICS_HELP = {
 }
 
 
+func show_physics_controls(enabled: bool) -> void:
+	$GameHUD/PhysicsPanel.visible = enabled
+	if not enabled:
+		$GameHUD/PhysicsPanel/Controls/Help.button_pressed = false
+
+
 func _setup_physics_hud() -> void:
-	if preload("res://scripts/playtest.gd").restricted():
-		$GameHUD/PhysicsPanel.hide()
-		return
+	show_physics_controls(preload("res://scripts/player_settings.gd").values.get("show_physics", false))
 	$GameHUD/PhysicsPanel/Controls/Title.text = "DEVELOPER · ACTIVE PIECE PHYSICS"
 	for material in MaterialCatalog.MATERIALS:
 		density_select.add_item("%s (%d kg/m3)" % [
@@ -942,13 +946,6 @@ func _apply_active_piece_physics(_unused = 0) -> void:
 	if not is_instance_valid(current_stackable) or (current_stackable.infinite_piece and current_stackable.is_dropped):
 		return
 	var controls = $GameHUD/PhysicsPanel/Controls
-	if preload("res://scripts/playtest.gd").restricted():
-		var tower := _is_infinite() or local_mode == "campaign"
-		var friction: float = Solo.FRICTION if run.variant or local_mode == "campaign" else run.FRICTION
-		if local_mode == "campaign" and terrain.level.type == preload("res://game_levels.gd").CATCH:
-			friction = terrain.level.piece_friction
-		preload("res://scripts/playtest.gd").apply_defaults(current_stackable, friction if tower else 0.9, tower)
-		return
 	current_stackable.set_face_snapping(not current_stackable.infinite_piece and controls.get_node("FaceSnap").button_pressed)
 	current_stackable.apply_physics_settings(
 		controls.get_node("Bounce").value,
@@ -1104,9 +1101,8 @@ func _apply_mode_camera_and_world() -> void:
 		controls.get_node("AngularDamp").value = run.ANGULAR
 		controls.get_node("LinearDamp").value = run.LINEAR
 		piece_name_label.hide()
-		if not preload("res://scripts/playtest.gd").restricted():
-			$GameHUD/HelpPanel/Guide/FaceSnapTitle.hide()
-			$GameHUD/HelpPanel/Guide/FaceSnapDetail.hide()
+		$GameHUD/HelpPanel/Guide/FaceSnapTitle.hide()
+		$GameHUD/HelpPanel/Guide/FaceSnapDetail.hide()
 		if _is_infinite():
 			$GameHUD/InfiniteCount.show()
 			stats_label.position = Vector2(24, 14)

@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_player_settings(self):
+        self.run_validator("player_settings", "Settings, restrictions and navigation checked. Restricted = false", fps=120)
+
     def test_infinite_contact_save_resume_loss_and_controls(self):
         self.run_validator("infinite_live", "Live validation finished")
 

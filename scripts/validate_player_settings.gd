@@ -62,6 +62,10 @@ func run():
 	check(body.size.y < 1030 and body.get_global_rect().position.y >= 0, "Settings fit " + str(body.size))
 	check(app.menu.gizmo.is_visible_in_tree(), "Mouse controls")
 	check(root.gui_get_focus_owner() is HSlider, "First slider focus")
+	var toggle = body.find_child("ShowPhysics", true, false)
+	check(toggle != null and not toggle.button_pressed, "Physics controls default to hidden")
+	if toggle:
+		toggle.button_pressed = true
 	key(KEY_LEFT)
 	check(Prefs.values.master == 99, "Keyboard slider")
 	root.gui_get_focus_owner().value = 0
@@ -78,6 +82,7 @@ func run():
 	body.find_child("zoom",true,false).value = 50
 	Prefs.values.clear()
 	Prefs.restore()
+	check(Prefs.values.get("show_physics", false), "Physics preference persisted")
 	check(Prefs.values.orbit == 150 and Prefs.values.music == 0 and Prefs.values.effects == 50 and audio.sfx_players[0].volume_db < -12, "Persistence")
 	check(menu.screen_toggle.button_pressed == app.is_fullscreen(), "Fullscreen sync")
 	key(KEY_ESCAPE)
@@ -93,19 +98,15 @@ func run():
 		check(is_instance_valid(board.current_stackable.transform_gizmo) == (version == 1), "Mouse handles follow preference")
 		var hud = board.get_node("GameHUD")
 		var controls = hud.get_node("PhysicsPanel/Controls")
-		check(hud.get_node("PhysicsPanel").visible != restricted, "Physics visibility")
+		check(hud.get_node("PhysicsPanel").visible == (version == 1), "Physics visibility follows preference")
 		check(is_equal_approx(board.current_stackable.physics_material_override.friction, 0.45), "Solo default")
 		controls.get_node("Friction").value = 0.1
 		board._apply_active_piece_physics()
-		check(is_equal_approx(board.current_stackable.physics_material_override.friction, 0.45 if restricted else 0.1), "Override policy")
-		if restricted:
-			var forged = board.run.record(board.current_stackable)
-			forged.mass = 100000.0
-			forged.friction = 0.05
-			board.run.restore_body(board, forged)
-			var restored = board.stackable_objects.pop_back()
-			check(is_equal_approx(restored.physics_material_override.friction, 0.45) and is_equal_approx(restored.mass, board.current_stackable.mass), "Saved physics overrides")
-			restored.queue_free()
+		check(is_equal_approx(board.current_stackable.physics_material_override.friction, 0.1), "Physics adjustment")
+		board.run.restore_body(board, board.run.record(board.current_stackable))
+		var restored = board.stackable_objects.pop_back()
+		check(is_equal_approx(restored.physics_material_override.friction, 0.1), "Saved friction")
+		restored.queue_free()
 		check("22.00" in board.best_label.text and board.current_caption.visible, "HUD data")
 		check(not board.stats_label.get_rect().intersects(hud.get_node("InfiniteCount").get_rect()), "Score layout")
 		var camera = board.camera
@@ -121,7 +122,10 @@ func run():
 		check(is_equal_approx(camera.size - before, camera.zoom_step * Prefs.factor("zoom")), "Zoom")
 		key(KEY_P)
 		press(body, "Settings")
+		press(body, "Show active piece physics controls")
+		check(hud.get_node("PhysicsPanel").visible == (version == 2), "Pause toggle")
 		press(body, "Restore Default Settings")
+		check(not hud.get_node("PhysicsPanel").visible, "Reset hides physics")
 		check(Prefs.factor("pan") == 1 and audio.music_player.volume_db == -14 and audio.sfx_players[0].volume_db == -7, "Reset")
 		press(body, "Back")
 		check(paused and menu.pause_page, "Return to pause")
@@ -141,6 +145,9 @@ func run():
 		check(is_equal_approx(board.current_stackable.physics_material_override.friction, 0.75 if index == 6 else 0.45), "Campaign default")
 		key(KEY_P)
 		press(body, "Settings")
+		press(body, "Show active piece physics controls")
+		check(board.get_node("GameHUD/PhysicsPanel").visible, "Campaign physics")
+		press(body, "Show active piece physics controls")
 		key(KEY_ESCAPE)
 		check(paused and menu.pause_page, "Level pause")
 		press(body, "Resume")

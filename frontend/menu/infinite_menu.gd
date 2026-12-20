@@ -430,15 +430,20 @@ func settings(game = null) -> void:
 				settings_options.move_child(label, app.menu.gizmo.get_index())
 		settings_options.reparent(body)
 		settings_options.show()
-	elif not preload("res://scripts/playtest.gd").restricted():
-		_section("Developer")
-		var physics := CheckBox.new()
-		physics.text = "Show active piece physics controls"
-		var panel = game.get_node("GameHUD/PhysicsPanel")
-		physics.button_pressed = panel.visible
-		physics.toggled.connect(panel.set_visible)
-		body.add_child(physics)
+	_section("Developer")
+	var physics := CheckBox.new()
+	physics.name = "ShowPhysics"
+	physics.text = "Show active piece physics controls"
+	physics.button_pressed = Prefs.values.show_physics
+	physics.toggled.connect(func(enabled):
+		Prefs.values.show_physics = enabled
+		if game:
+			game.show_physics_controls(enabled)
+		_save_preferences()
+	)
+	body.add_child(physics)
 	_button("Restore Default Settings", func():
+		physics.button_pressed = false
 		Prefs.values.scroll = 0
 		for key in Prefs.LABELS:
 			Prefs.update(key, 100)

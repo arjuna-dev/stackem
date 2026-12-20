@@ -84,8 +84,6 @@ def validate():
         run(project, "--import")
         for flags in ([], ["--", "--playtesting"]):
             for suite in suites:
-                if flags and suite == "physics_hud":
-                    continue
                 run(project, "--fixed-fps", "120", "--script", f"scripts/validate_{suite}.gd", *flags)
                 print("Passed", suite, "playtesting" if flags else "developer", flush=True)
 

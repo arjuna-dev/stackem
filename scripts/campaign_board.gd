@@ -59,7 +59,6 @@ func begin(owner_game, data: Dictionary) -> void:
 func _setup_hud() -> void:
 	var hud = game.get_node("GameHUD")
 	hud.get_node("ExitButton").text = "PAUSE"
-	hud.get_node("PhysicsPanel").visible = Levels.DEV_MODE and not preload("res://scripts/playtest.gd").restricted()
 	hud.get_node("PhysicsPanel/Controls/FaceSnap").hide()
 	if level.type == Levels.CATCH:
 		hud.get_node("PhysicsPanel/Controls/Friction").value = level.piece_friction

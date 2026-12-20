@@ -30,6 +30,8 @@ static func restore() -> void:
 		update(key, config.get_value("player", key, 100))
 	var scroll = config.get_value("player", "scroll", 0)
 	values.scroll = scroll if scroll is int and scroll in [0,1,2] else 0
+	var physics = config.get_value("player", "show_physics", false)
+	values.show_physics = physics if physics is bool else false
 	var full = config.get_value("player", "fullscreen", true)
 	values.fullscreen = full if full is bool else true
 
