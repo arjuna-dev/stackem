@@ -15,12 +15,6 @@ var placed := 0
 var last_status := ""
 var held_name: Label
 var status: Label
-var hovered: Node3D
-var lifting := false
-var lift_y: float
-var original_edge_materials := {}
-var hover_material := StandardMaterial3D.new()
-var selected_material := StandardMaterial3D.new()
 
 
 func begin(owner_game, data: Dictionary) -> void:
@@ -103,24 +97,6 @@ func _setup_hud() -> void:
 		action.pressed.connect(commit)
 		hud.add_child(action)
 	game.setup_control_guides(hud, objectives, level.lower)
-
-
-func _setup_highlight(material: StandardMaterial3D, strength: float) -> void:
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(1.0, 0.055, 0.045, strength)
-
-
-func _highlight(piece, material) -> void:
-	if is_instance_valid(piece):
-		for mesh in piece.downloaded_model.find_children("*_edge_lines", "MeshInstance3D", true, false):
-			if material != null:
-				if not original_edge_materials.has(mesh):
-					original_edge_materials[mesh] = mesh.material_override
-				mesh.material_override = material
-			elif original_edge_materials.has(mesh):
-				mesh.material_override = original_edge_materials[mesh]
-				original_edge_materials.erase(mesh)
 
 
 func _process(_delta: float) -> void:

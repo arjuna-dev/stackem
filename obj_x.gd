@@ -85,9 +85,9 @@ func _configure_transform_gizmo() -> void:
 	if not transform_gizmo:
 		return
 	if plane_25d_enabled:
-		transform_gizmo.configure_axes([true, true, false], [false, false, true])
+		transform_gizmo.configure_axes([false, false, true])
 	else:
-		transform_gizmo.configure_axes([true, true, true], [true, true, true])
+		transform_gizmo.configure_axes([true, true, true])
 
 func set_server_drop_authority(enabled: bool) -> void:
 	multiplayer_authority = enabled

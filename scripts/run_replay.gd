@@ -15,10 +15,30 @@ var screen: TextureRect
 var cursor := -1
 var actions: HBoxContainer
 var watch: Button
+var film = preload("res://scripts/collapse_film.gd").new()
+var cinema: Array[PackedByteArray] = []
+var cinematic := false
+var rendering := false
+var film_fps := 24.0
+var movie_button: Button
+
+
+func _physics_process(delta: float) -> void:
+	if is_processing() and (not finished or film.trigger >= 0) and not get_tree().paused:
+		film.tick(delta)
+
+
+func _frames() -> Array[PackedByteArray]:
+	return cinema if cinematic else frames
+
+
+func _rate() -> float:
+	return film_fps if cinematic else SPEED / interval
 
 
 func _ready() -> void:
 	layer = 90
+	film.attach(get_parent())
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 
@@ -29,10 +49,10 @@ func _process(delta: float) -> void:
 		if elapsed >= interval:
 			elapsed = fmod(elapsed, interval)
 			_sample(get_viewport().get_texture().get_image())
-	elif cursor >= 0 and elapsed >= interval / SPEED:
-		var steps := floori(elapsed * SPEED / interval)
-		elapsed -= steps * interval / SPEED
-		if cursor + steps >= frames.size():
+	elif cursor >= 0 and elapsed >= 1.0 / _rate():
+		var steps := floori(elapsed * _rate())
+		elapsed -= steps / _rate()
+		if cursor + steps >= _frames().size():
 			_stop()
 		else:
 			_display(cursor + steps)
@@ -76,8 +96,12 @@ func finish(content: Control, won: bool) -> void:
 	actions = HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(actions)
-	watch = _button(actions, "Watch 4×", _play)
-	_button(actions, "Save replay", _choose.bind(false))
+	var collapse: bool = not won and film.mark()
+	watch = _button(actions, "Watch collapse" if collapse else "Watch 4×", _prepare.bind(false) if collapse else _play)
+	movie_button = _button(actions, "Save replay", _prepare.bind(true) if collapse else _choose.bind(false))
+	if collapse:
+		_button(actions, "Build 4×", _construction)
+		_button(actions, "Save build", _save_build)
 	if victory:
 		_button(actions, "Save screenshot", _choose.bind(true))
 
@@ -91,7 +115,73 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	return button
 
 
+func _construction() -> void:
+	if rendering:
+		return
+	cinematic = false
+	_play()
+
+
+func _save_build() -> void:
+	if rendering:
+		return
+	cinematic = false
+	_choose(false)
+
+
+func _prepare(save_video: bool) -> void:
+	if rendering:
+		return
+	if cinema.is_empty():
+		rendering = true
+		watch.disabled = true
+		movie_button.disabled = true
+		watch.text = "Preparing…"
+		if not get_tree().paused and is_instance_valid(film.board):
+			await get_tree().create_timer(maxf(0, film.trigger + film.TAIL - film.clock)).timeout
+		if film.build(self, resolution):
+			var bytes := 0
+			var stride := 1
+			var i := 0
+			var count := ceili(film.duration * film.FPS)
+			while i < count:
+				film.seek(float(i)/film.FPS)
+				await get_tree().process_frame
+				# A covered native window can stop emitting frame_post_draw.
+				# Render the isolated viewport explicitly, without a buffer swap.
+				RenderingServer.force_draw(false)
+				var frame: Image = film.viewport.get_texture().get_image()
+				if not frame or frame.is_empty():
+					cinema.clear()
+					break
+				var jpeg := frame.save_jpg_to_buffer(0.85)
+				cinema.append(jpeg)
+				bytes += jpeg.size()
+				if bytes > MEMORY_LIMIT:
+					cinema = cinema.slice(0, cinema.size(), 2)
+					stride *= 2
+					bytes = 0
+					for buffer in cinema:
+						bytes += buffer.size()
+				i = cinema.size() * stride
+				watch.text = "Preparing %d%%" % mini(100,100*i/count)
+			film_fps = float(film.FPS) / stride
+			film.viewport.queue_free()
+			film.actors.clear()
+		watch.text = "Watch collapse" if not cinema.is_empty() else "Watch 4×"
+		watch.disabled = false
+		movie_button.disabled = false
+		rendering = false
+	cinematic = not cinema.is_empty()
+	if save_video:
+		_choose(false)
+	else:
+		_play()
+
+
 func _play() -> void:
+	if _frames().is_empty() or is_instance_valid(viewer):
+		return
 	viewer = ColorRect.new()
 	viewer.color = Color.BLACK
 	add_child(viewer)
@@ -111,7 +201,7 @@ func _play() -> void:
 func _display(index: int) -> void:
 	cursor = index
 	var frame := Image.new()
-	frame.load_jpg_from_buffer(frames[index])
+	frame.load_jpg_from_buffer(_frames()[index])
 	screen.texture = ImageTexture.create_from_image(frame)
 
 
@@ -122,6 +212,8 @@ func _stop() -> void:
 
 
 func _choose(photo: bool) -> void:
+	var video := _frames()
+	var fps := _rate()
 	var extension := "png" if photo else "avi"
 	var filename := "StackEm_%s.%s" % [Time.get_datetime_string_from_system().replace(":", ""), extension]
 	if OS.has_feature("web"):
@@ -131,7 +223,7 @@ func _choose(photo: bool) -> void:
 		# The AVI writer seeks back to fill in frame offsets. Use the virtual
 		# filesystem for assembly, then hand the complete file to the browser.
 		var temp := "user://replay-%d.tmp" % get_instance_id()
-		var error := Movie.write(temp, frames, resolution, SPEED / interval)
+		var error := Movie.write(temp, video, resolution, fps)
 		if error == OK:
 			JavaScriptBridge.download_buffer(FileAccess.get_file_as_bytes(temp), filename, "video/x-msvideo")
 		else:
@@ -156,7 +248,7 @@ func _choose(photo: bool) -> void:
 		dialog.queue_free()
 		if path.get_extension().to_lower() != extension:
 			path += "." + extension
-		var error := victory.save_png(path) if photo else Movie.write(path, frames, resolution, SPEED / interval)
+		var error := victory.save_png(path) if photo else Movie.write(path, video, resolution, fps)
 		var notice := AcceptDialog.new()
 		add_child(notice)
 		notice.title = "Saved" if error == OK else "Save failed"

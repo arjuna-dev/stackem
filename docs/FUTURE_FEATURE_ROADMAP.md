@@ -1,6 +1,6 @@
 # Stack’em development roadmap
 
-Planning only · integration baseline `a204336`
+Planning only · integration worktree
 
 Start with **Player Statistics**, then **Achievements**. Build **Friends Leaderboards** before releasing **Daily Challenge** so the daily boards inherit the same visibility rules. Prototype daily definitions in parallel once score validation is specified. Local replay editing can also start independently. Publish **Shareable Replays** after privacy and storage decisions. Build **Spectator Mode** last because it requires new live permissions and state delivery.
 
@@ -10,6 +10,14 @@ Start with **Player Statistics**, then **Achievements**. Build **Friends Leaderb
 - [Nakama transport](../frontend/multiplayer/nakama_arena.gd) supports a device identity per server or a matching signed-in session. [Provider login](../backend/client/nakama_auth.gd) supports Google and Steam. Use the Nakama user ID and server, never the display name, to identify records. The [restricted web export](../scripts/export_web.py) excludes the native account and leaderboard clients. Gate online UI on actual capabilities and preserve guest play.
 - The four current modes use [arena.lua](../backend/modules/arena.lua). Nakama owns membership, turn order, timers, lives and results. Clients supply physics outcomes. Server checks on pose, count, revision and height do not prove a legal simulation. The Infinite ranking RPC accepts bounded client heights. The current V1/V2 result path writes locally and does not call that submission method.
 - [Campaign rankings](../backend/modules/leaderboards.lua) and [their client](../backend/client/nakama_leaderboards.gd) provide paged results and an owner record. [rooms.lua](../backend/modules/rooms.lua) contains separate room, snapshot and scoring work. Its daily timing option is a 24-hour turn. Neither that option nor the older Campaign ranking establishes results for the 12 current solo prototypes.
+
+### Local multiplayer and replay foundations
+
+The live lobby reads capacity limits from Nakama. A match starts only with a ready roster. Losing the socket during play forfeits that seat. Room codes close at start, so there is no late entry or reconnect to a live seat. This does not grant spectator access.
+
+Stack Sprint and Sky Race retain the pieces and height identifiers. The server issues the shared inventory or extends the common sequence on demand. A numbered inventory item moves from available to held, released and supported or fallen. Recovering it reuses the same object. A collapse spans the first fall through physical quiet, including subsequent falls in that interval. The race camera has an Arena / My Tower toggle. Other zones show interpolated local meshes from ordered pose deltas, without colliders. Last Standing restores the previous accepted sleeping snapshot on a failed turn. Infinite Together keeps its existing shared scoring and physics window.
+
+[Collapse film](../scripts/collapse_film.gd) captures recent transforms and visual resources in memory. A separate viewport renders the showcase, reveal and recorded motion on demand for playback and AVI. This is local video only. The longer construction recording remains available. Neither track is a trusted verification record.
 
 ## 1 · Player Statistics — high complexity
 
@@ -61,7 +69,7 @@ Start with **Player Statistics**, then **Achievements**. Build **Friends Leaderb
 
 **Build.** Arena currently deletes lobby codes at start, rejects late joins and counts joined users as players. Add a server-approved watch role and authorized discovery for friends, room invitees and eliminated players. Keep viewers out of slots, turns, score calculations, disconnect outcomes and all gameplay messages. Recheck blocks and room policy when joining and reconnecting.
 
-**Synchronization.** Start with Infinite Together and Last Standing. Send a revisioned snapshot on entry, including tower poses, origin, active piece, pending drop, turn, lives and scores. Co-op retains at most 40 poses, so agree on how much of the base is visible. For Most Pieces and Highest Tower, current count and height updates cannot reconstruct individual towers. Add rate-limited per-player snapshots and deltas, including attempt ID, inventory, timers and refills. Subscribe to one selected tower at a time and recover gaps with a new snapshot.
+**Synchronization.** Start with Infinite Together and Last Standing. Send a revisioned snapshot on entry, including tower poses, origin, active piece, pending drop, turn, lives and scores. Co-op retains at most 40 poses, so agree on how much of the base is visible. Stack Sprint and Sky Race already send ordered pose deltas to participants. A newly authorized viewer would also need an initial snapshot with inventory, timers and ownership. Subscribe to one selected tower at a time and recover gaps with a new snapshot.
 
 **Client and checks.** Render interpolated visuals with an independent camera and read-only HUD. Budget bandwidth, viewer caps and optional broadcast delay. Test late joins mid-drop, switched towers, elimination, forged player actions, reconnections and slow or backgrounded browsers. Confirm identical match outcomes with and without viewers.
 

@@ -15,6 +15,7 @@ func wait_until(condition: Callable, message: String, seconds := 6.0) -> void:
 	while not condition.call():
 		if Time.get_ticks_msec() > end:
 			push_error(message)
+			failures += 1
 			quit(1)
 			return
 		await process_frame
@@ -27,7 +28,8 @@ func capture(client, filename: String) -> void:
 	var vp = client.app.get_parent()
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	for frame in 5:
-		await RenderingServer.frame_post_draw
+		await process_frame
+		RenderingServer.force_draw(false)
 	var image = vp.get_texture().get_image()
 	image.save_png(folder.path_join(filename))
 	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -48,10 +50,10 @@ func run() -> void:
 		push_error("Set STACKEM_URL to a test server.")
 		quit(1)
 		return
-	for i in 2:
+	for i in (4 if "--rooms" in OS.get_cmdline_user_args() else 2):
 		var vp = SubViewport.new()
 		vp.own_world_3d = true
-		vp.size = Vector2i(1920,1080)
+		vp.size = Vector2i(1920,1080) if i==0 else Vector2i(1440,900)
 		root.add_child(vp)
 		var app = load("res://app.tscn").instantiate()
 		vp.add_child(app)
@@ -63,6 +65,13 @@ func run() -> void:
 		clients.append(client)
 	var a = clients[0]
 	var b = clients[1]
+	if "--rooms" in OS.get_cmdline_user_args():
+		await rooms()
+		for player in clients:
+			player.app.audio_manager.stop_all()
+		await create_timer(0.25).timeout
+		quit(int(failures > 0))
+		return
 	var save = preload("res://scripts/infinite_save.gd")
 	var menu = a.app.infinite_menu
 	var buttons = a.app.menu.main_content.get_node("Infinite")
@@ -103,14 +112,18 @@ func run() -> void:
 	if "--solo-only" in OS.get_cmdline_user_args():
 		quit()
 		return
-	for mode in [0,1,2,3]:
+	for mode in [0]:
 		a.app._open_online_mode(mode)
 		b.app._open_online_mode(mode)
+		await wait_until(func():return not a.host_button.disabled, "No limits")
 		a.host_button.pressed.emit()
 		await wait_until(func():return a.room!="","No room")
 		b.code.text = a.room
 		b.join_button.pressed.emit()
 		await wait_until(func():return b.room==a.room,"Join failed")
+		a.ready_button.pressed.emit()
+		b.ready_button.pressed.emit()
+		await wait_until(func():return not a.start_button.disabled,"Not ready")
 		a.start_button.pressed.emit()
 		await wait_until(func():return a.phase=="playing" and b.phase=="playing","Start failed")
 		if mode in [0,3]:
@@ -158,24 +171,6 @@ func run() -> void:
 				await wait_until(func():return a.phase=="finished" and b.phase=="finished", "Cooperative collapse failed", 20.0)
 				assert(b.config.get_value("coop","last_height_cm") == final_height)
 				assert("%.2f m" % (final_height/100.0) in b.heading.text)
-			else:
-				await wait_until(func():return a.revision==2 and b.revision==2 and "2 lives" in a.hud.text, "No life lost")
-		else:
-			var game = a.game
-			if game.piece_queue != b.game.piece_queue or game.terrain.waiting.size()!=20:
-				push_error("Race contents differ")
-				quit(1)
-				return
-			for index in 20:
-				if game.stackable_objects[index].position != b.game.stackable_objects[index].position:
-					push_error("Race positions differ")
-					quit(1)
-					return
-			for life in 3:
-				a.game.terrain.select(a.game.terrain.waiting.keys()[0])
-				a.game._request_drop()
-				await wait_until(func():return a.attempt==life+1,"Lives did not decrease")
-			await wait_until(func():return "Out of lives" in a.hud.text,"Missing elimination")
 		print("Room validated: ",a.mode)
 		a.leave()
 		b.leave()
@@ -185,3 +180,120 @@ func run() -> void:
 	await create_timer(0.25).timeout
 	print("Arena integration passed")
 	quit()
+
+
+
+func rooms():
+	var a = clients[0]
+	var b = clients[1]
+	a.app.menu.main_content.get_node("Multiplayer").pressed.emit()
+	await capture(a,"multiplayer.png")
+	var specs = [[1,2],[1,3],[1,4],[2,3],[3,3],[0,2]]
+	for spec in specs:
+		var mode = spec[0]
+		var group = clients.slice(0,spec[1])
+		for player in group:
+			player.app._open_online_mode(mode)
+		await wait_until(func():return not a.host_button.disabled,"limits")
+		a.capacity.select(a.capacity.get_item_index(group.size()))
+		a.host_button.pressed.emit()
+		await wait_until(func():return a.room!="","host")
+		for player in group.slice(1):
+			player.code.text = a.room
+			player.join_button.pressed.emit()
+			await wait_until(func():return player.room==a.room,"join")
+		for player in group:
+			player.ready_button.pressed.emit()
+		await wait_until(func():return not a.start_button.disabled,"readiness")
+		a.start_button.pressed.emit()
+		await wait_until(func():return group.all(func(p):return p.phase=="playing"),"start")
+		await create_timer(0.4).timeout
+		if mode in [1,2]:
+			var race = a.game.terrain
+			assert(a.game.piece_queue == b.game.piece_queue)
+			assert(race.view.models.size()==(group.size()-1)*a.game.piece_queue.size())
+			assert(race.view.models.values()[0].find_children("*","CollisionObject3D",true,false).is_empty())
+			assert(race.view.frames.has(b.pid))
+			var prior_frame = race.view.frames[b.pid]
+			race.view.receive({"owner":b.pid,"frame":prior_frame-1,"changes":[]})
+			assert(prior_frame == race.view.frames[b.pid])
+			if mode == 1:
+				assert(race.waiting.size()==20)
+				for i in 20:
+					assert(a.game.stackable_objects[i].position == b.game.stackable_objects[i].position)
+				race.select(a.game.stackable_objects[7])
+				await wait_until(func():return not race.lifting,"lift")
+			else:
+				assert(a.game.current_stackable.global_transform.is_equal_approx(b.game.current_stackable.global_transform))
+			assert(a.game.current_stackable and a.game.current_stackable.input_enabled)
+			await capture(a,a.mode+"-hud.png")
+			a.hud.overview.pressed.emit()
+			await capture(a,a.mode+"-arena-"+str(group.size())+".png")
+			a.hud.overview.pressed.emit()
+			var piece = a.game.current_stackable
+			var axis = a.game.Faces.preferred_axis(piece)
+			piece.global_transform = Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(9,3,0))
+			piece.sync_manual_transform()
+			a.game._request_drop()
+			await wait_until(func():return not race.busy and not race.waiting_ack and race.fallen.size()==1,"miss")
+			assert(a.game.current_stackable == null)
+			assert("2 lives" in a.hud.detail.text)
+			assert(race.waiting.has(piece))
+			race.select(piece)
+			await wait_until(func():return not race.lifting,"recovery")
+			assert(a.game.current_stackable==piece)
+			piece.global_transform = Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0))
+			piece.sync_manual_transform()
+			a.game._request_drop()
+			await wait_until(func():return "1" in a.hud.detail.text.left(1),"restack",6)
+			assert(race.fallen.is_empty())
+			if mode == 2:
+				assert(a.game.stackable_objects.size()==2 and b.game.stackable_objects.size()==1)
+				var pending = a.game.current_stackable
+				# Topple the foundation after the successor is already held.
+				piece.sleeping = false
+				piece.apply_central_impulse(Vector3.RIGHT*piece.mass*11)
+				await wait_until(func():return not race.busy and not race.waiting_ack and race.fallen.has(piece),"delayed collapse",10)
+				assert(race.parked == pending and not pending.visible and not a.game.current_stackable)
+				race.select(piece)
+				await wait_until(func():return not race.lifting,"second recovery")
+				piece.global_transform = Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0))
+				piece.sync_manual_transform()
+				a.game._request_drop()
+				await wait_until(func():return not race.waiting_ack and a.game.current_stackable==pending,"parked piece",8)
+				assert(pending.visible and a.game.stackable_objects.size()==2)
+				assert("1 life" in a.hud.detail.text)
+			else:
+				assert(a.game.stackable_objects.size()==20)
+		else:
+			await capture(a,a.mode+"-hud.png")
+			var opening = a.game.current_stackable
+			var axis = a.game.Faces.preferred_axis(opening)
+			opening.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
+			a.game._request_drop()
+			await wait_until(func():return a.revision==1 and b.revision==1,"first turn",18)
+			assert(b.game.local_turn)
+			var before = b.game.stackable_objects[0].global_transform
+			b.game.current_stackable.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
+			b.game._request_drop()
+			if mode==3:
+				await wait_until(func():return group.all(func(p):return p.revision==2),"restore",10)
+				await create_timer(0.15).timeout
+				for player in group:
+					assert(player.game.stackable_objects.size()==2)
+					assert(player.game.stackable_objects[0].global_transform.is_equal_approx(before))
+				assert(group[2].game.local_turn)
+				var last = group[2].game
+				last.current_stackable.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(-12,5,0)))
+				last._request_drop()
+				await wait_until(func():return group.all(func(p):return p.phase=="finished"),"last survivor",10)
+				for player in group:
+					assert("Winner: Tester0" in player.heading.text)
+					if DisplayServer.get_name() != "headless":
+						assert(player.recording.watch.text == "Watch collapse")
+			else:
+				await wait_until(func():return a.phase=="finished","coop loss",10)
+		print("PASS Godot ",a.mode," with ",group.size()," clients")
+		for player in group:
+			player.leave()
+		await create_timer(0.3).timeout

@@ -26,8 +26,8 @@ available for narrow surfaces. As the count grows, smaller faces and
 irregular solids become more likely. The selector avoids immediate repeats.
 
 Rotate with the arrows, move with WASD, raise with R and drop with Space
-at any angle. F lowers a piece within its remaining allowance. The same
-limits apply to the mouse handles. Starting angles and horizontal offsets
+at any angle. F lowers a piece within its remaining allowance. Optional
+mouse rings rotate in place. Starting angles and horizontal offsets
 (up to 3.25 m) use their full range from the first piece. The vertical
 gap interpolates between these checkpoints in `scripts/solo_infinite.gd`.
 
@@ -73,20 +73,30 @@ the full result. Neither milestone depends on the number of pieces.
 glowing base or tower and press Space. A released piece touching the dark
 floor ends the run. Each level measures height above the top of the base.
 
-**Multiplayer** offers four room types. Create a room, share its code and
-press Start when friends have joined. Everyone must use the same server.
+**Multiplayer** supports two to four players. Pick the room capacity, share the
+code, and have everyone press Ready. The host can start with two or more ready
+players if everyone in the room is ready. Disconnecting forfeits your place.
+You cannot join a running game, even with its original code.
 
-- Infinite together lets one to four players alternate on a shared tower.
-- Most pieces gives two to four players the same 20 pieces, three lives
-  and two minutes. Placing all 20 wins immediately. Otherwise the highest
-  piece count reached wins, with maximum height breaking ties.
-- Highest tower uses the same layout, lives and clock. Only the best
-  settled height matters. After every 20 placements the ground refills with the same set while the tower stays in place.
-- Last standing uses one tower and two to four players. A collapse costs
-  the active player one of three lives. The last remaining player wins.
+- **Infinite Together** alternates turns on one tower and shares the best height.
+- **Stack Sprint** gives everyone the same 20 scattered pieces and three minutes.
+  Stack all 20 to win immediately. Otherwise the highest valid peak wins.
+- **Sky Race** gives each player the same sequence at their own pace. The highest
+  current settled tower after two minutes wins. Recover every fallen piece before
+  continuing the sequence.
+- **Last Standing** gives each player 30 seconds to place a piece on the shared
+  tower. Timeout releases it. A collapse eliminates the player and restores the
+  previous resting tower. The last remaining player wins.
 
-In the timed modes, a collapse resets your layout and preserves your best.
-Eliminated players sit out. If everyone goes out, best results decide.
+In both races, click pieces to lift them, use the glowing pad for the first
+piece and keep later pieces off the ground and pad. One continuing collapse
+costs one of three lives. Recover fallen pieces manually. Use Arena to see
+everyone and My Tower to return. Survivors take priority. If everyone is out,
+peak heights decide. Piece counts break ties, then the result is a draw.
+
+On a recorded collapse, Watch collapse and Save replay use a local cinematic
+view at normal speed. Build 4× and Save build retain the construction recording.
+The replay uses the recorded motion and has no audio track.
 
 ## Starting multiplayer
 
@@ -101,7 +111,7 @@ Guests use a persistent Nakama device account per server. Signed in players
 use the Nakama session for the server that issued it. Create a room and share
 the eight character code with players on the same server. Nakama runs
 `backend/modules/arena.lua` for all four modes. It checks membership, turns,
-attempts and placement counts, chooses pieces, runs timers and decides winners.
+readiness, item transitions and placement counts, chooses pieces, runs timers and decides winners.
 Godot still simulates collisions and reports poses and heights. These results
 are suitable for trusted playtests. Competitive play still needs independent
 verification. Solo V1 and V2 results stay local.
@@ -711,8 +721,8 @@ adb logcat -s godot
   middle-mouse drag orbits fully around the current active piece,
   `Shift` + gesture or `Shift` + middle-mouse drag pans, and double
   middle-click resets focus to the active piece
-- Mouse handles are off by default. Enable them under Settings to drag
-  and rotate the selected piece. Trackpad gestures work independently.
+- Mouse handles are off by default. Enable them under Settings to rotate
+  the selected piece around any axis. Trackpad gestures work independently.
 - F11 toggles full screen. Esc closes the current screen.
 - Infinite gives control of the next piece after settling. In terrain modes
   click another piece after the previous drop settles.

@@ -37,10 +37,10 @@ const LOCAL_MODES = [
 ]
 
 const ONLINE_MODES = [
-	{"id":"coop","name":"Infinite together","description":"1 to 4 players. Take turns building one tower. A collapse ends the run."},
-	{"id":"pieces","name":"Most pieces","description":"2 to 4 players. Stack all 20 first or lead by count in 2 minutes. Three lives."},
-	{"id":"height","name":"Highest tower","description":"2 to 4 players. Your tallest stack in 2 minutes wins. Three lives."},
-	{"id":"survival","name":"Last standing","description":"2 to 4 players. Take turns. Lose a life if the tower falls on your turn. Three lives."},
+	{"id":"coop","name":"Infinite Together","description":"Build together. Reach new heights.","category":"Cooperative · Unlimited stacking"},
+	{"id":"pieces","name":"Stack Sprint","description":"20 pieces. 3 minutes. One winner.","category":"Competitive · Speed and precision"},
+	{"id":"height","name":"Sky Race","description":"Two minutes to reach the sky.","category":"Competitive · Maximum height"},
+	{"id":"survival","name":"Last Standing","description":"One tower. One survivor.","category":"Competitive · Turn-based survival"},
 ]
 
 

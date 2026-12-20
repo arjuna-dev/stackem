@@ -46,7 +46,7 @@ func _ready() -> void:
 	)
 	main_content.get_node("Multiplayer").pressed.connect(func():
 		main_content.get_node("Options").hide()
-		mode_list.get_parent().visible = not mode_list.get_parent().visible
+		_set_modes(not mode_list.get_parent().visible)
 		if mode_list.get_parent().visible:
 			mode_list.get_child(0).grab_focus()
 	)
@@ -66,13 +66,8 @@ func _ready() -> void:
 	)
 	for index in GameModes.ONLINE_MODES.size():
 		var mode = GameModes.ONLINE_MODES[index]
-		var button = Button.new()
-		button.text = mode.name
-		button.tooltip_text = mode.description
-		button.custom_minimum_size = Vector2(0.0, 68.0)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.theme_type_variation = &"ModeButton"
+		var button = preload("res://frontend/menu/mode_row.gd").new()
+		button.configure(mode, index)
 		button.pressed.connect(_request_online_mode.bind(index))
 		mode_list.add_child(button)
 	show_main_menu()
@@ -86,7 +81,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif main_content.get_node("Options").visible and main_content.visible:
 		main_content.get_node("Options").hide()
 	elif mode_list.get_parent().visible and main_content.visible:
-		mode_list.get_parent().hide()
+		_set_modes(false)
+		main_content.get_node("Multiplayer").grab_focus()
 	elif level_content.visible:
 		ui_sfx_requested.emit("back")
 		show_main_menu()
@@ -100,7 +96,16 @@ func _request_online_mode(index: int) -> void:
 	online_mode_requested.emit(index)
 
 
+func _set_modes(open: bool) -> void:
+	for item in ["Infinite","Campaign","QuickPlay","Subtitle"]:
+		main_content.get_node(item).visible = not open
+	main_content.get_node("Multiplayer").text = "Back to main menu" if open else "Multiplayer   ·   Play with friends"
+	main_content.get_node("Title").text = "Multiplayer" if open else "Stack 'em higher."
+	mode_list.get_parent().visible = open
+
+
 func show_main_menu() -> void:
+	_set_modes(false)
 	main_content.visible = true
 	level_content.visible = false
 	$Backdrop/Panel/Content/Infinite/LocalGame.grab_focus.call_deferred()

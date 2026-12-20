@@ -26,6 +26,8 @@ var pitch = -25.0
 var is_rotating = false
 var default_size = 30.0
 var focus_tween: Tween
+var max_zoom := 80.0
+var dragging_ring := false
 var fixed_25d_mode = false
 
 
@@ -41,15 +43,17 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if dragging_ring:
+		return
 	if fixed_25d_mode:
 		if event is InputEventMagnifyGesture:
-			size = clamp(size / pow(event.factor, Prefs.factor("zoom")), 8.0, 80.0)
+			size = clamp(size / pow(event.factor, Prefs.factor("zoom")), 8.0, max_zoom)
 			get_viewport().set_input_as_handled()
 		elif event is InputEventMouseButton and event.pressed:
 			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 				size = max(8.0, size - zoom_step * Prefs.factor("zoom"))
 			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				size = min(80.0, size + zoom_step * Prefs.factor("zoom"))
+				size = min(max_zoom, size + zoom_step * Prefs.factor("zoom"))
 		return
 
 	if event.is_action_pressed("rotate_camera_right"):
@@ -60,7 +64,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		is_rotating = true
 
 	if event is InputEventMagnifyGesture:
-		size = clamp(size / pow(event.factor, Prefs.factor("zoom")), 4.0, 80.0)
+		size = clamp(size / pow(event.factor, Prefs.factor("zoom")), 4.0, max_zoom)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventPanGesture:
 		if event.shift_pressed:
@@ -77,7 +81,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			size = max(4.0, size - zoom_step * Prefs.factor("zoom"))
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			size = min(80.0, size + zoom_step * Prefs.factor("zoom"))
+			size = min(max_zoom, size + zoom_step * Prefs.factor("zoom"))
 		elif event.button_index == MOUSE_BUTTON_MIDDLE and event.double_click:
 			_reset_focus()
 
@@ -251,6 +255,8 @@ func _exit_tree() -> void:
 
 
 func _web_input(args: Array) -> void:
+	if dragging_ring:
+		return
 	if not can_process() or not current or get_viewport().get_meta("menu_blocks_piece_input", false):
 		return
 	var low := 8.0 if fixed_25d_mode else 4.0
@@ -264,9 +270,9 @@ func _web_input(args: Array) -> void:
 			kind = "wheel"
 	match kind:
 		"pinch":
-			size = clampf(size / pow(args[2], Prefs.factor("zoom")), low, 80)
+			size = clampf(size / pow(args[2], Prefs.factor("zoom")), low, max_zoom)
 		"wheel":
-			size = clampf(size + signf(args[2]) * zoom_step * Prefs.factor("zoom"), low, 80)
+			size = clampf(size + signf(args[2]) * zoom_step * Prefs.factor("zoom"), low, max_zoom)
 		"orbit", "pan":
 			if fixed_25d_mode:
 				return

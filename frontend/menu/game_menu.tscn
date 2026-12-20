@@ -107,7 +107,7 @@ visible = false
 
 [node name="Gizmo" type="CheckBox" parent="Backdrop/Panel/Content/Options"]
 layout_mode = 2
-text = "Mouse controls for moving and rotating pieces"
+text = "Mouse rotation rings"
 
 [node name="Info" type="Label" parent="Backdrop/Panel/Content/Options"]
 layout_mode = 2
@@ -116,11 +116,12 @@ text = "Trackpad camera controls stay active in both settings."
 [node name="ModeScroll" type="ScrollContainer" parent="Backdrop/Panel/Content"]
 layout_mode = 2
 visible = false
-custom_minimum_size = Vector2(0, 215)
+size_flags_vertical = 3
+follow_focus = true
 
 [node name="Modes" type="GridContainer" parent="Backdrop/Panel/Content/ModeScroll"]
 layout_mode = 2
-columns = 2
+columns = 1
 size_flags_horizontal = 3
 
 [node name="Levels" type="VBoxContainer" parent="Backdrop/Panel"]
