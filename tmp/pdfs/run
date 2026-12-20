@@ -1,0 +1,1 @@
+tmp/pdfs/env/bin/python tmp/pdfs/make.py && pdftoppm -scale-to 510 -png output/pdf/Beretta_1947.pdf tmp/pdfs/p && magick tmp/pdfs/p-*.png +append tmp/pdfs/all.jpg

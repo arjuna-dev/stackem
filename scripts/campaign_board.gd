@@ -448,6 +448,6 @@ func finish(won: bool, reason: String) -> void:
 			content.move_child(next, 3)
 	else:
 		print("Campaign loss ", level.id, " ", reason)
-	game.replay.finish(content, won)
+	game.replay.finish(content, won, level.name, height_cm, game.dropped_count)
 	panel.show()
 	get_tree().paused = true

@@ -1,0 +1,4 @@
+services:
+  nakama:
+    ports:
+      - "${STACKEM_WIFI_IP:?Run python3 scripts/wifi.py}:7350:7350"

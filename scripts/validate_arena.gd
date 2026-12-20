@@ -63,6 +63,9 @@ func run() -> void:
 		clients.append(client)
 	var a = clients[0]
 	var b = clients[1]
+	a.check_button.pressed.emit()
+	await wait_until(func():return a.check_button.text.begins_with("Server reachable"), "Connection test failed")
+	print("Server reachable")
 	var save = preload("res://scripts/infinite_save.gd")
 	var menu = a.app.infinite_menu
 	var buttons = a.app.menu.main_content.get_node("Infinite")

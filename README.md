@@ -90,6 +90,8 @@ Eliminated players sit out. If everyone goes out, best results decide.
 
 ## Starting multiplayer
 
+For two MacBooks on the same WiFi, follow the [installation guide](INSTALL.md). The default setup below only accepts connections from this Mac.
+
 Start Docker Desktop and run `docker compose up -d` from this directory.
 For a new checkout, follow the [Nakama setup](#nakama-setup) below first.
 Check `docker compose ps` and `curl http://127.0.0.1:7350/healthcheck`.
@@ -1047,3 +1049,33 @@ Possible collection strategy:
 1. Start with Poly Pizza, Kenney, and Quaternius. This gives you a visually coherent and technically manageable prototype.
 2. Add several thousand models from Objaverse 1.0, filtering for CC0 and CC BY, single object models, reasonable polygon counts, and tags such as vase, bottle, chess, fruit, toy, sculpture, tool, furniture, abstract, ring, cone, cylinder, and ornament.
 3. Add selected Smithsonian models for unusually shaped pieces that produce interesting balancing behaviour.
+
+## Local development console
+
+Run `python3 scripts/dev_console.py` from the repository root with Python 3.10
+or newer and Docker Compose installed. Open `.console/report.html` directly.
+Each run replaces the pages and `.console/run.json`, refreshes the Markdown
+index and returns a nonzero exit code if the suite fails. Failure details
+stay in the terminal. Keep terminal logs private.
+
+The online route check looks for source references. It cannot prove that a
+branch executes. Run live checks separately against an isolated server.
+For changes, first add a failing test, run the command, implement the change
+and run it again. Review any change to the Godot, Nakama, Lua or PostgreSQL
+boundary explicitly before updating the route in `scripts/dev_console.py`.
+
+For optional screenshots with Chrome installed, run
+`uv run --with playwright scripts/check_console.py` and open
+`.console/browser.html`. Run this again after refreshing the console.
+
+### Gameplay checks
+
+Use Godot 4.8 with project assets imported. Set `GODOT` to the editor
+executable if it is outside PATH. Without Godot the engine checks show as
+skipped. Run only the gameplay group and runner tests with
+`python3 -m unittest discover -s tests -p test_godot.py -v`.
+
+The default console runs five offline Godot validators. The arena test
+replaces the socket write with an in memory capture. Authentication tests
+build requests locally. Other validators remain separate, including tests
+that need a running server. Counts describe checks, not line coverage.

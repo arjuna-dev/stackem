@@ -12,6 +12,8 @@ var app
 var transport: Transport
 var config = ConfigFile.new()
 var endpoint: LineEdit
+var check_button: Button
+var probe: HTTPRequest
 var nickname: LineEdit
 var code: LineEdit
 var panel: PanelContainer
@@ -73,6 +75,17 @@ func _ready() -> void:
 	nickname.max_length = 18
 	_label(settings, "Room and leaderboard server", 15)
 	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", Transport.LOCAL))
+	check_button = _button(settings, "Test connection", _check_connection)
+	probe = HTTPRequest.new()
+	probe.timeout = 5
+	probe.max_redirects = 0
+	probe.body_size_limit = 4096
+	add_child(probe)
+	probe.request_completed.connect(_checked)
+	endpoint.text_changed.connect(func(_value):
+		probe.cancel_request()
+		_check_status("Test connection")
+	)
 	nickname.text_changed.connect(_save)
 	endpoint.text_changed.connect(_save)
 	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode}))
@@ -125,6 +138,38 @@ func _button(parent, caption, callback) -> Button:
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
+
+
+func health_url(value: String) -> String:
+	var base := value.strip_edges().trim_suffix("/")
+	if not (base.begins_with("http://") or base.begins_with("https://")):
+		return ""
+	if base.get_slice("://", 1).get_slice("/", 0).is_empty():
+		return ""
+	return base + "/healthcheck"
+
+
+func _check_connection() -> void:
+	var url := health_url(_url())
+	if url.is_empty():
+		_check_status("Enter a full http:// or https:// address")
+		return
+	check_button.disabled = true
+	check_button.text = "Checking server..."
+	if probe.request(url) != OK:
+		_check_status("Check the address and try again")
+
+
+func _checked(result, status, _headers, body) -> void:
+	if result == HTTPRequest.RESULT_SUCCESS and status == 200 and body.get_string_from_utf8().strip_edges() == "{}":
+		_check_status("Server reachable. Test again")
+	else:
+		_check_status("Cannot reach server. Retry")
+
+
+func _check_status(message: String) -> void:
+	check_button.disabled = false
+	check_button.text = message
 
 
 func _save(_value) -> void:
@@ -334,6 +379,7 @@ func _new_game() -> void:
 		recording.reparent(self)
 	else:
 		game.replay.set_process(false)
+		recording.board = game
 	game.get_node("GameHUD/RestartButton").hide()
 	game.get_node("GameHUD/ResultPanel/Content/Restart").hide()
 	game.exit_requested.disconnect(app._exit_to_menu)

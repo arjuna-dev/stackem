@@ -667,10 +667,10 @@ func _cleanup_fallen_objects() -> void:
 		elif stackable.is_dropped and stackable.global_position.y < fall_limit:
 			if _is_infinite() and stackable.freeze:
 				continue
-			stackable_objects.erase(stackable)
-			stackable.queue_free()
 			if (network_round or not multiplayer_active) and not game_over:
 				_fail_local_game("The piece missed the platform.")
+			stackable_objects.erase(stackable)
+			stackable.queue_free()
 
 
 func _notification(what: int) -> void:
@@ -1068,7 +1068,7 @@ func _confirm_solo_height(height_cm: int) -> void:
 		current_stackable.set_input_enabled(false)
 		$GameHUD/ResultPanel/Content/Title.text = "9,999 m · Tower complete!"
 		$GameHUD/ResultPanel/Content/Message.text = "You reached the summit! Final height %.2f m" % (best_height / 100.0)
-		replay.finish($GameHUD/ResultPanel/Content, true)
+		replay.finish($GameHUD/ResultPanel/Content, true, "Infinite Tower", best_height, run.count)
 		$GameHUD/ResultPanel.show()
 		$GameHUD/ResultPanel/Content/Restart.grab_focus()
 

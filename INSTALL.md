@@ -1,0 +1,57 @@
+# Play Stackem on two MacBooks
+
+Both Macs must be on the same trusted home WiFi. One Mac runs the server and the game. The second Mac only needs the game. Keep the host awake with Docker Desktop running during the match.
+
+## 1. Start the server on the host
+
+1. Open [Docker Desktop for Mac](https://www.docker.com/products/docker-desktop/) and wait for it to start. This Mac already has Docker and Python 3. A new host needs both and a copy of this project.
+2. Open Terminal in the project folder. On Alejandro's Mac, run the commands below.
+
+```sh
+cd ~/Documents/dev/stackem
+python3 scripts/wifi.py
+```
+
+3. Wait for the address at the end. Copy the entire line including `http://` and `:7350`. For example, `http://192.168.1.252:7350`. Use the address printed this time. It can change when you reconnect. You can close Terminal.
+
+The script creates a private `.env` with random passwords if missing. It leaves existing credentials and stored data alone. Only the game port is shared. Keep the project and `.env` on the host. Anyone on this network who can reach the port can contact the game server. Traffic uses plain HTTP. Use guests and avoid public WiFi.
+
+## 2. Install the game on both Macs
+
+1. On the host, open the project's `build` folder in Finder. AirDrop **Stackem.zip** to your brother. Use the same ZIP on both Macs.
+2. On each Mac, double click the ZIP and drag **Stackem.app** to Applications. Open it.
+3. This is a local build without Apple notarization. If macOS blocks it, verify the copy came from your host. In System Settings open Privacy & Security and use **Open Anyway** for Stackem if offered. Allow local network access when prompted.
+
+Neither player needs the Godot editor. If the ZIP is missing on a fresh checkout, install Godot 4.8 with the matching macOS export template and run these commands from the project folder with Godot on your PATH.
+
+```sh
+mkdir -p build/wifi
+godot --headless --export-release macOS build/wifi/Stackem.app
+ditto -c -k --keepParent build/wifi/Stackem.app build/Stackem.zip
+```
+
+## 3. Connect and play
+
+1. On both Macs select **Continue as guest** and open **Settings** from the main menu.
+2. Choose different player names. Under **Room and leaderboard server**, paste the address from step 1. Press **Test connection**. Both should see **Server reachable**. Changes save automatically.
+3. Open **Multiplayer** on both Macs. Choose **Infinite together** for a shared tower.
+4. One player selects **Create room** and reads out the eight character code. The other enters it and selects **Join room**.
+5. Wait for both names, then the room creator selects **Start match**. Take turns placing pieces.
+
+## 4. Finish or play again
+
+Leave the room first. Docker can keep sharing the port after the game closes. To end sharing and keep the server available only on the host, run this in the project folder.
+
+```sh
+python3 scripts/wifi.py --local
+```
+
+To stop both services entirely, run `docker compose stop`. To host again, repeat step 1. Switching network modes restarts Nakama and ends active rooms. Accounts remain in PostgreSQL.
+
+## If you cannot connect
+
+* On the second Mac, open the printed address with `/healthcheck` added in Safari. A working server returns `{}`. The address `127.0.0.1` always means the Mac in front of you.
+* If only the host connects, check both Macs are on the same home network. Guest networks may block connections between devices. Check local network permission for Stackem and incoming connections for Docker Desktop on the host.
+* If Safari works but the game fails, check the game address has no `/healthcheck` suffix. For developers, `STACKEM_URL` overrides Settings.
+* If automatic detection fails, find the host's IPv4 address in System Settings under WiFi and Details. Run `python3 scripts/wifi.py --ip 192.168.1.252` with your current private address.
+* If both tests pass but joining fails, confirm the same address and game version on both Macs and create a new room. The connection test checks HTTP. Joining a room also tests the live socket.
