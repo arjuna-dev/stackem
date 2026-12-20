@@ -32,6 +32,10 @@ func _frames() -> Array[PackedByteArray]:
 	return cinema if cinematic else frames
 
 
+func _video_size() -> Vector2i:
+	return film.render_size if cinematic else resolution
+
+
 func _rate() -> float:
 	return film_fps if cinematic else SPEED / interval
 
@@ -139,7 +143,7 @@ func _prepare(save_video: bool) -> void:
 		watch.text = "Preparing…"
 		if not get_tree().paused and is_instance_valid(film.board):
 			await get_tree().create_timer(maxf(0, film.trigger + film.TAIL - film.clock)).timeout
-		if film.build(self, resolution):
+		if film.build(self, film.render_size):
 			var bytes := 0
 			var stride := 1
 			var i := 0
@@ -154,7 +158,7 @@ func _prepare(save_video: bool) -> void:
 				if not frame or frame.is_empty():
 					cinema.clear()
 					break
-				var jpeg := frame.save_jpg_to_buffer(0.85)
+				var jpeg := frame.save_jpg_to_buffer(0.95)
 				cinema.append(jpeg)
 				bytes += jpeg.size()
 				if bytes > MEMORY_LIMIT:
@@ -214,6 +218,7 @@ func _stop() -> void:
 func _choose(photo: bool) -> void:
 	var video := _frames()
 	var fps := _rate()
+	var size := _video_size()
 	var extension := "png" if photo else "avi"
 	var filename := "StackEm_%s.%s" % [Time.get_datetime_string_from_system().replace(":", ""), extension]
 	if OS.has_feature("web"):
@@ -223,7 +228,7 @@ func _choose(photo: bool) -> void:
 		# The AVI writer seeks back to fill in frame offsets. Use the virtual
 		# filesystem for assembly, then hand the complete file to the browser.
 		var temp := "user://replay-%d.tmp" % get_instance_id()
-		var error := Movie.write(temp, video, resolution, fps)
+		var error := Movie.write(temp, video, size, fps)
 		if error == OK:
 			JavaScriptBridge.download_buffer(FileAccess.get_file_as_bytes(temp), filename, "video/x-msvideo")
 		else:
@@ -248,7 +253,7 @@ func _choose(photo: bool) -> void:
 		dialog.queue_free()
 		if path.get_extension().to_lower() != extension:
 			path += "." + extension
-		var error := victory.save_png(path) if photo else Movie.write(path, video, resolution, fps)
+		var error := victory.save_png(path) if photo else Movie.write(path, video, size, fps)
 		var notice := AcceptDialog.new()
 		add_child(notice)
 		notice.title = "Saved" if error == OK else "Save failed"

@@ -18,11 +18,15 @@ var full := AABB()
 var camera: Camera3D
 var viewport: SubViewport
 var actors := {}
+var stage: PackedScene
+var render_settings := {}
+var render_size := Vector2i.ZERO
 
 
 func attach(game) -> void:
 	board = game
 	tracks.clear()
+	stage = null
 	clock = 0
 	next_sample = 0
 	trigger = -1
@@ -52,7 +56,7 @@ func sample() -> void:
 			var visuals := []
 			for mesh in piece.downloaded_model.find_children("*", "MeshInstance3D", true, false):
 				if mesh.visible and mesh.mesh and not mesh.name.ends_with("-convcolonly"):
-					visuals.append([mesh.mesh, mesh.material_override, piece.global_transform.affine_inverse() * mesh.global_transform])
+					visuals.append(_visual(mesh, piece.global_transform.affine_inverse() * mesh.global_transform))
 			if visuals.is_empty():
 				continue
 			tracks[id] = {"visuals":visuals, "times":[], "poses":[], "born":clock, "rest":false}
@@ -83,6 +87,8 @@ func mark() -> bool:
 	trigger = clock
 	if not is_instance_valid(board) or tracks.is_empty():
 		return false
+	if not _capture_stage():
+		return false
 	# Older V1 bodies may already be absent when recording starts on resume.
 	for i in board.run.archived.size():
 		if tracks.has(i):
@@ -94,10 +100,49 @@ func mark() -> bool:
 		var visuals := []
 		for mesh in model.find_children("*", "MeshInstance3D", true, false):
 			if mesh.visible and mesh.mesh and not mesh.name.ends_with("-convcolonly"):
-				visuals.append([mesh.mesh,mesh.material_override,mesh.transform])
+				visuals.append(_visual(mesh, mesh.transform))
 		model.free()
 		tracks[i] = {"visuals":visuals,"times":[0.0],"poses":[pose],"born":0.0}
 	return true
+
+
+# A mesh resource alone omits instance overrides and e.g. non-shadowing edges.
+func _visual(mesh: MeshInstance3D, pose: Transform3D) -> Dictionary:
+	var surfaces := []
+	for i in mesh.get_surface_override_material_count():
+		surfaces.append(mesh.get_surface_override_material(i))
+	return {"mesh": mesh.mesh, "pose": pose, "material": mesh.material_override,
+		"overlay": mesh.material_overlay, "surfaces": surfaces, "layers": mesh.layers,
+		"shadow": mesh.cast_shadow, "transparency": mesh.transparency}
+
+
+# Capture at loss, before a multiplayer board can leave the tree. Pack only
+# render nodes, sharing the original resources without scripts or physics.
+func _capture_stage() -> bool:
+	var source: Viewport = board.get_viewport()
+	render_size = Vector2i(source.get_texture().get_size())
+	for key in ["msaa_3d", "screen_space_aa", "use_taa", "use_debanding",
+			"scaling_3d_mode", "scaling_3d_scale", "mesh_lod_threshold"]:
+		render_settings[key] = source.get(key)
+	var scene := Node3D.new()
+	for node in board.get_children():
+		if node is WorldEnvironment or node is Light3D:
+			scene.add_child(node.duplicate(0))
+	var lens: Camera3D = board.camera.duplicate(0)
+	lens.name = "Lens"
+	scene.add_child(lens)
+	for surface in board.find_children("*", "MeshInstance3D", true, false):
+		if surface.get_parent() is StaticBody3D and surface.is_visible_in_tree():
+			var copy: MeshInstance3D = surface.duplicate(0)
+			copy.transform = surface.global_transform
+			copy.position.y += board.run.origin_y
+			scene.add_child(copy)
+	for child in scene.get_children():
+		child.owner = scene
+	stage = PackedScene.new()
+	var result := stage.pack(scene)
+	scene.free()
+	return result == OK
 
 
 func pose_at(track: Dictionary, time: float) -> Transform3D:
@@ -113,7 +158,7 @@ func pose_at(track: Dictionary, time: float) -> Transform3D:
 
 
 func build(parent: Node, resolution: Vector2i) -> bool:
-	if trigger < 0 or tracks.is_empty() or clock < 0.05:
+	if not stage or trigger < 0 or tracks.is_empty() or clock < 0.05:
 		return false
 	# Walk back through continuous motion to the last quiet construction.
 	start = trigger
@@ -138,28 +183,12 @@ func build(parent: Node, resolution: Vector2i) -> bool:
 	viewport.own_world_3d = true
 	viewport.size = resolution
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for key in render_settings:
+		viewport.set(key, render_settings[key])
 	parent.add_child(viewport)
-	camera = Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.environment = Environment.new()
-	camera.environment.background_mode = Environment.BG_COLOR
-	camera.environment.background_color = Color("0a141e")
-	camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	camera.environment.ambient_light_color = Color.WHITE
-	camera.environment.ambient_light_energy = 0.65
-	viewport.add_child(camera)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-45,-32,0)
-	viewport.add_child(sun)
-	var floor_mesh := MeshInstance3D.new()
-	var slab := BoxMesh.new()
-	slab.size = Vector3(60,1,60)
-	floor_mesh.mesh = slab
-	floor_mesh.position.y = -0.5
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("334354")
-	floor_mesh.material_override = mat
-	viewport.add_child(floor_mesh)
+	var scene := stage.instantiate()
+	viewport.add_child(scene)
+	camera = scene.get_node("Lens")
 	bounds = AABB(Vector3(-1,0,-1),Vector3(2,1,2))
 	full = bounds
 	for key in tracks:
@@ -169,9 +198,15 @@ func build(parent: Node, resolution: Vector2i) -> bool:
 		viewport.add_child(actor)
 		for item in track.visuals:
 			var visual := MeshInstance3D.new()
-			visual.mesh = item[0]
-			visual.material_override = item[1]
-			visual.transform = item[2]
+			visual.mesh = item.mesh
+			visual.material_override = item.material
+			visual.material_overlay = item.overlay
+			for i in item.surfaces.size():
+				visual.set_surface_override_material(i, item.surfaces[i])
+			visual.layers = item.layers
+			visual.cast_shadow = item.shadow
+			visual.transparency = item.transparency
+			visual.transform = item.pose
 			actor.add_child(visual)
 			var box: AABB = visual.transform * visual.get_aabb()
 			bounds = bounds.merge(pose_at(track,start) * box)
@@ -194,9 +229,19 @@ func seek(time: float) -> void:
 	var half := minf(near_size * 0.28,bounds.size.y * 0.5)
 	focus.y = lerpf(bounds.position.y + half, bounds.end.y - half, climb)
 	focus = focus.lerp(full.get_center(), pull)
+	# Match the gameplay projection. Move a perspective lens back to fit
+	# the recorded bounds instead of zooming an orthographic substitute.
+	var aspect := float(viewport.size.x) / viewport.size.y
+	var fit := minf(1.0, aspect)
+	var diameter := full.size.length() * 1.12 / fit
 	var distance := full.size.length() + 40.0
-	camera.far = distance * 3
-	camera.size = lerpf(near_size, maxf(near_size,full.size.length()*1.12),pull)
+	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		var half_fov := deg_to_rad(camera.fov) * 0.5
+		var close := maxf(near_size / (2 * tan(half_fov)) + span * 0.5, span / fit)
+		distance = lerpf(close, maxf(close, diameter / (2 * sin(half_fov))), pull)
+	else:
+		camera.size = lerpf(near_size, maxf(near_size, diameter), pull)
+	camera.far = maxf(camera.far, distance + full.size.length())
 	camera.position = focus + Vector3(0.52 + 0.32*climb,0.24,1).normalized()*distance
 	camera.look_at(focus)
 	for key in actors:
