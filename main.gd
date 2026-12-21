@@ -27,13 +27,16 @@ var anchored_top := 0.0
 signal pause_requested
 signal exit_requested
 signal restart_requested
+# Campaign boards emit these signals on the game instance.
+@warning_ignore("unused_signal")
 signal next_level_requested
+@warning_ignore("unused_signal")
 signal campaign_level_completed(level_number: int)
 signal sfx_requested(name: String)
 
 const AVAILABLE_OBJECTS = preload("res://utils/available_objects.gd")
 const AssetPreloader = preload("res://asset_preloader.gd")
-const NativePieceFactory = preload("res://native_piece_factory.gd")
+const PieceFactory = preload("res://native_piece_factory.gd")
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
 const GameModes = preload("res://game_modes.gd")
 const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
@@ -183,8 +186,8 @@ func start_local_game(
 	if piece_queue.is_empty():
 		_fail_local_game("This level has no pieces configured.")
 		return
+	$GameHUD/ExitButton.text = "PAUSE"
 	if mode == "infinite":
-		$GameHUD/ExitButton.text = "PAUSE"
 		if not resuming:
 			piece_queue = [_random_shape()]
 	if mode in ["campaign", "race"]:
@@ -376,11 +379,11 @@ func _ensure_multiplayer_piece(next_index: int) -> void:
 		return
 	await _advance_to_multiplayer_piece(next_index)
 
-func _transform_to_dictionary(transform: Transform3D) -> Dictionary:
-	var quaternion = transform.basis.get_rotation_quaternion()
+func _transform_to_dictionary(pose: Transform3D) -> Dictionary:
+	var orientation = pose.basis.get_rotation_quaternion()
 	return {
-		"origin": [transform.origin.x, transform.origin.y, transform.origin.z],
-		"quaternion": [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
+		"origin": [pose.origin.x, pose.origin.y, pose.origin.z],
+		"quaternion": [orientation.x, orientation.y, orientation.z, orientation.w],
 	}
 
 func _dictionary_to_transform(data: Dictionary) -> Transform3D:
@@ -715,6 +718,8 @@ func _process(delta: float) -> void:
 	hud_update_elapsed = 0.0
 	cached_height_cm = get_tower_height_cm()
 	var height_cm = maxi(0, cached_height_cm - 32) if terrain else cached_height_cm
+	if local_mode != "campaign" and dropped_count != last_debug_count:
+		debug_score(local_mode,dropped_count,height_cm)
 	if local_mode == GameModes.NATIVE_SANDBOX:
 		stats_label.text = "%s\nPIECES %d / %d  |  HEIGHT %.2f m" % [
 			campaign_level_name,
@@ -748,7 +753,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _exit_or_pause() -> void:
-	if local_mode in ["infinite", "campaign"] and not game_over:
+	if not game_over and pause_requested.has_connections():
 		pause_requested.emit()
 	else:
 		exit_requested.emit()
@@ -772,7 +777,7 @@ func _preload_window(start_index: int) -> void:
 
 func _native_model() -> Node3D:
 	var shape: String = current_asset.trim_prefix("native:")
-	return NativePieceFactory.create_infinite(shape) if competitive or _is_infinite() or local_mode == "campaign" else NativePieceFactory.create(shape)
+	return PieceFactory.create_infinite(shape) if competitive or _is_infinite() or local_mode == "campaign" else PieceFactory.create(shape)
 
 
 func _prepare_current_asset() -> void:
@@ -849,7 +854,7 @@ func _on_asset_failed(asset_name: String, message: String) -> void:
 		_show_toast("%s is unavailable. Using an offline piece." % _display_name_for_asset(asset_name))
 		current_stackable.set_piece_identity("Cube (offline)")
 		piece_name_label.text = "Cube · offline fallback"
-		current_stackable.set_downloaded_model(NativePieceFactory.create("Cube"))
+		current_stackable.set_downloaded_model(PieceFactory.create("Cube"))
 		_apply_active_piece_physics()
 		return
 	var delay = pow(2.0, retry_count - 1)
@@ -1069,11 +1074,24 @@ func _refresh_solo_piece_name() -> void:
 		current_caption.visible = label.visible
 
 
+var last_debug_count := -1
+var last_debug_height := -1
+
+
+func debug_score(mode: String, count: int, height_cm: int) -> void:
+	if not OS.is_debug_build() or (count == last_debug_count and height_cm == last_debug_height):
+		return
+	last_debug_count = count
+	last_debug_height = height_cm
+	print("[Stack'em] %s | Pieces %d | Height %.2f m" % [mode,count,height_cm/100.0])
+
+
 func _confirm_solo_height(height_cm: int) -> void:
 	best_height = maxi(best_height, height_cm)
 	if best_height == InfiniteTower.ELITE_CM and run.elite_at == 0:
 		run.elite_at = run.count
 	_refresh_infinite_score()
+	debug_score("Infinite V%d" % run.variant,run.count,height_cm)
 	stack_settled.emit(run.count, best_height)
 	if best_height >= InfiniteTower.CAP_CM:
 		game_over = true
@@ -1129,10 +1147,8 @@ func _apply_mode_camera_and_world() -> void:
 		if mode_25d_enabled
 		else "Q / E   Turn camera       Wheel or pinch   Zoom\nMiddle drag or two fingers   Orbit       Hold Shift to pan"
 	)
-	if run.variant or local_mode == "campaign":
+	if not multiplayer_active:
 		$DesktopUI/CameraGuide.text += "\nP / Esc   Pause       Enter   Restart       F11   Full screen"
-	elif not multiplayer_active:
-		$DesktopUI/CameraGuide.text += "\nEsc   %s       F11   Full screen" % ("Pause" if local_mode == "infinite" else "Return to menu")
 	if run.variant and not best_label:
 		_setup_solo_hud()
 	if mode_25d_enabled:
@@ -1189,12 +1205,12 @@ func _create_25d_barriers() -> void:
 func _add_25d_barrier(
 	barrier_name: String,
 	size: Vector3,
-	position: Vector3,
+	barrier_position: Vector3,
 	material: Material
 ) -> void:
 	var body = StaticBody3D.new()
 	body.name = barrier_name
-	body.position = position
+	body.position = barrier_position
 	barriers_25d.add_child(body)
 
 	var shape = CollisionShape3D.new()
@@ -1354,7 +1370,7 @@ func setup_control_guides(hud: CanvasLayer, objectives: VBoxContainer, lower: bo
 		"P / Esc — Pause     Enter — Restart     F11 — Full screen",
 	])
 	if network_round:
-		camera_guide.text = camera_guide.text.replace("P / Esc — Pause     Enter — Restart", "Esc — Leave match")
+		camera_guide.text = camera_guide.text.replace("P / Esc — Pause     Enter — Restart", "P / Esc   Menu     Enter   Leave…")
 	if OS.has_feature("web"):
 		camera_guide.text = camera_guide.text.replace("     F11 — Full screen", "\nSettings — Full screen")
 	for guide in [piece, camera_guide]:

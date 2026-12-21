@@ -83,6 +83,21 @@ func navigation():
 	key(KEY_ENTER)
 	await frames(4)
 	var board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
+	board.network_round = true
+	for code in [KEY_P, KEY_ESCAPE]:
+		key(code)
+		check(app.infinite_menu.visible and not paused, "Match menu must keep simulation running")
+		check(root.get_meta("menu_blocks_piece_input",false), "Menu blocks movement")
+		if app.infinite_menu.visible:
+			key(code)
+		check(not app.infinite_menu.visible and not paused, "Return to match")
+	key(KEY_ENTER)
+	check(app.infinite_menu.visible and not paused and root.gui_get_focus_owner().text == "Cancel", "Confirm leave without restarting")
+	key(KEY_ENTER)
+	check(not app.infinite_menu.visible and app.get_node("Main")==board, "Cancel leave")
+	board.network_round = false
 	key(KEY_P)
 	check(paused, "Pause")
 	key(KEY_P)
@@ -108,12 +123,16 @@ func navigation():
 	await frames(4)
 	check(app.get_node("Main")!=board and not paused,"Restart")
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	board._request_drop()
 	await frames(400)
 	check(board.game_over and not board.campaign_completed and app.completed_campaign_levels.is_empty(),"Top defeat")
 	key(KEY_ENTER)
 	await frames(4)
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	check(not paused and board.current_stackable != null,"Restart after loss")
 	Input.action_press("move_left")
 	await frames(40)
@@ -132,11 +151,15 @@ func navigation():
 	panel.get_child(3).pressed.emit()
 	await frames(4)
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	check(board.campaign_level_number==11 and not paused,"Next")
 	board.terrain.finish(true,"UI fixture")
 	board.get_node("GameHUD/ResultPanel/Content/Restart").pressed.emit()
 	await frames(5)
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	check(not paused and board.campaign_level_number==11 and not board.game_over,"Replay")
 	board.terrain.finish(false,"UI fixture")
 	board.get_node("GameHUD/ResultPanel/Content/Menu").pressed.emit()

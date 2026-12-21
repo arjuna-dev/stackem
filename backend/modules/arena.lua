@@ -125,7 +125,8 @@ local function update(s,d,msg)
   msg.best, msg.result, msg.pending = s.best, s.result, s.pending
   if s.collapse then msg.collapse = true end
   msg.settled_count, msg.origin_y, msg.elite_at = s.count, s.origin, s.elite
-  msg.capacity, msg.can_start = s.capacity, s.phase == "lobby" and can_start(s)
+  msg.countdown = s.countdown
+  msg.capacity, msg.can_start = s.capacity, s.phase == "lobby" and not s.starts_at and can_start(s)
   send(d,msg)
 end
 
@@ -184,6 +185,12 @@ local function start(s,d,sender)
   if not can_start(s) then
     return send(d,{event="error",message="At least two players, everyone ready."},{sender})
   end
+  s.starts_at,s.countdown,s.starter = nk.time()+3000,3,sender.user_id
+  update(s,d)
+end
+
+local function begin_play(s,d)
+  s.starts_at,s.countdown = nil,nil
   clear_code(s)
   s.phase = "playing"
   s.started = nk.time()
@@ -199,7 +206,7 @@ local function start(s,d,sender)
     s.seconds = sprint and 180 or 120
     s.deadline = nk.time()+1000*s.seconds
   else
-    s.turn = sender.user_id
+    s.turn = s.starter
     next_piece(s,1)
     arm_turn(s)
   end
@@ -243,7 +250,8 @@ local function race(s,d,p,m)
   elseif m.action == "moving" then
     if b.unstable or p.count == 0 or b.event then return end
     b.unstable = true
-    p.height,p.count = 0,0
+    -- Sprint keeps the last verified stack until a fall or a new rest.
+    if s.mode == "height" then p.height,p.count = 0,0 end
   elseif m.action == "fall" then
     if item ~= "stack" and item ~= "air" then return end
     if not b.event then
@@ -473,7 +481,7 @@ end
 function arena.match_join_attempt(_,d,t,s,p,metadata)
   local reserved = #s.players
   for _ in pairs(s.joining) do reserved = reserved+1 end
-  if s.phase ~= "lobby" or reserved >= s.capacity or s.sessions[p.user_id] or s.joining[p.user_id]
+  if s.phase ~= "lobby" or s.starts_at or reserved >= s.capacity or s.sessions[p.user_id] or s.joining[p.user_id]
       or (#s.players == 0 and p.user_id ~= s.host) then
     return s,false,"Room unavailable."
   end
@@ -503,7 +511,9 @@ function arena.match_leave(_,d,t,s,presences)
       s.sessions[p.user_id] = nil
       for i,v in ipairs(s.players) do
         if v.id == p.user_id then
-          if s.phase == "lobby" then table.remove(s.players,i)
+          if s.phase == "lobby" then
+            s.starts_at,s.countdown,s.starter = nil,nil,nil
+            table.remove(s.players,i)
           else
             v.lives,v.left = 0,true
             if s.turn == v.id then departed = i end
@@ -539,6 +549,15 @@ function arena.match_leave(_,d,t,s,presences)
 end
 
 local function clock(s,d)
+  if s.starts_at then
+    local remaining = math.ceil((s.starts_at-nk.time())/1000)
+    if remaining <= 0 then return begin_play(s,d) end
+    if remaining ~= s.countdown then
+      s.countdown = remaining
+      update(s,d)
+    end
+    return
+  end
   if s.phase ~= "playing" or not s.deadline then return end
   local seconds = math.max(0,math.ceil((s.deadline-nk.time())/1000))
   if seconds == s.seconds then return end
@@ -557,7 +576,7 @@ function arena.match_loop(_,d,t,s,messages)
     if ok and type(m) == "table" and msg.op_code == 1 and s.sessions[sender.user_id] == sender.session_id then
       for i,p in ipairs(s.players) do
         if p.id == sender.user_id and (p.lives > 0 or (s.race and m.action=="motion" and not p.left)) then
-          if s.phase == "lobby" then
+          if s.phase == "lobby" and not s.starts_at then
             if m.action == "ready" and type(m.ready) == "boolean" then
               p.ready = m.ready
               update(s,d)

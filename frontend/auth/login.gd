@@ -60,7 +60,7 @@ func _ready() -> void:
 	guest_button.pressed.connect(_continue_as_guest)
 	$Layout/Card/Content/DeveloperToggle.visible = not preload("res://scripts/playtest.gd").restricted()
 	$Layout/Card/Content/DeveloperToggle.toggled.connect(
-		func(visible: bool): developer_panel.visible = visible and not preload("res://scripts/playtest.gd").restricted()
+		func(show_developer: bool): developer_panel.visible = show_developer and not preload("res://scripts/playtest.gd").restricted()
 	)
 	$Layout/Card/Content/DeveloperPanel/Submit.pressed.connect(_submit_development_token)
 	_google_adapter.token_received.connect(submit_provider_token)

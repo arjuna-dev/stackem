@@ -31,7 +31,7 @@ func setup(board, controller) -> void:
 	game.piece_name_label.hide()
 	layer.get_node("InfiniteCount").hide()
 	layer.get_node("PhysicsPanel").hide()
-	layer.get_node("ExitButton").text = "LEAVE"
+	layer.get_node("ExitButton").text = "MENU"
 	layer.get_node("Elite").offset_top = 320
 	layer.get_node("Elite").offset_bottom = 368
 	game.corner(game.stats_label,31,-83,true)
@@ -61,6 +61,11 @@ func _lives(count: int) -> String:
 
 
 func refresh(data: Dictionary, me: Dictionary) -> void:
+	var title = Modes.online_mode_name(Modes.online_mode_ids().find(mode))
+	if game.competitive:
+		game.debug_score(title,int(me.count),int(me.height))
+	else:
+		game.debug_score(title,int(data.settled_count),int(data.best))
 	var active := ""
 	var remaining := 0
 	var labels := PackedStringArray()
@@ -68,7 +73,7 @@ func refresh(data: Dictionary, me: Dictionary) -> void:
 	var sprint := mode == "pieces"
 	var seconds := int(data.seconds)
 	var warning: bool = mode == "survival" and seconds <= 5 and not data.get("pending",false)
-	timer.text = "%d:%02d" % [seconds/60,seconds%60]
+	timer.text = "%d:%02d" % [floori(seconds/60.0),seconds%60]
 	timer.add_theme_color_override("font_color", Color("ff766c") if warning else Color(1,0.86,0.55))
 	for player in data.players:
 		if player.id == data.turn:

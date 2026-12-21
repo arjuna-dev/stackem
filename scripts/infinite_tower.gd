@@ -167,7 +167,7 @@ func restore_sleep(game) -> void:
 func restore_body(game, entry: Dictionary) -> void:
 	game.current_asset = entry.piece
 	var piece = game.create_stackable_object(false)
-	piece.set_downloaded_model(game.NativePieceFactory.create_infinite(entry.piece.trim_prefix("native:")))
+	piece.set_downloaded_model(game.PieceFactory.create_infinite(entry.piece.trim_prefix("native:")))
 	piece.global_transform = entry.transform
 	piece.sync_manual_transform()
 	if preload("res://scripts/playtest.gd").restricted():

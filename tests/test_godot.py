@@ -30,6 +30,13 @@ class GodotTest(unittest.TestCase):
     def test_campaign_win_and_loss_results(self):
         self.run_validator("campaign_results", "Campaign results passed")
 
+    def test_navigation_and_terrain(self):
+        self.run_validator("terrain", "Campaign navigation and negative cases finished", fps=120)
+
+    def test_game_start_and_quit(self):
+        output = self.run_validator("game_start", "Countdown and quit passed")
+        self.assertIn("Infinite V1 | Pieces 7 | Height 12.34 m", output)
+
     def test_replay_capture(self):
         self.run_validator("run_replay", "Replay capture passed")
 
@@ -62,6 +69,7 @@ class GodotTest(unittest.TestCase):
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
         )
         self.observation = validate_output(result.returncode, result.stdout, marker)
+        return result.stdout
 
 
 def validate_output(code, output, marker):

@@ -52,10 +52,10 @@ static func write(game, path := "") -> bool:
 
 
 static func _digest(bytes: PackedByteArray) -> PackedByteArray:
-	var hash := HashingContext.new()
-	hash.start(HashingContext.HASH_SHA256)
-	hash.update(bytes)
-	return hash.finish()
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(bytes)
+	return digest.finish()
 
 
 static func read(path := SLOT) -> Dictionary:

@@ -21,6 +21,7 @@ var eliminated := false
 var height := 0
 var waiting_ack := false
 var changing := false
+var rest_poses := {}
 
 
 func begin(board, controller, state: Dictionary) -> void:
@@ -106,10 +107,10 @@ func _spawn(asset: String, id: int) -> void:
 	piece.set_downloaded_model(game._native_model())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + id
-	var basis := Solo.orientation(piece,rng)
+	var orientation := Solo.orientation(piece,rng)
 	var pos := Solo.offset(rng)
-	pos.y = PAD_HEIGHT + height/100.0 + Solo.gap(id-1) - piece.bottom_offset(basis)
-	piece.global_transform = Transform3D(basis,pos)
+	pos.y = PAD_HEIGHT + height/100.0 + Solo.gap(id-1) - piece.bottom_offset(orientation)
+	piece.global_transform = Transform3D(orientation,pos)
 	piece.sync_manual_transform()
 	_control(piece,false)
 	focus_tower()
@@ -163,13 +164,14 @@ func inventory_at(screen: Vector2):
 
 
 func select(piece) -> void:
-	if busy or changing or eliminated or waiting_ack or game.current_stackable or not waiting.has(piece):
+	if busy or (sky and changing) or eliminated or waiting_ack or game.current_stackable or not waiting.has(piece):
 		return
 	waiting.erase(piece)
 	_control(piece,true)
 
 
 func released(piece) -> void:
+	rest_poses.erase(piece)
 	# A recovered rigid body can retain its previous sleeping flag.
 	piece.can_sleep = false
 	piece.sleeping = false
@@ -231,6 +233,27 @@ func _touching(piece, surface) -> bool:
 	return false
 
 
+# A tall stack can oscillate indefinitely above the speed threshold.
+# Compare against a fixed pose, so continuous drift resets the quiet timer.
+func _moving(piece: RigidBody3D) -> bool:
+	if piece.sleeping:
+		rest_poses.erase(piece)
+		return false
+	var speed := maxf(piece.linear_velocity.length(),piece.angular_velocity.length())
+	if sky or speed > 0.2:
+		rest_poses.erase(piece)
+		return speed > 0.06
+	var pose := piece.global_transform
+	if not rest_poses.has(piece):
+		rest_poses[piece] = pose
+		return speed > 0.06
+	var anchor: Transform3D = rest_poses[piece]
+	if pose.origin.distance_to(anchor.origin) > 0.005 or pose.basis.get_rotation_quaternion().angle_to(anchor.basis.get_rotation_quaternion()) > 0.005:
+		rest_poses[piece] = pose
+		return speed > 0.06
+	return false
+
+
 func _physics_process(delta: float) -> void:
 	if not game:
 		return
@@ -260,7 +283,7 @@ func _physics_process(delta: float) -> void:
 		if (contacts.has(floor_body) and _touching(piece, floor_body)) or (
 				piece != base and contacts.has(pads[0]) and _touching(piece, pads[0])):
 			_fall(piece)
-		if not piece.sleeping and (piece.linear_velocity.length() > 0.06 or piece.angular_velocity.length() > 0.06):
+		if _moving(piece):
 			still = false
 			if piece != in_flight and not fallen.has(piece):
 				stack_moved = true
@@ -331,7 +354,7 @@ func _process(_delta: float) -> void:
 	if not game or eliminated:
 		return
 	var candidate = null
-	if not busy and not changing and not game.current_stackable:
+	if not busy and not waiting_ack and not (sky and changing) and not game.current_stackable:
 		candidate = inventory_at(get_viewport().get_mouse_position())
 	if candidate != hovered:
 		_highlight(hovered,null)

@@ -40,11 +40,11 @@ func is_authenticated() -> bool:
 	return not _session_token().is_empty()
 
 
-func build_rpc_url(rpc_id: String) -> String:
-	return "%s/v2/rpc/%s?unwrap=true" % [server_url.trim_suffix("/"), rpc_id]
+func build_rpc_url(rpc_name: String) -> String:
+	return "%s/v2/rpc/%s?unwrap=true" % [server_url.trim_suffix("/"), rpc_name]
 
 
-func _rpc(rpc_id: String, payload: Dictionary, operation: String) -> Error:
+func _rpc(rpc_name: String, payload: Dictionary, operation: String) -> Error:
 	var token = _session_token()
 	if token.is_empty():
 		request_failed.emit("Sign in to use global leaderboards.")
@@ -55,7 +55,7 @@ func _rpc(rpc_id: String, payload: Dictionary, operation: String) -> Error:
 
 	_pending_operation = operation
 	var error = _request.request(
-		build_rpc_url(rpc_id),
+		build_rpc_url(rpc_name),
 		[
 			"Authorization: Bearer %s" % token,
 			"Content-Type: application/json",

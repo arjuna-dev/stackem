@@ -93,13 +93,13 @@ func _process(delta: float) -> void:
 	if focus_target and is_instance_valid(focus_target):
 		focus_position = focus_target.global_position + focus_offset
 	if is_rotating:
-		var angle_difference = wrapf(target_yaw - current_yaw, -180.0, 180.0)
+		var yaw_delta = wrapf(target_yaw - current_yaw, -180.0, 180.0)
 		var angle_step = rotation_speed * delta
-		if abs(angle_difference) <= angle_step:
+		if abs(yaw_delta) <= angle_step:
 			current_yaw = target_yaw
 			is_rotating = false
 		else:
-			current_yaw += angle_step * sign(angle_difference)
+			current_yaw += angle_step * sign(yaw_delta)
 	_update_camera()
 
 

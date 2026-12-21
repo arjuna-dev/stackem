@@ -33,7 +33,11 @@ func result(board, won):
 	assert(image.save_png(OS.get_environment("STACKEM_CAPTURE").path_join(filename)) == OK)
 	var content = panel.get_node("Content")
 	assert(content.get_node("Title").text == ("Level Complete" if won else "Level Failed"))
-	assert(board.replay.watch.is_visible_in_tree())
+	if won:
+		assert(board.replay.watch == null and board.replay.movie_button == null)
+		assert(board.replay.actions.get_child(0).text == "Save screenshot")
+	else:
+		assert(board.replay.watch.is_visible_in_tree() and board.replay.watch.text == "Watch collapse")
 	for child in content.get_children():
 		if child is Button and child.visible:
 			assert(viewport.get_visible_rect().encloses(child.get_global_rect()))
@@ -57,6 +61,8 @@ func run():
 	await press(app.menu.main_content.get_node("Campaign"))
 	await press(app.menu.level_list.get_child(9))
 	var board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	assert(app.campaign_level == 9)
 	Input.action_press("move_right")
 	for i in 100:
@@ -68,6 +74,8 @@ func run():
 	assert(app.completed_campaign_levels.is_empty())
 	await press(loss.get_node("Restart"))
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	assert(not paused and not board.game_over and board.dropped_count == 0 and app.campaign_level == 9)
 	for action in ["move_left", "move_back"]:
 		Input.action_press(action)
@@ -84,6 +92,8 @@ func run():
 			break
 	assert(not paused and app.campaign_level == 10)
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	RenderingServer.force_draw(false)
 	board._request_drop()
 	var again = await result(board, false)

@@ -90,9 +90,10 @@ func run():
 		recorder._process(film.duration+0.1)
 		assert(recorder.cursor == -1)
 		await process_frame
-		recorder._construction()
-		assert(recorder.cursor == 0 and recorder._frames()==recorder.frames)
-		assert(recorder._video_size() == recorder.resolution)
+		assert(recorder.actions.get_child_count() == 2)
+		recorder.watch.pressed.emit()
+		assert(recorder.cursor == 0 and recorder._frames()==recorder.cinema)
+		assert(recorder._video_size() == film.render_size)
 		recorder._stop()
 		board.queue_free()
 		await process_frame

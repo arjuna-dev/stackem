@@ -23,7 +23,7 @@ static func radius(vertices: PackedVector3Array, up: Vector3) -> float:
 
 static func profile(model: Node) -> Dictionary:
 	var vertices := PackedVector3Array()
-	var axes: Array[Vector3] = [Vector3.UP]
+	var face_axes: Array[Vector3] = [Vector3.UP]
 	for part in model.get_children():
 		if not part.name.ends_with("-convcolonly"):
 			continue
@@ -36,10 +36,10 @@ static func profile(model: Node) -> Dictionary:
 				if not vertices.has(point):
 					vertices.append(point)
 			var axis := (b - a).cross(c - a).normalized()
-			if axis.length_squared() > 0.9 and not axes.any(func(other): return absf(other.dot(axis)) > 0.99999):
-				axes.append(axis)
+			if axis.length_squared() > 0.9 and not face_axes.any(func(other): return absf(other.dot(axis)) > 0.99999):
+				face_axes.append(axis)
 	var best := {"radius":0.0, "axis":Vector3.UP}
-	for axis in axes:
+	for axis in face_axes:
 		var width := minf(radius(vertices, axis), radius(vertices, -axis))
 		if width > best.radius + 0.001:
 			best = {"radius":width, "axis":axis}

@@ -35,7 +35,7 @@ func begin_sign_in(_owner: Node) -> void:
 
 
 func _on_auth_session_ticket_response(
-	auth_ticket: int,
+	_auth_ticket: int,
 	result: int,
 	_ticket_handle: int = 0
 ) -> void:

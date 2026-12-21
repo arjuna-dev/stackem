@@ -169,7 +169,7 @@ func _estimate_collision_volume() -> float:
 	return maxf(volume, 0.001)
 
 
-func _mesh_volume(mesh: ArrayMesh, transform: Transform3D) -> float:
+func _mesh_volume(mesh: ArrayMesh, mesh_pose: Transform3D) -> float:
 	var signed_volume = 0.0
 	for surface_index in mesh.get_surface_count():
 		var arrays = mesh.surface_get_arrays(surface_index)
@@ -177,16 +177,16 @@ func _mesh_volume(mesh: ArrayMesh, transform: Transform3D) -> float:
 		var index_data = arrays[Mesh.ARRAY_INDEX]
 		if index_data == null:
 			for index in range(0, vertices.size() - 2, 3):
-				var a = transform * vertices[index]
-				var b = transform * vertices[index + 1]
-				var c = transform * vertices[index + 2]
+				var a = mesh_pose * vertices[index]
+				var b = mesh_pose * vertices[index + 1]
+				var c = mesh_pose * vertices[index + 2]
 				signed_volume += a.dot(b.cross(c)) / 6.0
 		else:
 			var indices: PackedInt32Array = index_data
 			for index in range(0, indices.size() - 2, 3):
-				var a = transform * vertices[indices[index]]
-				var b = transform * vertices[indices[index + 1]]
-				var c = transform * vertices[indices[index + 2]]
+				var a = mesh_pose * vertices[indices[index]]
+				var b = mesh_pose * vertices[indices[index + 1]]
+				var c = mesh_pose * vertices[indices[index + 2]]
 				signed_volume += a.dot(b.cross(c)) / 6.0
 	return absf(signed_volume)
 
@@ -208,15 +208,15 @@ func _measure_solid(parts: Array[MeshInstance3D]) -> void:
 		var faces := part.mesh.get_faces()
 		if faces.is_empty():
 			continue
-		var tr := global_transform.affine_inverse() * part.global_transform
+		var part_pose := global_transform.affine_inverse() * part.global_transform
 		var inside := Vector3.ZERO
 		for vertex in faces:
 			inside += vertex
-		inside = tr * (inside / faces.size())
+		inside = part_pose * (inside / faces.size())
 		for i in range(0, faces.size(), 3):
-			var a := tr * faces[i]
-			var b := tr * faces[i+1]
-			var c := tr * faces[i+2]
+			var a := part_pose * faces[i]
+			var b := part_pose * faces[i+1]
+			var c := part_pose * faces[i+2]
 			var volume := absf((a-inside).dot((b-inside).cross(c-inside))) / 6.0
 			moment += (inside + a + b + c) * (volume * 0.25)
 			solid_volume += volume
@@ -300,12 +300,12 @@ func _find_collision_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
 	for child in node.get_children():
 		_find_collision_meshes(child, result)
 
-func bottom_offset(basis: Basis) -> float:
+func bottom_offset(orientation: Basis) -> float:
 	var low := INF
 	for part in get_children():
 		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
 			for point in part.shape.points:
-				low = minf(low, (basis * (part.transform * point)).y)
+				low = minf(low, (orientation * (part.transform * point)).y)
 	return low
 
 
@@ -315,9 +315,9 @@ func get_world_top_y() -> float:
 		var high := -INF
 		for part in get_children():
 			if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
-				var tr: Transform3D = part.global_transform
+				var part_pose: Transform3D = part.global_transform
 				for point in part.shape.points:
-					high = maxf(high, (tr * point).y)
+					high = maxf(high, (part_pose * point).y)
 		if is_finite(high):
 			return high
 	return get_world_bounds(global_transform).end.y

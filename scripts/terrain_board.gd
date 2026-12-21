@@ -96,9 +96,9 @@ func select(piece) -> void:
 	game._connect_current_stackable()
 	game._apply_active_piece_physics()
 	game.piece_name_label.text = piece.piece_name
-	var tr = piece.global_transform
-	tr.origin.y += 1.5
-	piece.apply_manual_transform(tr)
+	var pickup_pose = piece.global_transform
+	pickup_pose.origin.y += 1.5
+	piece.apply_manual_transform(pickup_pose)
 
 
 func landed() -> void:

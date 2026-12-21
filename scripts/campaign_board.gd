@@ -280,6 +280,8 @@ func _physics_process(delta: float) -> void:
 	for piece in supported:
 		highest = maxf(highest, piece.get_world_top_y())
 	height_cm = roundi((highest - PAD_HEIGHT) * 100)
+	if placed != game.last_debug_count:
+		game.debug_score("Campaign",placed,height_cm)
 	var still := true
 	var asleep := true
 	for piece in game.stackable_objects:

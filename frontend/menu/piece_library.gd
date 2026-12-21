@@ -99,8 +99,8 @@ func _select(index: int) -> void:
 	view = _make_view(%Preview, selected, 800)
 	%Preview.texture = view.get_texture()
 	pivot = view.get_node("Pivot")
-	var size = view.get_meta("dimensions")
-	%Size.text = "Width %.2f m     Height %.2f m     Depth %.2f m" % [size.x, size.y, size.z]
+	var dimensions = view.get_meta("dimensions")
+	%Size.text = "Width %.2f m     Height %.2f m     Depth %.2f m" % [dimensions.x, dimensions.y, dimensions.z]
 	_reset()
 
 

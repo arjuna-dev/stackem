@@ -7,6 +7,14 @@ A 3D stacking game built in Godot 4.8 with 206 playable shapes.
 Open `project.godot` in Godot 4.8 stable and run the project. The default
 scene is `app.tscn`. All playable pieces are local. Online multiplayer needs the backend described below.
 
+New games start with a three-second countdown. Online matches use the server
+clock and the timer starts after the countdown. On desktop, closing the window
+or using Command+Q on Mac asks for confirmation. Online matches keep running
+while the prompt is open.
+
+Run `godot -d --path .` to see piece counts and heights in the terminal.
+For example, `[Stack'em] Infinite V1 | Pieces 7 | Height 12.34 m`.
+
 The animal sources and earlier collision experiments are included in
 `collision-experiments/`. That folder is excluded from Godot's asset scan; the
 pipeline reads it directly. See the automated 3D asset pipeline section below.
@@ -78,8 +86,14 @@ code, and have everyone press Ready. The host can start with two or more ready
 players if everyone in the room is ready. Disconnecting forfeits your place.
 You cannot join a running game, even with its original code.
 
+Esc or P opens the game menu. Press either again to resume. Solo games pause
+and Enter asks whether to restart. Online, the match and its timers keep
+running. Enter asks whether to leave, with Cancel selected.
+
 - **Infinite Together** alternates turns on one tower and shares the best height.
 - **Stack Sprint** gives everyone the same 20 scattered pieces and three minutes.
+  You can pick up the next piece while the tower wobbles. The last confirmed
+  count and height stay visible until the tower settles again or a piece falls.
   Stack all 20 to win immediately. Otherwise the highest valid peak wins.
 - **Sky Race** gives each player the same sequence at their own pace. The highest
   current settled tower after two minutes wins. Recover every fallen piece before
@@ -95,7 +109,7 @@ everyone and My Tower to return. Survivors take priority. If everyone is out,
 peak heights decide. Piece counts break ties, then the result is a draw.
 
 On a recorded collapse, Watch collapse and Save replay use a local cinematic
-view at normal speed. Build 4× and Save build retain the construction recording.
+view at normal speed. Wins offer a screenshot.
 The replay uses the recorded motion and has no audio track.
 
 ## Starting multiplayer

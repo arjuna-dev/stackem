@@ -26,7 +26,7 @@ static func create_infinite(piece_name: String) -> Node3D:
 static func create(piece_name: String) -> Node3D:
 	var root = Node3D.new()
 	root.name = piece_name
-	var seed = abs(piece_name.hash())
+	var piece_seed = abs(piece_name.hash())
 	var exact_resource = PolyhedraMap.RESOURCES.get(piece_name.to_lower(), "")
 	if not exact_resource.is_empty():
 		var imported_mesh = load(exact_resource)
@@ -51,7 +51,7 @@ static func create(piece_name: String) -> Node3D:
 		3:
 			_add_part(root, _prism_for(piece_name), Transform3D.IDENTITY, piece_name)
 		4:
-			_add_compound(root, piece_name, seed)
+			_add_compound(root, piece_name, piece_seed)
 		5:
 			_add_part(root, _capsule_for(piece_name), Transform3D.IDENTITY, piece_name)
 		_:
@@ -557,21 +557,21 @@ static func _build_frustum(
 	height: float
 ) -> ArrayMesh:
 	if top_radius <= 0.001:
-		var vertices: Array[Vector3] = [Vector3(0, height * 0.5, 0)]
+		var tip_vertices: Array[Vector3] = [Vector3(0, height * 0.5, 0)]
 		for index in sides:
 			var angle = TAU * index / sides
-			vertices.append(Vector3(
+			tip_vertices.append(Vector3(
 				cos(angle) * bottom_radius,
 				-height * 0.5,
 				sin(angle) * bottom_radius
 			))
-		var faces: Array[PackedInt32Array] = []
-		var bottom = PackedInt32Array()
+		var tip_faces: Array[PackedInt32Array] = []
+		var base_face = PackedInt32Array()
 		for index in sides:
-			bottom.append(sides - index)
-			faces.append(PackedInt32Array([0, 1 + index, 1 + (index + 1) % sides]))
-		faces.append(bottom)
-		return _mesh_from_faces(vertices, faces)
+			base_face.append(sides - index)
+			tip_faces.append(PackedInt32Array([0, 1 + index, 1 + (index + 1) % sides]))
+		tip_faces.append(base_face)
+		return _mesh_from_faces(tip_vertices, tip_faces)
 	var vertices: Array[Vector3] = []
 	var faces: Array[PackedInt32Array] = []
 	for index in sides:
@@ -671,9 +671,9 @@ static func _build_dodecahedron() -> ArrayMesh:
 		).normalized()
 		var bitangent = normal.cross(tangent).normalized()
 		adjacent.sort_custom(
-			func(a: int, b: int):
-				var pa = vertices[a].normalized()
-				var pb = vertices[b].normalized()
+			func(left_index: int, right_index: int):
+				var pa = vertices[left_index].normalized()
+				var pb = vertices[right_index].normalized()
 				var angle_a = atan2(pa.dot(bitangent), pa.dot(tangent))
 				var angle_b = atan2(pb.dot(bitangent), pb.dot(tangent))
 				return angle_a < angle_b
@@ -869,7 +869,7 @@ static func _add_swept(root: Node3D, name: String) -> void:
 		)
 
 
-static func _add_compound(root: Node3D, name: String, seed: int) -> void:
+static func _add_compound(root: Node3D, name: String, piece_seed: int) -> void:
 	var normalized = name.to_lower()
 	if "dumbbell" in normalized or "barbell" in normalized:
 		_add_box_part(root, name, Vector3(3.2, 0.45, 0.45), Vector3.ZERO)
@@ -896,7 +896,7 @@ static func _add_compound(root: Node3D, name: String, seed: int) -> void:
 		_add_box_part(root, name, Vector3(2.35, 0.55, 0.65), Vector3(0, -1.0, 0))
 		return
 	# Opposite arms share a single bar through the centre.
-	var arm_count = _connector_arm_count(normalized, seed)
+	var arm_count = _connector_arm_count(normalized, piece_seed)
 	if normalized == "jack":
 		_add_box_part(root, name, Vector3(2.8, 0.62, 0.62), Vector3.ZERO)
 		_add_box_part(root, name, Vector3(0.62, 2.8, 0.62), Vector3.ZERO)
@@ -918,14 +918,14 @@ static func _add_compound(root: Node3D, name: String, seed: int) -> void:
 		)
 
 
-static func _connector_arm_count(name: String, seed: int) -> int:
+static func _connector_arm_count(name: String, piece_seed: int) -> int:
 	if "six arm" in name or "hexapod" in name:
 		return 6
 	if "four arm" in name or "tetrapod" in name or "cross" in name or "plus" in name:
 		return 4
 	if "three arm" in name or "tripod" in name or "y piece" in name or "trident" in name:
 		return 3
-	return 2 + seed % 4
+	return 2 + piece_seed % 4
 
 
 static func _add_box_part(

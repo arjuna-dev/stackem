@@ -7,7 +7,7 @@ signal failed(provider: String, message: String)
 const GOOGLE_PLUGIN_SINGLETONS = ["GoogleSignIn", "GodotGoogleSignIn"]
 
 
-func begin_sign_in(owner: Node) -> void:
+func begin_sign_in(_owner: Node) -> void:
 	for singleton_name in GOOGLE_PLUGIN_SINGLETONS:
 		if not Engine.has_singleton(singleton_name):
 			continue

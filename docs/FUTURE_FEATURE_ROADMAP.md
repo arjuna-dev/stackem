@@ -17,7 +17,7 @@ The live lobby reads capacity limits from Nakama. A match starts only with a rea
 
 Stack Sprint and Sky Race retain the pieces and height identifiers. The server issues the shared inventory or extends the common sequence on demand. A numbered inventory item moves from available to held, released and supported or fallen. Recovering it reuses the same object. A collapse spans the first fall through physical quiet, including subsequent falls in that interval. The race camera has an Arena / My Tower toggle. Other zones show interpolated local meshes from ordered pose deltas, without colliders. Last Standing restores the previous accepted sleeping snapshot on a failed turn. Infinite Together keeps its existing shared scoring and physics window.
 
-[Collapse film](../scripts/collapse_film.gd) captures recent transforms and visual resources in memory. A separate viewport renders the showcase, reveal and recorded motion on demand for playback and AVI. This is local video only. The longer construction recording remains available. Neither track is a trusted verification record.
+[Collapse film](../scripts/collapse_film.gd) captures recent transforms and visual resources in memory. A separate viewport renders the showcase, reveal and recorded motion on demand for playback and AVI. This is local video only. A clip cannot verify a score.
 
 ## 1 · Player Statistics — high complexity
 
@@ -57,7 +57,7 @@ Stack Sprint and Sky Race retain the pieces and height identifiers. The server i
 
 ## 5 · Shareable Replays — medium locally, high for hosted sharing
 
-**Build.** Extend [run_replay.gd](../scripts/run_replay.gd) and [replay_avi.gd](../scripts/replay_avi.gd). The existing recorder samples viewport JPEGs every 0.2 seconds, limits the long side to 960 pixels and halves sample density after 64 MiB. Preserve automatic capture, shared match recording across turns, 4× playback, Motion JPEG AVI and victory PNG. Add pause, seeking, speed, start and end markers and a preview for full runs, creative builds or collapses. Use timestamps so sample reduction does not shift highlights. Pixel playback survives physics changes but cannot recover missing frames, sound or alternate camera views.
+**Build.** Extend [run_replay.gd](../scripts/run_replay.gd) and [replay_avi.gd](../scripts/replay_avi.gd). Keep normal-speed collapse playback, Motion JPEG AVI export and victory PNGs. Add pause, seeking, speed controls, start and end markers and a clip preview. Use timestamps so sample reduction does not shift highlights. Pixel playback survives physics changes but cannot recover missing frames, sound or alternate camera views.
 
 **Delivery.** Keep file export available offline. Browser AVI assembly uses temporary storage and a second download buffer. Bound peak memory and offer short clips. Probe [browser encoder support](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/isTypeSupported_static) before offering other formats. For hosted links, use Nakama for ownership, permissions and revocable IDs. Budget compressed media separately with size quotas, expiry and deletion. Avoid uploading local diagnostics. Preview captured names and HUD before sharing.
 

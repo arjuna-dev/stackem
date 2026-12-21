@@ -90,6 +90,8 @@ func run():
 		await process_frame
 		await process_frame
 		var board = app.get_node("Main")
+		while not board.can_process():
+			await process_frame
 		check(is_instance_valid(board.current_stackable.transform_gizmo) == (version == 1), "Mouse handles follow preference")
 		var hud = board.get_node("GameHUD")
 		var controls = hud.get_node("PhysicsPanel/Controls")
@@ -137,6 +139,8 @@ func run():
 		await process_frame
 		await process_frame
 		var board = app.get_node("Main")
+		while not board.can_process():
+			await process_frame
 		board.terrain.select(board.stackable_objects[0])
 		check(is_equal_approx(board.current_stackable.physics_material_override.friction, 0.75 if index == 6 else 0.45), "Campaign default")
 		key(KEY_P)

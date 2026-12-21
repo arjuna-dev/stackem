@@ -123,7 +123,7 @@ func _input(event: InputEvent) -> void:
 	var accept: bool = code in [KEY_ENTER, KEY_KP_ENTER]
 	var scope := _scope()
 	var game = app.get_node_or_null("Main")
-	var local_game: bool = game != null and not game.network_round and not game.multiplayer_active
+	var playing: bool = game != null and not game.game_over
 	if not event.pressed:
 		held_navigation.erase(code)
 		_sync_input_block()
@@ -131,7 +131,7 @@ func _input(event: InputEvent) -> void:
 	if accept and (event.echo or held_navigation.has(code)):
 		get_viewport().set_input_as_handled()
 		return
-	if code == KEY_P and local_game and (game.run.variant or game.local_mode == "campaign") and (visible or not scope):
+	if (code == KEY_P or (code == KEY_ESCAPE and playing and not game.can_process() and not scope)) and playing and (visible or not scope):
 		get_viewport().set_input_as_handled()
 		if not event.echo and (not visible or pause_page) and not game.game_over:
 			if visible:
@@ -173,11 +173,14 @@ func _input(event: InputEvent) -> void:
 					focused.button_pressed = not focused.button_pressed
 				focused.pressed.emit()
 		return
-	if accept and local_game:
+	if accept and playing:
 		get_viewport().set_input_as_handled()
 		if not event.echo:
 			held_navigation[code] = true
-			request_restart(game)
+			if game.network_round or game.multiplayer_active:
+				confirm_leave()
+			else:
+				request_restart(game)
 	elif DIRECTIONS.has(code) and game and not get_viewport().gui_get_focus_owner() is LineEdit:
 		# Keep the arrow action available to gameplay polling without moving HUD focus.
 		get_viewport().set_input_as_handled()
@@ -233,7 +236,9 @@ func _open(title: String, detail: String) -> void:
 	message.show()
 	message.text = detail
 	show()
-	get_tree().paused = true
+	var game = app.get_node_or_null("Main")
+	get_tree().paused = not (game and (game.network_round or game.multiplayer_active))
+	_sync_input_block()
 
 
 func _button(caption: String, action: Callable, enabled := true, parent: Container = null) -> Button:
@@ -246,10 +251,8 @@ func _button(caption: String, action: Callable, enabled := true, parent: Contain
 	(parent if parent else body).add_child(button)
 	button.pressed.connect(action)
 	if parent == null and enabled and not _available(get_viewport().gui_get_focus_owner(), body):
-		var focus := func():
-			if is_instance_valid(button) and button.is_inside_tree() and visible and not _available(get_viewport().gui_get_focus_owner(), body):
-				button.grab_focus()
-		focus.call_deferred()
+		# The dialog may close or change before the deferred call.
+		_focus.call_deferred(body)
 	return button
 
 
@@ -311,7 +314,35 @@ func _resume() -> void:
 	close()
 
 
+func confirm_leave() -> void:
+	cancel = match_menu if visible else close
+	_open("Leave match?", "You will disconnect from this match. Leaving counts as a forfeit.")
+	_button("Cancel", cancel).grab_focus()
+	_button("Leave match", app.arena.leave)
+
+
+func match_menu() -> void:
+	_open("Match menu", "The match continues while this menu is open.")
+	cancel = close
+	pause_page = true
+	_button("Resume", close).grab_focus()
+	_button("Settings", func(): settings(app.get_node("Main")))
+	_button("Leave match", confirm_leave)
+
+
 func pause_run(game) -> void:
+	if game.network_round or game.multiplayer_active:
+		match_menu()
+		return
+	if game.local_mode != "infinite" and not game.run.variant and game.local_mode != "campaign":
+		_open("Game paused", "")
+		cancel = close
+		pause_page = true
+		_button("Resume", close).grab_focus()
+		_button("Settings", settings.bind(game))
+		_button("Restart", request_restart.bind(game))
+		_button("Main Menu", confirm_exit.bind(game, true))
+		return
 	if game.local_mode == "campaign":
 		_open("Level paused", game.campaign_level_name)
 		cancel = close
@@ -322,8 +353,8 @@ func pause_run(game) -> void:
 		_button("Level Select", confirm_exit.bind(game, false))
 		_button("Main Menu", confirm_exit.bind(game, true))
 		return
-	var ready := Save.allowed(game)
-	_open("Infinite V%d paused" % variant, "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if ready
+	var can_save := Save.allowed(game)
+	_open("Infinite V%d paused" % variant, "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if can_save
 		else "Resume and wait for the piece to settle before saving.")
 	cancel = close
 	_button("Resume", close)
@@ -335,7 +366,7 @@ func pause_run(game) -> void:
 			return
 		close()
 		app._exit_to_menu()
-	, ready)
+	, can_save)
 	_button("Main Menu", confirm_exit.bind(game, true))
 
 
@@ -371,8 +402,9 @@ func _save_preferences() -> void:
 func settings(game = null) -> void:
 	_open("Settings", "")
 	message.hide()
-	cancel = pause_run.bind(game) if game else close
-	var first: HSlider
+	var online: bool = game != null and (game.network_round or game.multiplayer_active)
+	cancel = match_menu if online else (pause_run.bind(game) if game else close)
+	var first: HSlider = null
 	for key in Prefs.LABELS:
 		if key == "master" or key == "orbit":
 			_section("Audio" if key == "master" else "Camera")
@@ -430,7 +462,7 @@ func settings(game = null) -> void:
 				settings_options.move_child(label, app.menu.gizmo.get_index())
 		settings_options.reparent(body)
 		settings_options.show()
-	elif not preload("res://scripts/playtest.gd").restricted():
+	elif not online and not preload("res://scripts/playtest.gd").restricted():
 		_section("Developer")
 		var physics := CheckBox.new()
 		physics.text = "Show active piece physics controls"
@@ -446,10 +478,10 @@ func settings(game = null) -> void:
 		if not app.is_fullscreen():
 			app._toggle_screen()
 		Prefs.values.fullscreen = app.is_fullscreen()
-		settings(game)
+		settings(app.get_node("Main") if online else game)
 		_save_preferences()
 	)
 	_button("Back", cancel)
-	if game:
+	if game and not online:
 		_button("Main Menu", confirm_exit.bind(game, true))
 	first.grab_focus()

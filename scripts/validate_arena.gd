@@ -98,6 +98,7 @@ func run() -> void:
 		await process_frame
 		await process_frame
 		var solo = a.app.get_node("Main")
+		await wait_until(func():return solo.can_process(),"solo countdown")
 		assert(solo.run.variant==version)
 		var first = solo.current_stackable
 		var axis = solo.Faces.preferred_axis(first)
@@ -198,6 +199,14 @@ func run() -> void:
 
 
 
+func match_key(player, code: Key):
+	for pressed in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = pressed
+		player.app.get_viewport().push_input(event,true)
+
+
 func rooms():
 	var a = clients[0]
 	var b = clients[1]
@@ -233,11 +242,22 @@ func rooms():
 			player.ready_button.pressed.emit()
 		await wait_until(func():return not a.start_button.disabled,"readiness")
 		a.start_button.pressed.emit()
+		for n in [3,2,1]:
+			await wait_until(func():return group.all(func(p):return p.heading.text=="Starting in %d"%n),"shared countdown")
 		await wait_until(func():return group.all(func(p):return p.phase=="playing"),"start")
 		if clocks:
 			var initial := {1:"3:00",2:"2:00",3:"0:30"}
 			assert(group.all(func(p):return p.hud.timer.text == initial[mode]))
 		await create_timer(0.4).timeout
+		var menu = a.app.infinite_menu
+		match_key(a,KEY_ESCAPE)
+		assert(menu.visible and not paused and a.phase == "playing")
+		match_key(a,KEY_P)
+		assert(not menu.visible)
+		match_key(a,KEY_ENTER)
+		assert(menu.visible and a.app.get_viewport().gui_get_focus_owner().text == "Cancel")
+		match_key(a,KEY_ENTER)
+		assert(not menu.visible and group.all(func(p):return p.phase == "playing"))
 		if mode in [1,2]:
 			var race = a.game.terrain
 			assert(a.game.piece_queue == b.game.piece_queue)
@@ -290,6 +310,15 @@ func rooms():
 			assert(a.game.current_stackable==piece)
 			place_fixture(piece, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,3,0)))
 			await press_space(a)
+			if mode == 1 and group.size() == 2:
+				# Simulate solver jitter with tiny alternating motion on the pad.
+				await wait_until(func():return piece.has_contacted,"pad contact")
+				for tick in Engine.physics_ticks_per_second * 2:
+					await physics_frame
+					if not race.busy:
+						break
+					piece.linear_velocity = Vector3.RIGHT * (0.08 if tick%2 else -0.08)
+				assert(not race.busy,"Submillimetre jitter blocked the next pickup")
 			await wait_until(func():return "1" in a.hud.detail.text.left(1),"restack",6)
 			assert(race.fallen.is_empty())
 			if mode == 2:
@@ -317,6 +346,11 @@ func rooms():
 			else:
 				assert(a.game.stackable_objects.size()==20)
 				await wait_until(func():return not race.waiting_ack,"inventory ack")
+				# A standing tower can still wobble while choosing the next piece.
+				piece.sleeping = false
+				piece.linear_velocity = Vector3.UP * 0.35
+				await wait_until(func():return race.changing,"tower disturbance")
+				assert(not race.busy)
 				await pick_item(a,a.game.stackable_objects[12])
 				assert(a.game.current_stackable != piece)
 			if clocks:
@@ -325,7 +359,8 @@ func rooms():
 				for player in group:
 					assert(player.heading.text == "Winner: Tester0")
 					assert("Tester0" in player.lobby.text and "1 stacked" in player.lobby.text)
-				await playback(a.recording,false)
+				assert(a.recording.finished and a.recording.watch == null)
+				assert(a.recording.movie_button == null and a.recording.victory != null)
 		else:
 			await capture(a,a.mode+"-hud.png")
 			var opening = a.game.current_stackable
@@ -381,7 +416,7 @@ func rooms():
 					if DisplayServer.get_name() != "headless":
 						assert(player.recording.watch.text == "Watch collapse")
 				if clocks:
-					await playback(a.recording,true)
+					await playback(a.recording)
 			else:
 				await wait_until(func():return a.phase=="finished","coop loss",10)
 		print("PASS Godot ",a.mode," with ",group.size()," clients")
@@ -396,14 +431,14 @@ func steer_off_pad(piece):
 	Input.action_release(action)
 
 
-func playback(recording, collapse: bool):
-	assert(recording.finished and recording.frames.size() > 1)
-	assert(recording.frames.front() != recording.frames.back())
+func playback(recording):
+	assert(recording.finished and recording.watch.text == "Watch collapse")
 	recording.watch.pressed.emit()
 	await wait_until(func():return recording.cursor > 0,"playback",90)
-	assert(recording.cinematic == collapse and recording.screen.texture != null)
+	assert(recording.cinematic and recording.screen.texture != null)
 	await wait_until(func():return recording.cursor == -1,"replay end",60)
-	print("Replay completed ",recording.frames.size()," samples, ",recording.cinema.size()," cinematic frames")
+	assert(recording.cinema.size() > 1 and recording.cinema.front() != recording.cinema.back())
+	print("Replay completed ",recording.cinema.size()," cinematic frames")
 
 
 func click_at(player, point: Vector2):

@@ -22,7 +22,55 @@ var infinite_menu = preload("res://frontend/menu/infinite_menu.gd").new()
 var arena = preload("res://frontend/multiplayer/arena.gd").new()
 
 
+var quit_prompt: ConfirmationDialog
+var paused_for_quit := false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(quit_prompt):
+		_request_quit()
+
+
+func _request_quit() -> void:
+	if quit_prompt.visible:
+		return
+	var game = get_node_or_null("Main")
+	var online: bool = game != null and game.network_round
+	quit_prompt.dialog_text = "Leaving forfeits your place in the match." if online else "Any unsaved progress will be lost."
+	paused_for_quit = not online and not get_tree().paused
+	if paused_for_quit:
+		get_tree().paused = true
+	quit_prompt.popup_centered()
+	quit_prompt.get_cancel_button().grab_focus()
+
+
+func _confirm_quit() -> void:
+	# Let the audio mixer release its last playback buffers before shutdown.
+	audio_manager.stop_all()
+	await get_tree().create_timer(0.15, true, false, true).timeout
+	get_tree().quit()
+
+
+func _setup_quit_prompt() -> void:
+	get_tree().auto_accept_quit = false
+	quit_prompt = ConfirmationDialog.new()
+	quit_prompt.name = "QuitPrompt"
+	quit_prompt.title = "Quit Stack'em?"
+	quit_prompt.ok_button_text = "Quit"
+	quit_prompt.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(quit_prompt)
+	get_window().close_requested.connect(_request_quit)
+	quit_prompt.confirmed.connect(_confirm_quit)
+	quit_prompt.visibility_changed.connect(func():
+		if not quit_prompt.visible and paused_for_quit:
+			get_tree().paused = false
+			paused_for_quit = false
+	)
+
+
 func _ready() -> void:
+	if not OS.has_feature("web") and get_viewport() == get_tree().root:
+		_setup_quit_prompt()
 	Preferences.restore()
 	Preferences.apply_audio(audio_manager)
 	if not OS.has_feature("web") and DisplayServer.get_name() != "headless" and not Preferences.values.fullscreen and is_fullscreen():
@@ -129,7 +177,6 @@ func _replace_game(
 	if mode == "infinite":
 		game.run.variant = infinite_menu.variant
 		game.personal_best = arena.config.get_value("infinite_v%d" % game.run.variant, "best_height_cm", 0)
-		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
 		game.stack_settled.connect(func(_count, height):
 			if height >= game.run.CAP_CM:
 				_record_infinite_result(game)
@@ -138,13 +185,13 @@ func _replace_game(
 			_record_infinite_result(game)
 		)
 	if mode == GameModes.CAMPAIGN:
-		game.pause_requested.connect(infinite_menu.pause_run.bind(game))
 		game.next_level_requested.connect(_next_level)
 		var home := Button.new()
 		home.text = "Main Menu"
 		home.theme_type_variation = &"ModeButton"
 		home.pressed.connect(_main_menu)
 		game.get_node("GameHUD/ResultPanel/Content").add_child(home)
+	game.pause_requested.connect(infinite_menu.pause_run.bind(game))
 	game.exit_requested.connect(_exit_to_menu)
 	game.restart_requested.connect(infinite_menu.request_restart.bind(game))
 	game.campaign_level_completed.connect(_on_campaign_level_completed)
@@ -163,6 +210,7 @@ func _replace_game(
 			piece_order,
 			str(level.get("name", ""))
 		)
+		game.add_child.call_deferred(preload("res://scripts/start_countdown.gd").new())
 		if is_instance_valid(menu.library):
 			game.call_deferred("set_library_hint")
 	return game
@@ -241,16 +289,16 @@ func _save_campaign_progress() -> void:
 		push_warning("Could not save campaign progress: %s" % error_string(save_error))
 
 
-func _play_game_sfx(name: String) -> void:
-	match name:
+func _play_game_sfx(sound: String) -> void:
+	match sound:
 		"drop":
 			audio_manager.play_drop()
 		"contact":
 			audio_manager.play_contact()
 
 
-func _play_ui_sfx(name: String) -> void:
-	match name:
+func _play_ui_sfx(sound: String) -> void:
+	match sound:
 		"back":
 			audio_manager.play_ui_back()
 		"lobby_status":

@@ -2,12 +2,7 @@ extends CanvasLayer
 
 const Movie = preload("res://scripts/replay_avi.gd")
 const MEMORY_LIMIT := 64 * 1024 * 1024
-const SPEED := 4.0
-var frames: Array[PackedByteArray] = []
-var interval := 0.2
 var elapsed := 0.0
-var used := 0
-var resolution := Vector2i.ZERO
 var victory: Image
 var finished := false
 var viewer: ColorRect
@@ -29,15 +24,15 @@ func _physics_process(delta: float) -> void:
 
 
 func _frames() -> Array[PackedByteArray]:
-	return cinema if cinematic else frames
+	return cinema
 
 
 func _video_size() -> Vector2i:
-	return film.render_size if cinematic else resolution
+	return film.render_size
 
 
 func _rate() -> float:
-	return film_fps if cinematic else SPEED / interval
+	return film_fps
 
 
 func _ready() -> void:
@@ -48,12 +43,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if cursor < 0:
+		return
 	elapsed += delta
-	if not finished:
-		if elapsed >= interval:
-			elapsed = fmod(elapsed, interval)
-			_sample(get_viewport().get_texture().get_image())
-	elif cursor >= 0 and elapsed >= 1.0 / _rate():
+	if elapsed >= 1.0 / _rate():
 		var steps := floori(elapsed * _rate())
 		elapsed -= steps / _rate()
 		if cursor + steps >= _frames().size():
@@ -62,52 +55,25 @@ func _process(delta: float) -> void:
 			_display(cursor + steps)
 
 
-func _sample(frame: Image) -> void:
-	if frame == null or frame.is_empty():
-		return
-	if resolution == Vector2i.ZERO:
-		var scale_factor := minf(1.0, 960.0 / maxi(frame.get_width(), frame.get_height()))
-		resolution = Vector2i(Vector2(frame.get_size()) * scale_factor)
-		resolution.x = maxi(2, resolution.x & ~1)
-		resolution.y = maxi(2, resolution.y & ~1)
-	frame.resize(resolution.x, resolution.y)
-	var jpeg := frame.save_jpg_to_buffer(0.8)
-	frames.append(jpeg)
-	used += jpeg.size()
-	# Keep the entire timeline on long runs, with fewer samples per second.
-	if used > MEMORY_LIMIT:
-		var reduced: Array[PackedByteArray] = []
-		used = 0
-		for i in range(0, frames.size(), 2):
-			reduced.append(frames[i])
-			used += frames[i].size()
-		frames = reduced
-		interval *= 2.0
-
-
 func finish(content: Control, won: bool) -> void:
 	if finished or not is_processing():
 		return
 	finished = true
-	# The viewport still contains the last rendered frame before the results.
-	var last := get_viewport().get_texture().get_image()
-	if last == null or last.is_empty():
-		return
 	if won:
-		victory = last.duplicate()
-	_sample(last)
+		victory = get_viewport().get_texture().get_image()
+		if victory == null or victory.is_empty():
+			return
+	elif not film.mark():
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	actions = HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(actions)
-	var collapse: bool = not won and film.mark()
-	watch = _button(actions, "Watch collapse" if collapse else "Watch 4×", _prepare.bind(false) if collapse else _play)
-	movie_button = _button(actions, "Save replay", _prepare.bind(true) if collapse else _choose.bind(false))
-	if collapse:
-		_button(actions, "Build 4×", _construction)
-		_button(actions, "Save build", _save_build)
-	if victory:
+	if won:
 		_button(actions, "Save screenshot", _choose.bind(true))
+	else:
+		watch = _button(actions, "Watch collapse", _prepare.bind(false))
+		movie_button = _button(actions, "Save replay", _prepare.bind(true))
 
 
 func _button(parent: Control, caption: String, callback: Callable) -> Button:
@@ -117,20 +83,6 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
-
-
-func _construction() -> void:
-	if rendering:
-		return
-	cinematic = false
-	_play()
-
-
-func _save_build() -> void:
-	if rendering:
-		return
-	cinematic = false
-	_choose(false)
 
 
 func _prepare(save_video: bool) -> void:
@@ -168,15 +120,17 @@ func _prepare(save_video: bool) -> void:
 					for buffer in cinema:
 						bytes += buffer.size()
 				i = cinema.size() * stride
-				watch.text = "Preparing %d%%" % mini(100,100*i/count)
+				watch.text = "Preparing %d%%" % mini(100,floori(100.0*i/count))
 			film_fps = float(film.FPS) / stride
 			film.viewport.queue_free()
 			film.actors.clear()
-		watch.text = "Watch collapse" if not cinema.is_empty() else "Watch 4×"
+		watch.text = "Watch collapse"
 		watch.disabled = false
 		movie_button.disabled = false
 		rendering = false
-	cinematic = not cinema.is_empty()
+	if cinema.is_empty():
+		return
+	cinematic = true
 	if save_video:
 		_choose(false)
 	else:

@@ -203,6 +203,7 @@ func _clear_recording() -> void:
 
 
 func leave() -> void:
+	app.infinite_menu.close()
 	_clear_recording()
 	transport.reset()
 	room = ""
@@ -246,6 +247,7 @@ func _offline() -> void:
 	var message = "Server unavailable. Check the address in Settings. Unsaved scores will retry."
 	unavailable.emit(message)
 	if room != "":
+		app.infinite_menu.close()
 		_clear_recording()
 		room = ""
 		phase = ""
@@ -342,6 +344,9 @@ func _state(data: Dictionary) -> void:
 	if me.is_empty():
 		return
 	if phase == "lobby":
+		var countdown := int(data.get("countdown",0))
+		heading.text = "Starting in %d" % countdown if countdown else Modes.online_mode_name(Modes.online_mode_ids().find(mode)) + "   /   " + room
+		ready_button.disabled = countdown > 0
 		start_button.visible = data.players[0].id == pid
 		start_button.disabled = not data.can_start
 		ready_button.show()
@@ -351,6 +356,7 @@ func _state(data: Dictionary) -> void:
 	ready_button.hide()
 	start_button.hide()
 	if phase == "finished":
+		app.infinite_menu.close()
 		if is_instance_valid(recording):
 			var collapsed: bool = (mode == "coop" and data.best < 999900) or data.get("collapse",false)
 			recording.finish(heading.get_parent(),not collapsed)
@@ -418,7 +424,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _new_game() -> void:
 	game = app._replace_game(false)
 	game.network_round = true
-	# Preserve the construction recording across shared turns.
+	# Keep the collapse recorder alive when the turn board is replaced.
 	if not is_instance_valid(recording):
 		recording = game.replay
 		recording.reparent(self)
@@ -433,14 +439,14 @@ func _new_game() -> void:
 	app.audio_manager.play_gameplay_music()
 
 
-func request_local_drop(_index, _asset, transform) -> void:
+func request_local_drop(_index, _asset, drop_pose) -> void:
 	if not game.round_locked and game.local_turn:
 		game.round_locked = true
 		game.current_stackable.set_input_enabled(false)
 		if mode == "survival":
 			_standing_frame("drop")
 			return
-		var pose = game._transform_to_dictionary(transform)
+		var pose = game._transform_to_dictionary(drop_pose)
 		if game.infinite_together:
 			pose.physics = game.run.physics(game.current_stackable)
 		send({"action":"drop","pose":pose,"revision":revision})

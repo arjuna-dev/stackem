@@ -26,8 +26,8 @@ func _draw_grid() -> void:
 	var offset = fmod(size.x * 0.07, spacing)
 	var line_count = ceili(diagonal / spacing) + 2
 	for index in range(-line_count, line_count):
-		var position = index * spacing + offset
-		draw_line(Vector2(position, 0.0), Vector2(position - size.y, size.y), GRID, 1.0)
+		var line_x = index * spacing + offset
+		draw_line(Vector2(line_x, 0.0), Vector2(line_x - size.y, size.y), GRID, 1.0)
 
 
 func _draw_stack(origin: Vector2, scale_factor: float) -> void:
@@ -35,8 +35,8 @@ func _draw_stack(origin: Vector2, scale_factor: float) -> void:
 	for index in 8:
 		var lean = sin(index * 1.7) * 24.0 * scale_factor
 		var center = origin + Vector2(lean, -index * 48.0 * scale_factor)
-		var rotation = deg_to_rad(sin(index * 2.1) * 6.0)
-		draw_set_transform(center, rotation, Vector2.ONE)
+		var tilt = deg_to_rad(sin(index * 2.1) * 6.0)
+		draw_set_transform(center, tilt, Vector2.ONE)
 		var rect = Rect2(-block_size * 0.5, block_size)
 		var fill = Color(ORANGE, 0.09 + index * 0.009) if index % 3 == 0 else Color(PAPER, 0.055)
 		draw_rect(rect, fill)

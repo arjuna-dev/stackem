@@ -211,6 +211,8 @@ func controls(version: int) -> void:
 	await process_frame
 	await process_frame
 	var board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	key(KEY_P)
 	check(paused and app.infinite_menu.visible,"P pause")
 	key(KEY_P,true)
@@ -242,6 +244,8 @@ func controls(version: int) -> void:
 	await process_frame
 	check(app.get_node("Main")!=board and not paused,"Confirmed restart")
 	board = app.get_node("Main")
+	while not board.can_process():
+		await process_frame
 	var name_label: Label = board.get_node("GameHUD/InfinitePieceName")
 	check(name_label.visible and name_label.text == board.current_asset.trim_prefix("native:"), "Restart catalog name")
 	check(app.arena.config.get_value("infinite_v%d" % version,"last_height_cm")==6800,"Restart peak")

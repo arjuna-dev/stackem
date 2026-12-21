@@ -76,7 +76,17 @@ async function room(mode,n,capacity=n) {
   b.send("ready",{ready:true});
   await host.read("state",s=>s.can_start);
   host.send("start");
+  const started=Date.now();
+  for (const n of [3,2,1]) {
+    const ticks=await Promise.all(group.map(c=>c.read("state",s=>s.countdown || s.start)));
+    for (const tick of ticks) {
+      assert.equal(tick.countdown,n);
+      assert.equal(tick.phase,"lobby");
+      assert.equal(tick.can_start,false);
+    }
+  }
   const states=await Promise.all(group.map(c=>c.read("state",s=>s.start)));
+  assert.ok(Date.now()-started>=2900);
   for (const s of states) assert.deepEqual(s.order,states[0].order);
   const extra=await connect();
   extra.send("join",{code});
@@ -106,6 +116,7 @@ function racer(ws) {
       for(const id of ids) act("fall",{id});
       act("rest",{count:0,height:0});
     },
+    moving(){act("moving",{});},
     get seq(){return seq}
   };
 }
@@ -135,6 +146,10 @@ async function sprint(){
   const r=racer(a);
   a.send("rest",{seq:1,count:20,height:2300});
   r.stack(20,1,200); await wait(400); r.stack(2,2,300);
+  r.moving();
+  const shaking=await b.read("state",s=>s.players[0].seq===r.seq);
+  assert.equal(shaking.players[0].count,2);
+  assert.equal(shaking.players[0].height,300);
   r.fall([20,2]);
   const lost=await b.read("state",s=>s.players[0].fallen===2);
   assert.equal(lost.players[0].lives,2);
