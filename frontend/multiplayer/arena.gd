@@ -42,6 +42,16 @@ var retry_at := 0
 var background: Control
 
 
+func _start_match() -> void:
+	if mode != "coop":
+		send({"action":"start"})
+		return
+	app.infinite_menu.configure_generation(func():
+		if phase == "lobby" and not start_button.disabled:
+			send({"action":"start","generation":app.infinite_menu.generation})
+	,true)
+
+
 func _ready() -> void:
 	app = get_parent()
 	layer = 45
@@ -101,7 +111,7 @@ func _ready() -> void:
 	code.max_length = 8
 	join_button = _button(body, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
 	ready_button = _button(body, "Ready", func(): send({"action":"ready","ready":ready_button.text=="Ready"}))
-	start_button = _button(body, "Start match", func(): send({"action":"start"}))
+	start_button = _button(body, "Start match", _start_match)
 	_button(body, "Return to menu", leave)
 	panel.hide()
 	retry_at = Time.get_ticks_msec() + 30000
@@ -380,7 +390,15 @@ func _state(data: Dictionary) -> void:
 			game.add_child(game.terrain)
 			game.terrain.begin(game,self,data)
 		else:
-			game.begin_shared(data.tower if data.get("tower") is Array else [], order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
+			var tower_entries: Array = data.tower if data.get("tower") is Array else []
+			if mode == "coop" and order.size() > 1:
+				game.run.settings = data.get("generation",game.Draw.OPTIONS).duplicate(true)
+				game.run.match_seed = int(data.seed)
+				var index := int(data.settled_count)
+				var previous_band := int(tower_entries.back().get("band",-1)) if not tower_entries.is_empty() else -1
+				game.run.current = game.Draw.shared(order[0],game.run.match_seed,index,game.run.settings,previous_band)
+				game.run.upcoming = game.Draw.shared(order[1],game.run.match_seed,index+1,game.run.settings,game.Draw.band_of(game.run.current,game.run.settings))
+			game.begin_shared(tower_entries, order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
 			preview_pose = Transform3D.IDENTITY
 			preview_elapsed = 1
 			if mode == "survival":
@@ -479,7 +497,7 @@ func _settle_shared(board, turn: int) -> void:
 			var message = {"action":"settled","revision":turn,"height":board.get_tower_height_cm(),"poses":poses}
 			if board.infinite_together:
 				message.origin_y = board.run.origin_y
-				message.support = board.Faces.available(board)
+				message.band = int(board.run.current.get("band",-1))
 			send(message)
 			return
 

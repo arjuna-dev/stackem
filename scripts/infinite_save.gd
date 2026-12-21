@@ -1,7 +1,7 @@
 extends RefCounted
 
 const SLOT := "user://infinite.run"
-const VERSION := 4
+const VERSION := 5
 const Tower = preload("res://scripts/infinite_tower.gd")
 
 
@@ -33,6 +33,7 @@ static func write(game, path := "") -> bool:
 		settings[key] = panel.get_node(key).value
 	var data := {"version":VERSION, "released":game.dropped_count, "pending":game.current_stackable.is_dropped, "variant":run.variant, "floor":run.spawn_floor, "count":run.count, "archived":run.archived,
 		"bodies":bodies, "origin_y":run.origin_y, "best":game.best_height, "elite_at":run.elite_at,
+		"generation":run.settings,"current":run.current,"upcoming":run.upcoming,
 		"next_piece":game.current_asset, "held":game.current_stackable.global_transform,
 		"seed":run.rng.seed, "state":run.rng.state, "settings":settings,
 		"yaw":game.camera.current_yaw, "pitch":game.camera.pitch,
@@ -65,7 +66,7 @@ static func read(path := SLOT) -> Dictionary:
 	if bytes.size() <= 32 or _digest(bytes.slice(32)) != bytes.slice(0,32):
 		return {}
 	var data = bytes_to_var(bytes.slice(32))
-	if not data is Dictionary or data.get("version") not in [1, 2, 3, VERSION]:
+	if not data is Dictionary or data.get("version") not in [1, 2, 3, 4, VERSION]:
 		return {}
 	if not data.has_all(["count","archived","bodies","next_piece","held","settings","best","origin_y","state","seed","yaw","pitch","offset","zoom"]):
 		return {}
@@ -94,6 +95,9 @@ static func consume(game, path := "") -> bool:
 	game.best_height = data.best
 	var run = game.run
 	run.archived = data.archived
+	run.settings = data.get("generation",run.settings)
+	run.current = data.get("current",{})
+	run.upcoming = data.get("upcoming",{})
 	run.origin_y = data.origin_y
 	run.rng.seed = data.seed
 	run.rng.state = data.state
@@ -122,6 +126,10 @@ static func consume(game, path := "") -> bool:
 	# Preparing the placeholder samples a new tilt and offset. Resume the
 	# original draw stream and the saved movement limit.
 	run.rng.state = data.state
+	if data.version < 5 and run.variant:
+		var previous_band: int = game.Draw.band_of(run.current,run.settings) if not run.current.is_empty() else -1
+		run.upcoming = game.Draw.draw(run.rng,run.settings,false,previous_band)
+		game._preview_draw()
 	run.spawn_floor = data.get("floor", run.spawn_floor)
 	var controls = game.get_node("GameHUD/PhysicsPanel/Controls")
 	if not preload("res://scripts/playtest.gd").restricted():

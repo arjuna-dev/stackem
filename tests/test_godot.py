@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_round_faces_settle_on_floor(self):
+        self.run_validator("spool", "Round faces settled")
+
     def test_infinite_contact_save_resume_loss_and_controls(self):
         self.run_validator("infinite_live", "Live validation finished")
 
@@ -32,6 +35,9 @@ class GodotTest(unittest.TestCase):
 
     def test_navigation_and_terrain(self):
         self.run_validator("terrain", "Campaign navigation and negative cases finished", fps=120)
+
+    def test_experimental_pieces(self):
+        self.run_validator("architecture", "Architecture generation passed")
 
     def test_game_start_and_quit(self):
         output = self.run_validator("game_start", "Countdown and quit passed")

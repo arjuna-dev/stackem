@@ -27,11 +27,26 @@ dynamic. Earlier poses are archived. **Infinite V2** retains every
 body and uses the original ground coordinate system. Sleeping bodies wake
 on contact. Very tall V2 towers can slow sharply on impact or collapse.
 
-Both solo tests use full gravity, geometry-based mass and center of gravity,
-0.45 default friction and the same 39-shape pool. Support area and drift
-over the latest 18 placements limit which shapes can appear. Slabs remain
-available for narrow surfaces. As the count grows, smaller faces and
-irregular solids become more likely. The selector avoids immediate repeats.
+Infinite V1, V2 and Infinite Together draw from all 206 catalog shapes
+and 20 extra designs. The next piece is fixed before the current drop.
+Its preview shows its natural orientation and dimensions in metres.
+Starting rotations are uniform in 3D. Shapes can repeat. The tower and its
+condition do not influence the draw. A Very large piece never immediately
+follows a Tiny or Small piece.
+
+Enable **Show settings before Infinite** under Settings to edit the next
+run. In Infinite Together the host chooses for the room. Weight is per
+shape, so doubling a family weight doubles each member's chance relative
+to other shapes. Structures and plates start at 4, other families at 1.
+Size and incline weights are per range. Space takers use tiny and small
+sizes up to 0.7×. The first piece excludes those shapes and uses medium
+or larger sizes of at least 0.8×. Proportion variation stretches compatible
+axes independently. Drop difficulty uses the table below at -1 or stays
+fixed from 0 to 100. Saved games keep their settings.
+
+Both solo versions use full gravity and 0.45 default friction. Mass scales
+with volume and material density, with compression and limits to keep
+large and tiny bodies stable together.
 
 Rotate with the arrows, move with WASD, raise with R and drop with Space
 at any angle. F lowers a piece within its remaining allowance. Optional
@@ -66,9 +81,10 @@ to the shared leaderboard. Continuing consumes the save. A crash after
 that point loses the run unless saved again. The older `user://infinite.run`
 slot stays untouched and is not offered by either experimental button.
 
-**Infinite Together** retains the original 12 dynamic pieces, 40-piece
-window, softened mass ratios, 34 shapes and height-based unlocks. It has
-no save option. Both solo experiments and Together share the scoring rules.
+**Infinite Together** retains 12 dynamic pieces and a 40-piece window.
+Nakama sends the current and next names, room settings and seed. Both
+clients rebuild each shape from its turn number. Together has no save
+option. Both solo experiments and Together share the scoring rules.
 
 The upper-left HEIGHT score shows the highest valid height,
 rounded to the nearest centimetre, shown in metres. ELITE appears only
@@ -187,7 +203,7 @@ save, load and impact costs. It does not simulate building the whole stack.
 The older Infinite tests below cover the original rules.
 
 Run `godot --headless --fixed-fps 60 -s scripts/validate_terrain.gd`.
-For 100 centered drops using the rotation controls and lowering each piece, run
+For 100 centered drops on flat plates using the rotation controls and lowering each piece, run
 `godot --headless --fixed-fps 60 -s scripts/validate_tall_infinite.gd`.
 Append `-- --full` to try 1,338 placements or `-- --cap` to attempt 9,999 metres. Run `validate_infinite_limits.gd` for
 short boundary fixtures, `validate_infinite_restore.gd` for a temporary
@@ -974,7 +990,10 @@ Open **Piece library** from the main menu to browse and search all 206 shapes.
 Drag to rotate the preview and scroll to zoom. **Play this piece first** starts
 a 3D game with the selected shape. Esc brings you back to that preview.
 
-Infinite uses the flat-faced subset in `infinite_pieces.json`. The campaign uses explicit layouts
+Regenerate `architecture_groups.json` after catalog changes with
+`godot --headless -s scripts/classify_architecture.gd`. The Infinite clients
+and Nakama need the same file. Sky Race uses `infinite_pieces.json`.
+The campaign uses explicit layouts
 in `game_levels.gd`. The room server sends a common order for races.
 
 The animal models remain available for separate asset experiments.

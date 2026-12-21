@@ -107,7 +107,7 @@ func mark() -> bool:
 		var entry = board.run.archived[i]
 		var pose: Transform3D = entry.transform
 		pose.origin.y += entry.origin_y
-		var model = preload("res://native_piece_factory.gd").create_infinite(entry.piece.trim_prefix("native:"))
+		var model = preload("res://scripts/architecture_parts.gd").build(entry.recipe) if entry.has("recipe") else preload("res://native_piece_factory.gd").create_infinite(entry.piece.trim_prefix("native:"))
 		var visuals := []
 		for mesh in model.find_children("*", "MeshInstance3D", true, false):
 			if mesh.visible and mesh.mesh and not mesh.name.ends_with("-convcolonly"):

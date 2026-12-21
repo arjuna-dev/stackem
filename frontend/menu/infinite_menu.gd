@@ -6,6 +6,7 @@ var settings_options: VBoxContainer
 var pause_page := false
 const Save = preload("res://scripts/infinite_save.gd")
 var variant := 1
+var generation := preload("res://scripts/piece_draw.gd").OPTIONS.duplicate(true)
 var app
 var body := VBoxContainer.new()
 var message := Label.new()
@@ -273,6 +274,33 @@ func close() -> void:
 	_sync_input_block()
 
 
+func configure_generation(start: Callable, online := false, reset := false) -> void:
+	if not Prefs.values.get("show_generation",false):
+		generation = preload("res://scripts/piece_draw.gd").OPTIONS.duplicate(true)
+		start.call()
+		return
+	_open("Infinite settings","Weights are relative. The opening piece is medium or larger.")
+	if online:
+		get_tree().paused = false
+	cancel = close
+	var editor := preload("res://scripts/generation_settings.gd").new()
+	body.add_child(editor)
+	editor.populate(preload("res://scripts/piece_draw.gd").OPTIONS if reset else generation)
+	var actions := HBoxContainer.new()
+	body.add_child(actions)
+	_button("Start",func():
+		var problem := editor.problem()
+		if problem != "":
+			message.text = problem
+			return
+		generation = editor.options.duplicate(true)
+		close()
+		start.call()
+	,true,actions)
+	_button("Defaults",configure_generation.bind(start,online,true),true,actions)
+	_button("Back",close,true,actions)
+
+
 func choose(version := 1) -> void:
 	variant = version
 	var data := Save.read(Save.slot(variant))
@@ -293,13 +321,17 @@ func _confirm_new() -> void:
 	_open("New run?", "Starting over removes the saved tower.")
 	cancel = choose.bind(variant)
 	_button("Back", choose.bind(variant))
-	_button("Discard save and start", func():
-		if DirAccess.remove_absolute(Save.slot(variant)) != OK:
-			message.text = "Could not remove your save."
-			return
-		close()
-		app._start_local_game()
-	)
+	_button("Discard save and start",configure_generation.bind(_discard_and_start))
+
+
+func _discard_and_start() -> void:
+	if DirAccess.remove_absolute(Save.slot(variant)) != OK:
+		_open("New run","Could not remove your save.")
+		cancel = close
+		_button("Back",close)
+		return
+	close()
+	app._start_quick_play("infinite")
 
 
 func _resume() -> void:
@@ -448,7 +480,17 @@ func settings(game = null) -> void:
 	screen_toggle.text = "Fullscreen"
 	screen_toggle.button_pressed = app.is_fullscreen()
 	screen_toggle.pressed.connect(app._toggle_screen)
-	body.add_child(screen_toggle)
+	var display := HBoxContainer.new()
+	body.add_child(display)
+	display.add_child(screen_toggle)
+	var setup := CheckBox.new()
+	setup.text = "Show settings before Infinite"
+	setup.button_pressed = Prefs.values.get("show_generation",false)
+	setup.toggled.connect(func(enabled):
+		Prefs.values.show_generation = enabled
+		_save_preferences()
+	)
+	display.add_child(setup)
 	if not game:
 		settings_options = app.menu.main_content.get_node("Options")
 		if not settings_options.has_meta("ordered"):
@@ -471,6 +513,7 @@ func settings(game = null) -> void:
 		physics.toggled.connect(panel.set_visible)
 		body.add_child(physics)
 	_button("Restore Default Settings", func():
+		Prefs.values.show_generation = false
 		Prefs.values.scroll = 0
 		for key in Prefs.LABELS:
 			Prefs.update(key, 100)

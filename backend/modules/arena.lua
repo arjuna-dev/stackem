@@ -88,23 +88,59 @@ local function pose(p)
   return result
 end
 
-local function next_piece(s, support)
-  local pool = catalog
-  if s.mode == "coop" then
-    pool = {}
-    for _,tier in ipairs(tiers) do
-      if s.best >= tier.height_cm and support >= tier.support then
-        for _,name in ipairs(tier.pieces) do table.insert(pool,name) end
-      end
+local groups = nk.json_decode(nk.file_read("architecture_groups.json"))
+local families = {"Structures","Simple","Complex","Space takers","Plates"}
+
+local function between(v,a,b)
+  return type(v)=="number" and v>=a and v<=b
+end
+
+local function valid_generation(g)
+  if type(g)~="table" or not between(g.drop,-1,100) or not between(g.stretch,0,0.6)
+    or type(g.weights)~="table" or #g.weights~=5 then return false end
+  for _,v in ipairs(g.weights) do if not between(v,0,100) then return false end end
+  for _,key in ipairs({"sizes","angles"}) do
+    local rows = g[key]
+    if type(rows)~="table" or #rows~=5 then return false end
+    local total = 0
+    for i,r in ipairs(rows) do
+      if type(r)~="table" or #r~=3 or not between(r[1],0,100)
+        or not between(r[2],key=="sizes" and 0.2 or 0,key=="sizes" and 3 or 45)
+        or not between(r[3],r[2],key=="sizes" and 3 or 45) then return false end
+      if key=="angles" and i==1 and r[3]~=0 then return false end
+      total = total+r[1]
     end
-    for i=#s.tower,math.max(1,#s.tower-2),-1 do
-      if #pool <= 2 then break end
-      for j,name in ipairs(pool) do
-        if s.tower[i].piece == "native:" .. name then table.remove(pool,j) break end
-      end
+    if total==0 or (key=="sizes" and ((g.weights[4]>0 and rows[1][1]+rows[2][1]==0) or rows[3][1]+rows[4][1]+rows[5][1]==0)) then return false end
+  end
+  return g.weights[1]+g.weights[2]+g.weights[3]+g.weights[5]>0
+end
+
+local function draw(s,first)
+  local weights = s.generation and s.generation.weights or {4,1,1,1,4}
+  local total,limits = 0,{}
+  for i,key in ipairs(families) do
+    if not first or key~="Space takers" then total=total+weights[i]*#groups[key] end
+    limits[i]=total
+  end
+  -- Keep the room sequence reproducible without reseeding the global RNG.
+  s.draw_state = (s.draw_state or s.seed)*48271 % 2147483647
+  local roll = s.draw_state/2147483647*total
+  for i,limit in ipairs(limits) do
+    if roll<limit then
+      local pool = groups[families[i]]
+      s.draw_state = s.draw_state*48271 % 2147483647
+      return "native:"..pool[1+math.floor(s.draw_state/2147483647*#pool)]
     end
   end
-  s.order = {"native:" .. pool[math.random(#pool)]}
+end
+
+local function next_piece(s)
+  if s.mode~="coop" then
+    s.order={"native:"..catalog[math.random(#catalog)]}
+  elseif s.draw_count~=s.count then
+    s.order={s.order[2] or draw(s,true),draw(s,false)}
+    s.draw_count=s.count
+  end
 end
 
 local function send(d, msg, target)
@@ -125,6 +161,7 @@ local function update(s,d,msg)
   msg.best, msg.result, msg.pending = s.best, s.result, s.pending
   if s.collapse then msg.collapse = true end
   msg.settled_count, msg.origin_y, msg.elite_at = s.count, s.origin, s.elite
+  if s.mode=="coop" and msg.order then msg.seed,msg.generation=s.seed,s.generation end
   msg.countdown = s.countdown
   msg.capacity, msg.can_start = s.capacity, s.phase == "lobby" and not s.starts_at and can_start(s)
   send(d,msg)
@@ -181,7 +218,13 @@ local function arm_turn(s)
   end
 end
 
-local function start(s,d,sender)
+local function start(s,d,sender,generation)
+  if s.mode=="coop" and generation then
+    if not valid_generation(generation) then
+      return send(d,{event="error",message="Invalid generation settings."},{sender})
+    end
+    s.generation=generation
+  end
   if not can_start(s) then
     return send(d,{event="error",message="At least two players, everyone ready."},{sender})
   end
@@ -207,7 +250,7 @@ local function begin_play(s,d)
     s.deadline = nk.time()+1000*s.seconds
   else
     s.turn = s.starter
-    next_piece(s,1)
+    next_piece(s)
     arm_turn(s)
   end
   update(s,d,{start=true,order=s.order,seed=s.seed})
@@ -306,7 +349,7 @@ local function advance(s,d,index,extra)
     if candidate.lives > 0 then s.turn = candidate.id break end
   end
   s.revision = s.revision+1
-  next_piece(s,s.support or 1)
+  next_piece(s)
   arm_turn(s)
   extra = extra or {}
   extra.order,extra.tower = s.order,s.tower
@@ -449,18 +492,27 @@ local function shared(s,d,p,index,m)
   elseif m.action ~= "settled" then return end
   local count = s.count+1
   local expected = math.min(count,40)
-  if type(m.poses) ~= "table" or #m.poses ~= expected or not integer(m.height,count*600) then return end
+  if type(m.poses) ~= "table" or #m.poses ~= expected or not integer(m.height,count*5000) then return end
   local tower = {}
   local offset = count > 40 and 1 or 0
   for i=1,expected do
     local value = pose(m.poses[i])
     if not value then return end
-    tower[i] = {pose=value,piece=i == expected and s.order[1] or s.tower[i+offset].piece}
+    if i == expected then
+      local previous = s.tower[#s.tower]
+      tower[i] = {pose=value,piece=s.order[1],band=integer(m.band,4) and m.band or nil,
+        previous_band=previous and previous.band or -1}
+    else
+      local source = s.tower[i+offset]
+      if not source then return end
+      local previous = s.tower[i+offset-1]
+      tower[i] = {pose=value,piece=source.piece,band=source.band,
+        previous_band=previous and previous.band or -1}
+    end
   end
-  local origin,support = m.origin_y or 0,m.support or 1
+  local origin = m.origin_y or 0
   if origin ~= s.origin and origin ~= s.origin+32 then return end
-  if type(support) ~= "number" or support < 0 or support > 4 then return end
-  s.origin,s.support = origin,support
+  s.origin = origin
   s.tower,s.best,s.count = tower,math.max(s.best,m.height),count
   if s.best == 133700 and s.elite == 0 then s.elite = count end
   if s.best >= 999900 then
@@ -580,7 +632,7 @@ function arena.match_loop(_,d,t,s,messages)
             if m.action == "ready" and type(m.ready) == "boolean" then
               p.ready = m.ready
               update(s,d)
-            elseif i == 1 and m.action == "start" then start(s,d,sender) end
+            elseif i == 1 and m.action == "start" then start(s,d,sender,m.generation) end
           elseif s.phase == "playing" then
             clock(s,d)
             if s.phase == "playing" then

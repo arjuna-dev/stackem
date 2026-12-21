@@ -170,7 +170,7 @@ Open a test for its input and assertion source.</p>"""
             if module == "test_godot":
                 body += """<p>Godot runs without a window at a fixed frame rate.
 The arena test uses synthetic packets and captures outgoing messages.
-The solo test uses seed 41 and support 0.479 for counts 0 through 300.
+The solo boundary test draws 301 pieces with seed 41 and checks opening-piece limits.
 The two runner checks use synthetic logs.</p>"""
             elif module == "test_architecture":
                 body += '<p>Each step on <a href="report.html">How it works</a> must have its expected code reference.</p>'

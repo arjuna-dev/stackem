@@ -14,6 +14,7 @@ func run() -> void:
 	root.add_child(game)
 	game.stack_settled.connect(func(count, _height): settled = count)
 	game.run.rng.seed = int(OS.get_environment("STACKEM_TEST_SEED")) if OS.has_environment("STACKEM_TEST_SEED") else 1337
+	game.run.settings = preload("res://scripts/validate_plate_fixture.gd").settings()
 	game.start_local_game("infinite")
 	var goal := 25000 if "--cap" in OS.get_cmdline_user_args() else 1338 if "--full" in OS.get_cmdline_user_args() else 100
 	var elite_at := 0
@@ -25,10 +26,10 @@ func run() -> void:
 			print(index, " ",piece.piece_name," top ",game.stackable_objects[-2].position if index else Vector3.ZERO)
 		shapes[piece.piece_name] = true
 		var axis: Vector3 = game.Faces.preferred_axis(piece)
-		if (piece.global_basis * axis).angle_to(Vector3.UP) < deg_to_rad(20):
-			push_error("Spawn already level at %d" % index)
-			quit(1)
-			return
+		# Uniform rotations rarely land on a whole number of keyboard steps.
+		# Exercise a known tilt and roll before every precision drop.
+		piece.global_basis = Basis(Vector3.RIGHT,deg_to_rad(30))*Basis(Vector3.BACK,deg_to_rad(18))*Basis(Quaternion(axis,Vector3.UP))
+		piece.sync_manual_transform()
 		# Use the same actions as the arrows, aiming as precisely as possible.
 		var tilt: Vector3 = (piece.global_basis * Basis(Quaternion(game.Faces.preferred_axis(piece), Vector3.UP)).inverse()).get_euler()
 		for component in 2:

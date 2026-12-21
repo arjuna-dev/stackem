@@ -46,6 +46,7 @@ var rotation_collision_mask := 0xffffffff
 var credited := false
 var foundation := false
 var solid_volume := 0.0
+var ball_radius := 0.0
 var hull_radius := 1.0
 var restore_until := -1
 var load_pose: Transform3D
@@ -194,7 +195,10 @@ func _mesh_volume(mesh: ArrayMesh, mesh_pose: Transform3D) -> float:
 func _recalculate_mass() -> void:
 	var volume = solid_volume if infinite_piece and solid_volume > 0 else _estimate_collision_volume()
 	mass = maxf(volume * density_kg_m3, 0.05)
-	if infinite_piece and not solo_experiment:
+	if downloaded_model and downloaded_model.has_meta("recipe"):
+		# Retain volume ordering while limiting extreme solver mass ratios.
+		mass = clampf(4000.0*pow(mass/4000.0,0.65),200.0,40000.0)
+	elif infinite_piece and not solo_experiment:
 		# Preserve relative weight but soften extreme ratios on thin supports.
 		mass = 4000.0 * pow(mass / 4000.0, 0.75)
 
@@ -228,6 +232,7 @@ func _measure_solid(parts: Array[MeshInstance3D]) -> void:
 func _install_downloaded_collisions(root: Node) -> int:
 	var collision_meshes: Array[MeshInstance3D] = []
 	_find_collision_meshes(root, collision_meshes)
+	ball_radius = 0.0
 	if infinite_piece:
 		_measure_solid(collision_meshes)
 
@@ -237,13 +242,24 @@ func _install_downloaded_collisions(root: Node) -> int:
 			continue
 		var collision_shape = CollisionShape3D.new()
 		collision_shape.name = mesh_instance.name.trim_suffix("-convcolonly")
-		collision_shape.shape = mesh_instance.mesh.create_convex_shape()
+		if root.has_meta("recipe") and root.get_meta("recipe").shape == "Sphere":
+			var ball := SphereShape3D.new()
+			ball.radius = root.get_meta("recipe").scale.x
+			ball_radius = ball.radius
+			collision_shape.shape = ball
+			solid_volume = (4.0/3.0)*PI*pow(ball.radius,3)
+			center_of_mass = Vector3.ZERO
+		else:
+			collision_shape.shape = mesh_instance.mesh.create_convex_shape()
+		if root.has_meta("recipe"):
+			collision_shape.shape.margin = 0.001
 		collision_shape.transform = global_transform.affine_inverse() * mesh_instance.global_transform
 		add_child(collision_shape)
-		# Keep the foundation hull-only to prevent ejection on wake.
-		# Upper faces need distributed contacts to avoid lateral solver drift.
-		if infinite_piece and not live_foundation:
-			_add_face_contacts(collision_shape)
+		if infinite_piece and collision_shape.shape is ConvexPolygonShape3D:
+			if live_infinite:
+				_add_round_contacts(collision_shape)
+			if not live_foundation:
+				_add_face_contacts(collision_shape)
 		mesh_instance.visible = false
 		mesh_instance.queue_free()
 
@@ -252,6 +268,45 @@ func _install_downloaded_collisions(root: Node) -> int:
 		if child is CollisionShape3D and child != placeholder_collision:
 			installed_count += 1
 	return installed_count
+
+
+# Use a few flush supports on solid, circular caps. Sampling every rim
+# vertex can cause drift under load. Leave curved sides and ring holes alone.
+func _add_round_contacts(hull: CollisionShape3D) -> void:
+	var vertices: PackedVector3Array = hull.shape.points
+	if vertices.size() < 14:
+		return
+	var lower := INF
+	var upper := -INF
+	for v in vertices:
+		lower = minf(lower, v.y)
+		upper = maxf(upper, v.y)
+	for side in [-1, 1]:
+		var high: float = upper if side > 0 else -lower
+		var rim := PackedVector3Array()
+		var center := Vector3.ZERO
+		for v in vertices:
+			if high - v.y * side < 0.0001:
+				rim.append(v)
+				center += v
+		if rim.size() <= 12:
+			continue
+		center /= rim.size()
+		var radius := rim[0].distance_to(center)
+		var circular := true
+		for v in rim:
+			if absf(v.distance_to(center) - radius) > radius * 0.01:
+				circular = false
+				break
+		if not circular or radius < 0.001 or upper - lower < 0.001:
+			continue
+		var pad := SphereShape3D.new()
+		pad.radius = minf(0.02, minf(radius * 0.1, (upper - lower) * 0.25))
+		center.y -= side * pad.radius
+		for i in 4:
+			var offset := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 4) * radius * 0.86
+			_add_contact(hull, pad, center + offset)
+
 
 # Sample just inside the perimeter of the two broad stacking faces.
 # A single hull can alternate contacts between opposite edges each tick.
@@ -283,7 +338,7 @@ func _add_face_contacts(hull: CollisionShape3D) -> void:
 			var depth := normal * pad.radius if inset_stacking_contacts else Vector3.ZERO
 			_add_contact(hull, pad, inset - depth)
 			# The ends of the long beam often both overhang its support.
-			if piece_name == "Beam":
+			if piece_name == "Beam" and not downloaded_model.has_meta("recipe"):
 				_add_contact(hull, pad, Vector3(inset.x * 0.35, inset.y, inset.z) - depth)
 
 
@@ -301,6 +356,8 @@ func _find_collision_meshes(node: Node, result: Array[MeshInstance3D]) -> void:
 		_find_collision_meshes(child, result)
 
 func bottom_offset(orientation: Basis) -> float:
+	if ball_radius > 0:
+		return -ball_radius
 	var low := INF
 	for part in get_children():
 		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
@@ -312,6 +369,8 @@ func bottom_offset(orientation: Basis) -> float:
 func get_world_top_y() -> float:
 	# Rotated polyhedra often have empty space at the corners of their AABB.
 	if infinite_piece:
+		if ball_radius > 0:
+			return global_position.y+ball_radius
 		var high := -INF
 		for part in get_children():
 			if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:

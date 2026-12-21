@@ -43,10 +43,13 @@ func drop(g, x: float, lower := true):
 
 func play(version):
 	var g = board(version)
+	g.run.settings = preload("res://scripts/validate_plate_fixture.gd").settings()
 	g.start_local_game("infinite")
+	var next = g.run.current
 	var seq := []
 	for i in 10:
-		check(seq.is_empty() or seq.back()!=g.current_asset, "repeat")
+		check(g.run.current==next, "preview changed")
+		next = g.run.upcoming
 		seq.append(g.current_asset)
 		await drop(g,0)
 		if g.run.count != i+1:
@@ -97,30 +100,23 @@ func progression(version):
 	g.mouse_controls = true
 	g.start_local_game("infinite")
 	var shapes := {}
-	var late := 0
-	var easy := 0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
-	var recent := []
+	var expected := 0
+	for pool in g.Draw.Groups.data.values():
+		expected += pool.size()
 	for count in [0,10,25,50,100,200,249,250,500]:
 		var flat := 0
 		var furthest := 0.0
 		var nearest := 10.0
 		for trial in 1000:
-			var name := Solo.pick(count,1.0,recent,rng)
-			check(recent.is_empty() or recent.back()!=name,"repeat")
+			var name: String = g.Draw.shape_name(rng,g.run.settings,false)
 			shapes[name]=true
-			recent.append(name)
-			recent=recent.slice(-3)
 			if "slab" in name or name=="Cube":
 				flat += 1
 			var distance := Solo.offset(rng).length()
 			furthest = maxf(furthest,distance)
 			nearest = minf(nearest,distance)
-		if count==0:
-			easy=flat
-		if count==250:
-			late=flat
 		check(furthest<=3.25 and furthest>3.1 and nearest<0.15,"offset range")
 		g.run.count=count
 		g._prepare_current_asset()
@@ -148,7 +144,7 @@ func progression(version):
 				await physics_frame
 			Input.action_release("move_down")
 			check(is_equal_approx(tr.origin.y,piece.position.y),"keyboard bypass")
-	check(shapes.size()==39 and late<easy,"selection")
+	check(shapes.size()==expected,"selection")
 	g._confirm_solo_height(133600)
 	g._confirm_solo_height(133800)
 	check(not g.get_node("GameHUD/Elite").visible,"skip")

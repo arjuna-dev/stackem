@@ -31,6 +31,7 @@ static func restore() -> void:
 	var scroll = config.get_value("player", "scroll", 0)
 	values.scroll = scroll if scroll is int and scroll in [0,1,2] else 0
 	var full = config.get_value("player", "fullscreen", true)
+	values.show_generation = config.get_value("player","show_generation",false) == true
 	values.fullscreen = full if full is bool else true
 
 

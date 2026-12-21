@@ -338,10 +338,37 @@ func score_limits(version: int) -> void:
 	await process_frame
 
 
+func diagnostics(version: int) -> void:
+	var board = Board.instantiate()
+	root.add_child(board)
+	board.run.variant = version
+	board.run.rng.seed = 1337
+	board.start_local_game("infinite")
+	check(board.has_method("_piece_details"), "Missing piece detail logs")
+	check(board.has_method("_check_spawn_health"), "Missing missing-piece recovery")
+	if board.has_method("_piece_details") and board.has_method("_check_spawn_health"):
+		var details: Dictionary = board._piece_details(board.current_stackable)
+		check(details.get("shape","") == board.current_stackable.piece_name, "Logged shape")
+		check(details.has("size") and details.has("dims_m"), "Logged size and dimensions")
+		board.run.count = 3
+		board.awaiting_spawn = true
+		var stale = board.current_stackable
+		board.stackable_objects.erase(stale)
+		stale.queue_free()
+		board.current_stackable = null
+		board._check_spawn_health()
+		board._check_spawn_health()
+		check(not board.awaiting_spawn and is_instance_valid(board.current_stackable), "Missing piece recovery")
+		check(board.current_stackable.asset_loaded and not board.current_stackable.is_dropped, "Recovered piece ready")
+	board.queue_free()
+	await process_frame
+
+
 func run() -> void:
 	var focused := "--focused-loss-hud-camera" in OS.get_cmdline_user_args()
 	for version in [1,2]:
 		await validate(version)
+		await diagnostics(version)
 		await ground_identity(version)
 		await gestures(version)
 		await controls(version)

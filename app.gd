@@ -115,7 +115,7 @@ func _sync_leaderboard() -> void:
 
 
 func _start_local_game() -> void:
-	_start_quick_play("infinite")
+	infinite_menu.configure_generation(_start_quick_play.bind("infinite"))
 
 
 func _start_local_25d_game() -> void:
@@ -175,6 +175,7 @@ func _replace_game(
 	game.mouse_controls = menu.gizmo.button_pressed
 	add_child(game)
 	if mode == "infinite":
+		game.run.settings = infinite_menu.generation.duplicate(true)
 		game.run.variant = infinite_menu.variant
 		game.personal_best = arena.config.get_value("infinite_v%d" % game.run.variant, "best_height_cm", 0)
 		game.stack_settled.connect(func(_count, height):

@@ -18,6 +18,11 @@ const SOLVER := {
 }
 
 # 0 retains the original shared rules and legacy solo saves.
+const Draw = preload("res://scripts/piece_draw.gd")
+var match_seed := 0
+var settings := Draw.OPTIONS.duplicate(true)
+var current := {}
+var upcoming := {}
 var variant := 0
 var spawn_floor := 0.0
 var count := 0
@@ -74,6 +79,8 @@ func apply_physics(piece, settings: Dictionary) -> void:
 func record(piece) -> Dictionary:
 	var entry := physics(piece)
 	entry.piece = "native:" + piece.piece_name
+	if piece.downloaded_model.has_meta("recipe"):
+		entry.recipe = piece.downloaded_model.get_meta("recipe")
 	entry.transform = piece.global_transform
 	entry.origin_y = origin_y
 	if piece.solo_experiment:
@@ -167,7 +174,7 @@ func restore_sleep(game) -> void:
 func restore_body(game, entry: Dictionary) -> void:
 	game.current_asset = entry.piece
 	var piece = game.create_stackable_object(false)
-	piece.set_downloaded_model(game.PieceFactory.create_infinite(entry.piece.trim_prefix("native:")))
+	piece.set_downloaded_model(Draw.Parts.build(entry.recipe) if entry.has("recipe") else game.PieceFactory.create_infinite(entry.piece.trim_prefix("native:")))
 	piece.global_transform = entry.transform
 	piece.sync_manual_transform()
 	if preload("res://scripts/playtest.gd").restricted():

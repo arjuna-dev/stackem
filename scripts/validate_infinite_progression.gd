@@ -19,7 +19,7 @@ func run() -> void:
 				var piece = board.current_stackable
 				var before = board.run.count
 				var axis = board.Faces.preferred_axis(piece)
-				assert((piece.global_basis * axis).angle_to(Vector3.UP) > deg_to_rad(15))
+				assert(is_equal_approx(piece.global_basis.determinant(),1.0))
 				piece.apply_manual_transform(Transform3D(Basis(Quaternion(axis, Vector3.UP)), Vector3.ZERO))
 				board._request_drop()
 				for frame in 600:
@@ -31,6 +31,7 @@ func run() -> void:
 					quit(1)
 					return
 				if before < 2:
+					board.run.current = {}
 					board.current_asset = "native:" + (shape if before == 0 else "Rectangular slab")
 					board.stackable_objects.pop_back().queue_free()
 					board.current_stackable = board.create_stackable_object()
@@ -42,8 +43,7 @@ func run() -> void:
 	print(tested," shapes placed on a cube and supporting a slab")
 	var game = Game.instantiate()
 	root.add_child(game)
-	game.start_local_game("infinite")
-	assert(game.current_asset in ["native:Cube", "native:Rectangular slab", "native:Hexagonal slab", "native:Octagonal slab"])
+	game.start_local_game("infinite",0,0,["native:Cube"],"",true)
 	assert(is_equal_approx(game.current_stackable.angular_damp, game.run.ANGULAR))
 	assert(game._infinite_difficulty() == 0)
 	# A secure base must not protect a misplaced second piece from a loss.
@@ -66,7 +66,7 @@ func run() -> void:
 	root.add_child(game)
 	game.begin_shared([], "native:Cube", true, self, true)
 	assert(is_equal_approx(game.current_stackable.angular_damp, game.run.ANGULAR))
-	assert(game.current_stackable.global_basis.y.angle_to(Vector3.UP) > deg_to_rad(20))
+	assert(game.current_stackable.global_basis.is_equal_approx(game._infinite_spawn_basis()))
 	game.current_stackable.apply_manual_transform(Transform3D(Basis.IDENTITY, game.current_stackable.position))
 	game.current_stackable.commit_drop()
 	for frame in 480:
@@ -79,7 +79,7 @@ func run() -> void:
 	root.add_child(game)
 	game.begin_shared(tower, "native:Rectangular slab", true, self, true)
 	assert(not game.stackable_objects.front().freeze)
-	assert(game.current_stackable.global_basis.y.angle_to(Vector3.UP) > deg_to_rad(20))
+	assert(game.current_stackable.global_basis.is_equal_approx(game._infinite_spawn_basis()))
 	game.current_stackable.apply_manual_transform(Transform3D(Basis.IDENTITY, game.current_stackable.position))
 	game.current_stackable.commit_drop()
 	for frame in 480:

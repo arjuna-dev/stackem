@@ -28,6 +28,7 @@ func run():
 	var game = Game.instantiate()
 	root.add_child(game)
 	game.run.rng.seed = 1337
+	game.run.settings = preload("res://scripts/validate_plate_fixture.gd").settings()
 	game.start_local_game("infinite")
 	for index in 64:
 		await drop(game,0.035 * (index%2))

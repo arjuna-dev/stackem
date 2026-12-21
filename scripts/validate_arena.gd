@@ -102,7 +102,8 @@ func run() -> void:
 		assert(solo.run.variant==version)
 		var first = solo.current_stackable
 		var axis = solo.Faces.preferred_axis(first)
-		first.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.ZERO))
+		var aligned := Basis(Quaternion(axis,Vector3.UP))
+		place_fixture(first,Transform3D(aligned,Vector3.UP*(0.4-first.bottom_offset(aligned))))
 		solo._request_drop()
 		await wait_until(func():return solo.current_stackable != first, "Missing random successor")
 		assert(solo.stats_label.text == "HEIGHT  %.2f m" % (solo.best_height/100.0))
@@ -140,8 +141,17 @@ func run() -> void:
 		a.ready_button.pressed.emit()
 		b.ready_button.pressed.emit()
 		await wait_until(func():return not a.start_button.disabled,"Not ready")
-		a.start_button.pressed.emit()
+		if mode == 0:
+			var options := preload("res://scripts/validate_plate_fixture.gd").settings()
+			menu.Prefs.values.show_generation = true
+			menu.generation = options
+			a.start_button.pressed.emit()
+			press_menu(menu,"Start")
+			menu.Prefs.values.show_generation = false
+		else:
+			a.start_button.pressed.emit()
 		await wait_until(func():return a.phase=="playing" and b.phase=="playing","Start failed")
+		var upcoming = a.game.run.upcoming
 		if mode in [0,3]:
 			if mode == 0:
 				a.game.get_node("GameHUD/PhysicsPanel/Controls/Friction").value = 0.65
@@ -160,10 +170,12 @@ func run() -> void:
 				for index in range(1, 13):
 					var actor = a if a.game.local_turn else b
 					var active = actor.game.current_stackable
-					assert(active.piece_name != actor.game.stackable_objects[-2].piece_name)
+					assert(a.game.run.current == upcoming and b.game.run.current == upcoming)
+					upcoming = a.game.run.upcoming
+					assert(upcoming == b.game.run.upcoming)
 					assert(a.game.current_stackable.global_transform.is_equal_approx(b.game.current_stackable.global_transform))
 					var axis = actor.game.Faces.preferred_axis(active)
-					active.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.ZERO))
+					active.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.UP*(actor.game.best_height/100.0+0.5)))
 					actor.game._request_drop()
 					await wait_until(func():return a.revision==index+1 and b.revision==index+1, "Coop did not advance", 18.0)
 					print("Cooperative turn ", index+1, " settled")

@@ -154,22 +154,34 @@ func run() -> void:
 	for tier in Tiers.data:
 		shapes.append_array(tier.pieces)
 	var picker = Game.instantiate()
+	root.add_child(picker)
+	var expected := RandomNumberGenerator.new()
+	expected.seed = 42
 	picker.run.rng.seed = 42
-	for support in [0.0,0.47,0.56,0.7,1.0]:
-		var recent := []
-		var seen := {}
-		for turn in 1000:
-			var name = picker._pick_infinite_shape(16000,support,recent)
-			check(recent.is_empty() or recent.back()!=name, "Immediate repeat")
-			if support < 0.48:
-				check(name in Tiers.data[0].pieces,"Unsafe recovery")
-			seen[name] = true
-			recent.append(name)
-			recent = recent.slice(-3)
-		print("Support ", support, " unique draws ", seen.size())
-		if support == 1.0:
-			check(seen.size() == shapes.size(), "Some shapes never selected")
+	var expected_current: Dictionary = picker.Draw.draw(expected,picker.run.settings,true)
+	var expected_upcoming: Dictionary = picker.Draw.draw(expected,picker.run.settings,false,picker.Draw.band_of(expected_current,picker.run.settings))
+	for turn in 1000:
+		picker.run.count = turn
+		picker.best_height = turn*500
+		picker._random_shape()
+		check(picker.run.current == expected_current and picker.run.upcoming == expected_upcoming,"Tower changed draw")
+		expected_current = expected_upcoming
+		expected_upcoming = picker.Draw.draw(expected,picker.run.settings,false,picker.Draw.band_of(expected_current,picker.run.settings))
 	picker.free()
+	# An overly large piece must not immediately follow an overly small one.
+	var rule = Game.instantiate()
+	root.add_child(rule)
+	rule.run.variant = 1
+	rule.run.rng.seed = 9001
+	var previous := {}
+	for turn in 2000:
+		rule.run.count = turn
+		rule._random_shape()
+		var current: Dictionary = rule.run.current
+		if not previous.is_empty() and float(previous.size) < 0.8:
+			check(float(current.size) < 2.0, "Very large after overly small")
+		previous = current
+	rule.queue_free()
 	var poses := []
 	for coop in [false,true]:
 		var offsets := 0
@@ -212,7 +224,7 @@ func run() -> void:
 		print("Coop ", coop, " offsets ", offsets,"/128, quadrants ",quadrants.size(),", max ",max_offset)
 		check(offsets >= 50 and offsets <= 100 and quadrants.size()==4 and max_offset<=3.25,"Offset distribution")
 		print("Early/late offset range ",early.min(),"–",early.max()," / ",late.min(),"–",late.max(),", two-axis count ",compound)
-		check(late.max() > early.max() and compound[1] > compound[0], "No progression")
+		check(late.max() > early.max() and compound.min() >= 58, "Offset or rotation distribution")
 		await check_opening(coop)
 		await check_slide(coop)
 		await check_reaction(coop)

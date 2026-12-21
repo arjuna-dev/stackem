@@ -55,7 +55,7 @@ def stage(project, revision):
         require(src.resolve() == src and not Path(name).is_absolute() and ".." not in Path(name).parts
                 and not name.startswith(("backend/", "scripts/validate", "tests/", "."))
                 and (src.suffix in {".gd", ".tscn", ".tres", ".png", ".svg", ".ogg", ".ttf", ".obj"}
-                     or name == "infinite_pieces.json"), "Unapproved dependency: " + name)
+                     or name in {"infinite_pieces.json","architecture_groups.json"}), "Unapproved dependency: " + name)
         dest = project / name
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(src, dest)

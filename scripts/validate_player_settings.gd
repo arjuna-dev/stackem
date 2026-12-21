@@ -76,9 +76,13 @@ func run():
 	body.find_child("orbit",true,false).value = 150
 	body.find_child("pan",true,false).value = 25
 	body.find_child("zoom",true,false).value = 50
+	for toggle in body.find_children("*","CheckBox",true,false):
+		if toggle.text == "Show settings before Infinite":
+			toggle.button_pressed = true
 	Prefs.values.clear()
 	Prefs.restore()
 	check(Prefs.values.orbit == 150 and Prefs.values.music == 0 and Prefs.values.effects == 50 and audio.sfx_players[0].volume_db < -12, "Persistence")
+	check(Prefs.values.show_generation,"Pre-game preference persisted")
 	check(menu.screen_toggle.button_pressed == app.is_fullscreen(), "Fullscreen sync")
 	key(KEY_ESCAPE)
 	check(not paused and app.menu.visible, "Settings back")
@@ -87,11 +91,17 @@ func run():
 		app.arena.config.set_value("infinite_v%d" % version, "best_height_cm", 2200)
 		app.menu.gizmo.set_pressed_no_signal(version == 1)
 		app._start_local_game()
+		if version == 1:
+			check(menu.visible and not app.has_node("Main"),"Settings before countdown")
+			var editor = body.find_children("*","TabContainer",true,false)[0]
+			editor.get_node("Pieces").get_child(1).value = 65
+			press(body,"Start")
 		await process_frame
 		await process_frame
 		var board = app.get_node("Main")
 		while not board.can_process():
 			await process_frame
+		check(is_equal_approx(board._drop_progress(),0.65 if version==1 else 0.0),"Configured or default gap")
 		check(is_instance_valid(board.current_stackable.transform_gizmo) == (version == 1), "Mouse handles follow preference")
 		var hud = board.get_node("GameHUD")
 		var controls = hud.get_node("PhysicsPanel/Controls")

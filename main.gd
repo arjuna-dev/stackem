@@ -17,7 +17,7 @@ var loss_piece: RigidBody3D
 var round_locked := false
 const Solo = preload("res://scripts/solo_infinite.gd")
 const Faces = preload("res://scripts/infinite_faces.gd")
-const INFINITE_TIERS = preload("res://infinite_pieces.json")
+const Draw = preload("res://scripts/piece_draw.gd")
 var infinite_together := false
 const InfiniteTower = preload("res://scripts/infinite_tower.gd")
 var run = InfiniteTower.new()
@@ -88,6 +88,11 @@ var hud_update_elapsed = HUD_UPDATE_INTERVAL
 var cleanup_elapsed = 0.0
 var cached_height_cm = 0
 var game_over = false
+var awaiting_spawn := false
+var spawn_wait_frames := 0
+var spawn_retries := 0
+var spawn_stall_reported := false
+var last_landed_details := {}
 
 var replay := preload("res://scripts/run_replay.gd").new()
 
@@ -174,6 +179,11 @@ func start_local_game(
 ) -> void:
 	_initialize_asset_preloader()
 	game_over = false
+	awaiting_spawn = false
+	spawn_wait_frames = 0
+	spawn_retries = 0
+	spawn_stall_reported = false
+	last_landed_details = {}
 	$GameHUD/ResultPanel.visible = false
 	local_mode = mode
 	mode_25d_enabled = GameModes.is_25d_mode(mode)
@@ -430,27 +440,157 @@ func _advance_to_multiplayer_piece(next_index: int) -> void:
 	_preload_window(asset_index)
 	_prepare_current_asset()
 
-func _random_shape() -> String:
-	var recent := []
-	for piece in stackable_objects.slice(-3):
-		recent.append(piece.piece_name)
-	if run.variant:
-		return "native:" + Solo.pick(run.count, Faces.available(self), recent, run.rng)
-	return "native:" + _pick_infinite_shape(get_tower_height_cm(), Faces.available(self), recent)
+
+func _random_shape(previous_band := -1) -> String:
+	run.current = run.upcoming if not run.upcoming.is_empty() else Draw.draw(run.rng,run.settings,run.count==0,previous_band)
+	var current_band := Draw.band_of(run.current,run.settings)
+	run.upcoming = Draw.draw(run.rng,run.settings,false,current_band)
+	return "native:" + str(run.current.get("shape",""))
 
 
-func _pick_infinite_shape(height: int, support: float, recent: Array) -> String:
-	var choices := []
-	for tier in INFINITE_TIERS.data:
-		if height >= tier.height_cm and support >= tier.support:
-			choices.append_array(tier.pieces)
-	# The first tier is always available. Keep two possible draws even on
-	# narrow supports, and suppress more recent shapes as the pool expands.
-	for i in range(1, mini(3, recent.size()) + 1):
-		if choices.size() <= 2:
-			break
-		choices.erase(recent[-i])
-	return choices[run.rng.randi_range(0, choices.size()-1)]
+func _recipe_details(spec) -> Dictionary:
+	if not spec is Dictionary or spec.is_empty():
+		return {}
+	var details := {"shape":str(spec.get("shape","")), "size":snappedf(float(spec.get("size",0.0)),0.001),
+		"band":Draw.band_of(spec,run.settings), "scale":spec.get("scale",Vector3.ONE),
+		"angle":snappedf(float(spec.get("angle",0.0)),0.1)}
+	return details
+
+
+func _piece_details(piece, extra := {}) -> Dictionary:
+	var details: Dictionary = extra.duplicate(true)
+	if not is_instance_valid(piece):
+		details["shape"] = "missing"
+		return details
+	details["shape"] = piece.piece_name
+	details["asset"] = current_asset
+	details["loaded"] = piece.asset_loaded
+	details["dropped"] = piece.is_dropped
+	details["position"] = piece.global_position
+	var local_bounds: AABB = piece.get_world_bounds(Transform3D.IDENTITY)
+	details["dims_m"] = local_bounds.size
+	if piece.downloaded_model and piece.downloaded_model.has_meta("recipe"):
+		var recipe: Dictionary = piece.downloaded_model.get_meta("recipe")
+		details["size"] = snappedf(float(recipe.get("size",0.0)),0.001)
+		details["band"] = Draw.band_of(recipe,run.settings)
+		details["scale"] = recipe.get("scale",Vector3.ONE)
+		details["angle"] = snappedf(float(recipe.get("angle",0.0)),0.1)
+	return details
+
+
+func debug_piece(event: String, piece, extra := {}) -> void:
+	if not OS.is_debug_build():
+		return
+	var details := _piece_details(piece,extra)
+	print("[Stack'em] Piece ",event," ",details)
+
+
+func _spawn_snapshot() -> Dictionary:
+	return {"variant":run.variant, "count":run.count, "dropped_count":dropped_count,
+		"best_cm":best_height, "current_asset":current_asset, "stack_count":stackable_objects.size(),
+		"current":_piece_details(current_stackable) if is_instance_valid(current_stackable) else {"shape":"missing"},
+		"last_landed":last_landed_details, "current_recipe":_recipe_details(run.current),
+		"upcoming_recipe":_recipe_details(run.upcoming), "awaiting_spawn":awaiting_spawn,
+		"spawn_retries":spawn_retries, "game_over":game_over, "paused":get_tree().paused}
+
+
+func _current_piece_ready() -> bool:
+	return is_instance_valid(current_stackable) and current_stackable.asset_loaded \
+		and not current_stackable.is_dropped and is_instance_valid(current_stackable.downloaded_model) \
+		and current_stackable.global_position.is_finite()
+
+
+func _report_spawn_issue(reason: String) -> void:
+	if spawn_stall_reported:
+		return
+	spawn_stall_reported = true
+	push_error("[Stack'em] Infinite next piece issue: %s | %s" % [reason, _spawn_snapshot()])
+
+
+func _fallback_piece() -> String:
+	var band := Draw.MEDIUM
+	run.current = {"shape":"Cube", "scale":Vector3.ONE, "size":1.0, "angle":0.0,
+		"basis":Draw.orientation(run.rng), "band":band}
+	run.upcoming = {"shape":"Rectangular slab", "scale":Vector3.ONE, "size":1.0, "angle":0.0,
+		"basis":Draw.orientation(run.rng), "band":band}
+	return "native:Cube"
+
+
+func _spawn_next_piece(force_fallback := false) -> void:
+	var previous = current_stackable
+	if is_instance_valid(previous):
+		var old := Callable(previous, "_on_drop_button_pressed")
+		if drop_button.is_connected("pressed", old):
+			drop_button.disconnect("pressed", old)
+	sfx_requested.emit("contact")
+	var previous_asset = current_asset
+	var next_asset = _fallback_piece() if force_fallback else _random_shape()
+	if not next_asset is String or not next_asset.begins_with("native:"):
+		current_asset = previous_asset
+		_report_spawn_issue("draw returned no asset")
+		return
+	current_asset = next_asset
+	var piece = create_stackable_object(false)
+	if not is_instance_valid(piece):
+		_report_spawn_issue("create_stackable_object returned null")
+		return
+	current_stackable = piece
+	_connect_current_stackable()
+	_prepare_current_asset()
+	if not _current_piece_ready():
+		_report_spawn_issue("prepared piece is not ready")
+		return
+	_refresh_solo_piece_name()
+	awaiting_spawn = false
+	spawn_wait_frames = 0
+	spawn_retries = 0
+	spawn_stall_reported = false
+	debug_piece("spawned",current_stackable,{"piece_number":run.count+1, "upcoming":_recipe_details(run.upcoming)})
+	camera.transition_to_target(current_stackable)
+
+
+func _check_spawn_health() -> void:
+	if not run.variant or game_over or network_round or not _is_infinite() or not awaiting_spawn:
+		return
+	spawn_wait_frames += 1
+	if spawn_wait_frames < 2:
+		if OS.is_debug_build():
+			print("[Stack'em] Next piece pending ",_spawn_snapshot())
+		return
+	spawn_wait_frames = 0
+	if spawn_retries >= 2:
+		_report_spawn_issue("next piece still missing after retries")
+		return
+	spawn_retries += 1
+	var snapshot := _spawn_snapshot()
+	if OS.is_debug_build():
+		print("[Stack'em] Recovering next piece attempt ",spawn_retries," ",snapshot)
+	if is_instance_valid(current_stackable) and not current_stackable.is_dropped:
+		stackable_objects.erase(current_stackable)
+		current_stackable.queue_free()
+		current_stackable = null
+	spawn_stall_reported = false
+	_spawn_next_piece(spawn_retries >= 2)
+
+
+func _preview_draw() -> void:
+	if run.upcoming.is_empty():
+		return
+	var old = $GameHUD.get_node_or_null("Upcoming")
+	if old:
+		$GameHUD.remove_child(old)
+		old.queue_free()
+	var panel = preload("res://scripts/upcoming_piece.gd").new()
+	$GameHUD.add_child(panel)
+	panel.show_piece(run.upcoming)
+
+
+func _drop_progress() -> float:
+	return Solo.progress(run.count) if run.settings.drop < 0 else run.settings.drop/100.0
+
+
+func _drop_gap() -> float:
+	return lerpf(Solo.START_GAP,Solo.MAX_GAP,_drop_progress())
 
 
 func _is_infinite() -> bool:
@@ -463,19 +603,10 @@ func _infinite_difficulty() -> float:
 
 
 func _infinite_spawn_basis() -> Basis:
-	var turn: int = run.count
-	var difficulty := _infinite_difficulty()
-	var sign_x := -1.0 if turn % 4 < 2 else 1.0
-	var sign_z := -1.0 if turn % 3 == 0 else 1.0
-	var primary := 30.0 + 3.0 * (turn % 6) + 1.5 * roundf(8 * difficulty)
-	var secondary := 0.0
-	# Keep rotations reachable in whole keyboard increments at 60 or 120 Hz.
-	if turn >= 2 and (turn * 37) % 100 < 22 + 60 * difficulty:
-		secondary = 12.0 + 1.5 * roundf(16 * difficulty)
-	var x := primary if turn % 2 == 0 else secondary
-	var z := secondary if turn % 2 == 0 else primary
-	var tilt := Basis(Vector3.RIGHT, deg_to_rad(sign_x * x)) * Basis(Vector3.BACK, deg_to_rad(sign_z * z))
-	return tilt * Basis(Quaternion(Faces.preferred_axis(current_stackable), Vector3.UP))
+	# Legacy saves and shared fixtures have no stored recipe.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("%d/%s" % [run.count,current_asset]).hash()
+	return Draw.orientation(rng)
 
 
 func secure_settled_layers(count: int) -> void:
@@ -491,9 +622,8 @@ func _infinite_offset(bounds: AABB, difficulty: float) -> Vector3:
 	if run.count > 1 and draw.randf() > lerpf(0.55, 0.68, difficulty):
 		return Vector3.ZERO
 	var direction := draw.randf_range(0, TAU)
-	var support := clampf(Faces.available(self), 0.0, 1.0)
 	var span := maxf(bounds.size.x, bounds.size.z)
-	var reach := lerpf(1.65, 3.25, difficulty) * lerpf(0.8, 1.0, support)
+	var reach := lerpf(1.65, 3.25, difficulty)
 	# Leave room for wide pieces. At 6 m/s even the largest offset
 	# takes just over half a second to correct.
 	var distance := minf(reach, 3.6 - 0.15 * span) * draw.randf_range(0.8, 1.0)
@@ -517,6 +647,7 @@ func _on_object_dropped() -> void:
 			flight_recorder.event("release", current_stackable)
 		_refresh_solo_piece_name()
 		sfx_requested.emit("drop")
+		debug_piece("released",current_stackable,{"piece_number":dropped_count})
 		return
 	if terrain:
 		terrain.busy = true
@@ -609,16 +740,14 @@ func _physics_process(delta: float) -> void:
 	if game_over:
 		return
 	if landed:
-		var old := Callable(current_stackable, "_on_drop_button_pressed")
-		if is_instance_valid(current_stackable) and drop_button.is_connected("pressed", old):
-			drop_button.disconnect("pressed", old)
-		sfx_requested.emit("contact")
-		current_asset = _random_shape()
-		current_stackable = create_stackable_object(false)
-		_connect_current_stackable()
-		_prepare_current_asset()
-		camera.transition_to_target(current_stackable)
-	if not current_stackable.is_dropped:
+		last_landed_details = _piece_details(current_stackable,{"piece_number":run.count, "height_cm":best_height})
+		debug_piece("landed",current_stackable,{"piece_number":run.count, "height_cm":best_height})
+		awaiting_spawn = true
+		spawn_wait_frames = 0
+		spawn_retries = 0
+		spawn_stall_reported = false
+		_spawn_next_piece()
+	if is_instance_valid(current_stackable) and not current_stackable.is_dropped:
 		run.compact_live(self, supported)
 
 
@@ -703,6 +832,8 @@ func _process(delta: float) -> void:
 			return
 	if local_mode == "campaign":
 		return
+	if run.variant and not network_round:
+		_check_spawn_health()
 	if not run.variant and cleanup_elapsed >= CLEANUP_INTERVAL:
 		cleanup_elapsed = 0.0
 		_cleanup_fallen_objects()
@@ -777,6 +908,8 @@ func _preload_window(start_index: int) -> void:
 
 func _native_model() -> Node3D:
 	var shape: String = current_asset.trim_prefix("native:")
+	if _is_infinite() and run.current.get("shape","") == shape:
+		return Draw.Parts.build(run.current)
 	return PieceFactory.create_infinite(shape) if competitive or _is_infinite() or local_mode == "campaign" else PieceFactory.create(shape)
 
 
@@ -787,7 +920,11 @@ func _prepare_current_asset() -> void:
 		current_stackable.set_downloaded_model(_native_model())
 		var spawn = current_stackable.global_transform
 		if _is_infinite():
-			spawn.basis = Solo.orientation(current_stackable, run.rng) if run.variant else _infinite_spawn_basis()
+			if not run.current.is_empty():
+				spawn.basis = run.current.basis
+				_preview_draw()
+			else:
+				spawn.basis = Draw.orientation(run.rng) if run.variant else _infinite_spawn_basis()
 			$GameHUD/PhysicsPanel/Controls/FaceSnap.hide()
 		# A perfectly centred vertical drop can sleep on the narrow edge of a tip.
 		if not _is_infinite() and current_asset.to_lower() in ["native:star prism", "native:hexagrammic prism"]:
@@ -807,15 +944,16 @@ func _prepare_current_asset() -> void:
 					height = maxi(height, ceili((piece.get_world_top_y() + run.origin_y) * 100.0))
 		var bounds: AABB = current_stackable.get_world_bounds(spawn)
 		var clearance := SPAWN_CLEARANCE
-		if run.variant:
-			spawn.origin += Solo.offset(run.rng)
+		if run.variant or (infinite_together and not run.current.is_empty()):
+			if run.variant:
+				spawn.origin += Solo.offset(run.rng)
 			run.spawn_floor = height / 100.0 - run.origin_y
-			spawn.origin.y = run.spawn_floor + Solo.gap(run.count) - current_stackable.bottom_offset(spawn.basis)
+			spawn.origin.y = run.spawn_floor + _drop_gap() - current_stackable.bottom_offset(spawn.basis)
 			var intrusion := KinematicCollision3D.new()
 			# An uncredited moving body can be above the supported stack.
 			# Give each spawn clearance above that local obstruction.
 			if current_stackable.test_move(spawn, Vector3.UP * 0.001, intrusion, 0.001, true):
-				spawn.origin.y = maxf(spawn.origin.y, get_tower_height_cm() / 100.0 - run.origin_y + Solo.gap(run.count) - current_stackable.bottom_offset(spawn.basis))
+				spawn.origin.y = maxf(spawn.origin.y, get_tower_height_cm() / 100.0 - run.origin_y + _drop_gap() - current_stackable.bottom_offset(spawn.basis))
 			current_stackable.global_transform = spawn
 			current_stackable.sync_manual_transform()
 			_apply_active_piece_physics()
@@ -994,13 +1132,13 @@ func _constrain_placement(
 	if competitive:
 		proposed_transform.origin.x = clampf(proposed_transform.origin.x, -17.5, 17.5)
 		proposed_transform.origin.z = clampf(proposed_transform.origin.z, -17.5, 17.5)
-	if stackable.solo_experiment and not stackable.is_dropped:
+	if (stackable.solo_experiment or (infinite_together and not run.current.is_empty())) and not stackable.is_dropped:
 		var current: Transform3D = stackable.global_transform
 		if local_mode == "campaign":
 			proposed_transform = terrain.restrict_pose(current, proposed_transform)
 		if proposed_transform.origin.y >= current.origin.y:
 			return proposed_transform
-		var progress := Solo.progress(run.count)
+		var progress := _drop_progress()
 		if progress >= 1.0:
 			proposed_transform.origin.y = current.origin.y
 			return proposed_transform
@@ -1011,7 +1149,7 @@ func _constrain_placement(
 		var down := Vector3.DOWN * maxf(0.0, current.origin.y + run.origin_y + 8.0)
 		var hit := KinematicCollision3D.new()
 		if stackable.test_move(probe, down, hit, 0.001):
-			var gap: float = terrain.level.clearance if local_mode == "campaign" else lerpf(PLACEMENT_HEIGHT_MARGIN, Solo.gap(run.count), progress)
+			var gap: float = terrain.level.clearance if local_mode == "campaign" else lerpf(PLACEMENT_HEIGHT_MARGIN, _drop_gap(), progress)
 			var floor_y := probe.origin.y + hit.get_travel().y + gap
 			proposed_transform.origin.y = maxf(proposed_transform.origin.y, minf(current.origin.y, floor_y))
 		else:
@@ -1255,11 +1393,15 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 	game_over = true
 	if run.variant:
 		_refresh_solo_piece_name()
-		var details := {"version": run.variant, "reason": reason, "piece_count": run.count}
+		var details := {"version": run.variant, "reason": reason, "piece_count": run.count,
+			"current_asset": current_asset, "last_landed": last_landed_details,
+			"current_recipe": _recipe_details(run.current), "upcoming_recipe": _recipe_details(run.upcoming),
+			"current_piece": _piece_details(current_stackable) if is_instance_valid(current_stackable) else {"shape":"missing"}}
 		if is_instance_valid(piece):
 			details["piece_id"] = piece.get_instance_id()
 			details["shape"] = piece.piece_name
 			details["position"] = piece.global_position
+			details.merge(_piece_details(piece),false)
 		if is_instance_valid(collider):
 			details["collider"] = str(collider.get_path())
 			details["collider_type"] = collider.get_class()
@@ -1267,6 +1409,7 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 		if flight_recorder:
 			flight_recorder.event("loss", piece, details)
 		print("Infinite loss ", details)
+		awaiting_spawn = false
 	drop_hud_button.disabled = true
 	if current_stackable and is_instance_valid(current_stackable):
 		current_stackable.set_input_enabled(false)
@@ -1299,10 +1442,16 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 	round_locked = not active
 	start_button.hide()
 	_apply_mode_camera_and_world()
+	var draw_index := total - tower.size()
 	for body in tower:
 		current_asset = body.piece
 		var placed = create_stackable_object(false)
-		placed.set_downloaded_model(_native_model())
+		if coop and not run.current.is_empty():
+			var previous_band := int(body.get("previous_band",-1))
+			placed.set_downloaded_model(Draw.Parts.build(Draw.shared(body.piece,run.match_seed,draw_index,run.settings,previous_band)))
+			draw_index += 1
+		else:
+			placed.set_downloaded_model(_native_model())
 		placed.global_transform = _dictionary_to_transform(body.pose)
 		if not coop:
 			placed.multiplayer_piece_index = int(body.id)
@@ -1340,6 +1489,8 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 	current_stackable = create_stackable_object()
 	_connect_current_stackable()
 	_prepare_current_asset()
+	if infinite_together and OS.is_debug_build():
+		debug_piece("spawned",current_stackable,{"shared":true, "piece_number":run.count+1, "upcoming":_recipe_details(run.upcoming)})
 	current_stackable.set_input_enabled(active)
 	if not coop:
 		preload("res://scripts/playtest.gd").apply_defaults(current_stackable, Solo.FRICTION)
