@@ -58,6 +58,7 @@ services:
       - ./backend/modules/rooms.lua:/nakama/data/modules/rooms.lua:ro
       - ./backend/modules/leaderboards.lua:/nakama/data/modules/leaderboards.lua:ro
       - ./backend/modules/arena.lua:/nakama/data/modules/arena.lua:ro
+      - ./backend/modules/social.lua:/nakama/data/modules/social.lua:ro
     restart: unless-stopped
 
 volumes:

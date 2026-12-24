@@ -5,6 +5,7 @@ signal offline
 
 const LOCAL := "http://127.0.0.1:7350"
 const CLIENT_KEY := "stackem-local-server-key"
+const OnlineConfig = preload("res://scripts/online_config.gd")
 var player_name := "Player"
 var account_token := ""
 var account_url := ""
@@ -15,6 +16,8 @@ var endpoint := ""
 var match_id := ""
 var queue: Array[Dictionary] = []
 var joining := false
+var public_mode := ""
+var public_retries := 0
 var deadline := 0
 var cid := 0
 var authenticating := false
@@ -34,6 +37,8 @@ func reset() -> void:
 	peer = WebSocketPeer.new()
 	match_id = ""
 	joining = false
+	public_mode = ""
+	public_retries = 0
 	deadline = 0
 	queue.clear()
 	set_process(false)
@@ -49,7 +54,7 @@ func send(url: String, data: Dictionary) -> void:
 	if endpoint != url:
 		reset()
 		endpoint = url
-	if data.action in ["create", "join"]:
+	if data.action in ["create", "join", "public"]:
 		if joining or not match_id.is_empty():
 			return
 		joining = true
@@ -69,7 +74,7 @@ func send(url: String, data: Dictionary) -> void:
 		return
 	var key := OS.get_environment("NAKAMA_SERVER_KEY")
 	if key.is_empty():
-		key = CLIENT_KEY
+		key = OnlineConfig.key_for(endpoint)
 	var headers := ["Content-Type: application/json", "Authorization: Basic " + Marshalls.raw_to_base64((key + ":").to_utf8_buffer())]
 	# Keep guest identities distinct across servers. Never send the saved local secret.
 	var identifier := (endpoint + ":" + device_id).sha256_text()
@@ -108,7 +113,9 @@ func _write(envelope: Dictionary) -> void:
 
 
 func _dispatch(data: Dictionary) -> void:
-	if data.action in ["create","join","score","scores","limits"]:
+	if data.action == "public":
+		public_mode = str(data.mode)
+	if data.action in ["create","join","public","score","scores","limits"]:
 		_write({"rpc":{"id":"stackem_arena","payload":JSON.stringify(data)}})
 	elif data.action == "leave":
 		reset()
@@ -154,10 +161,18 @@ func _handle(packet: Dictionary) -> void:
 		return
 	if event is Dictionary:
 		if event.event == "error" and joining:
+			if not match_id.is_empty() and not public_mode.is_empty() and public_retries < 6:
+				match_id = ""
+				public_retries += 1
+				_write({"rpc":{"id":"stackem_arena","payload":JSON.stringify({"action":"public","mode":public_mode})}})
+				return
 			match_id = ""
 			joining = false
+			public_mode = ""
 		if event.event == "joined":
 			joining = false
+			public_mode = ""
+			public_retries = 0
 		if event.event == "scores" and not event.get("records") is Array:
 			event.records = []
 		received.emit(event)

@@ -75,6 +75,14 @@ func play_lobby_status() -> void:
 	_play_sfx(lobby_status_sfx_path, ui_select_sfx_path, "lobby_status")
 
 
+func play_power() -> void:
+	_play_sfx("", "", "power")
+
+
+func play_milestone() -> void:
+	_play_sfx("", "", "milestone")
+
+
 func _play_music(path: String) -> void:
 	if path.is_empty():
 		return
@@ -122,6 +130,8 @@ func _build_fallback_sfx() -> void:
 		"lobby_status": _tone_stream([620.0, 780.0, 930.0], 0.12, 0.12),
 		"drop": _tone_stream([150.0, 92.0], 0.18, 0.36),
 		"contact": _tone_stream([260.0], 0.055, 0.28),
+		"power": _tone_stream([440.0, 660.0, 880.0], 0.22, 0.20),
+		"milestone": _tone_stream([523.25, 659.25, 783.99, 1046.5], 0.48, 0.22),
 	}
 
 

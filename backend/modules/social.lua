@@ -1,0 +1,153 @@
+local nk = require("nakama")
+local M = {}
+
+local function result(value)
+  value.ok = true
+  return nk.json_encode(value)
+end
+
+local function fail(message)
+  return nk.json_encode({ok=false, error=message})
+end
+
+local function contact(owner, peer)
+  return {collection="stackem_contacts", key=peer, user_id=owner, value={id=peer},
+    permission_read=0, permission_write=0}
+end
+
+-- Remember both players when a match actually starts.
+function M.remember(a, b)
+  if a == b then return end
+  nk.storage_write({contact(a,b), contact(b,a)})
+end
+
+function M.ids(owner)
+  local ids, cursor = {}, nil
+  repeat
+    local objects, next_cursor = nk.storage_list(owner, "stackem_contacts", 100, cursor)
+    for _, object in ipairs(objects or {}) do table.insert(ids, object.key) end
+    cursor = next_cursor
+  until not cursor or cursor == ""
+  return ids
+end
+
+local function is_contact(owner, peer)
+  return #nk.storage_read({{collection="stackem_contacts",key=peer,user_id=owner}}) > 0
+end
+
+local function names(ids)
+  local out = {}
+  for i=1,#ids,100 do
+    local batch = {}
+    for j=i,math.min(i+99,#ids) do table.insert(batch,ids[j]) end
+    for _, user in ipairs(nk.users_get_id(batch) or {}) do
+      out[user.user_id] = user.display_name and user.display_name ~= "" and user.display_name or user.username
+    end
+  end
+  return out
+end
+
+local function social_rpc(ctx, payload)
+  local uid = ctx.user_id
+  if not uid or uid == "" then return fail("Sign in first.") end
+  local ok, req = pcall(nk.json_decode, payload)
+  if not ok or type(req) ~= "table" then return fail("Invalid request.") end
+  if req.action == "profile" then
+    local user = nk.users_get_id({uid})[1]
+    return result({name=user and ((user.display_name and user.display_name ~= "" and user.display_name) or user.username) or ctx.username,
+      username=user and user.username or ctx.username})
+  elseif req.action == "init_name" then
+    local name = req.name
+    if type(name) ~= "string" or #name < 1 or #name > 80 or name:match("[%c]") then
+      return fail("Invalid player name.")
+    end
+    local user = nk.users_get_id({uid})[1]
+    if user and (not user.display_name or user.display_name == "") then
+      nk.account_update_id(uid, nil, nil, name)
+    end
+    return result({})
+  elseif req.action == "rename" then
+    local name = req.name
+    if type(name) ~= "string" or #name < 3 or #name > 18 or not name:match("^[%w_%-]+$") then
+      return fail("Use 3 to 18 letters, numbers, underscores or hyphens.")
+    end
+    local success = pcall(nk.account_update_id, uid, nil, name, name)
+    if not success then return fail("That player name is unavailable.") end
+    return result({name=name,username=name})
+  elseif req.action == "contacts" then
+    local ids = M.ids(uid)
+    local lookup, entries = names(ids), {}
+    for _, id in ipairs(ids) do
+      if lookup[id] then table.insert(entries,{id=id,name=lookup[id]}) end
+    end
+    table.sort(entries,function(a,b) return a.name:lower() < b.name:lower() end)
+    return result({contacts=entries})
+  elseif req.action == "add" then
+    if type(req.username) ~= "string" or #req.username > 128 then return fail("Enter a player name.") end
+    local users = nk.users_get_username({req.username}) or {}
+    if not users[1] or users[1].user_id == uid then return fail("Player not found.") end
+    nk.storage_write({contact(uid,users[1].user_id)})
+    return result({})
+  elseif req.action == "remove" then
+    if type(req.id) ~= "string" then return fail("Invalid contact.") end
+    nk.storage_delete({{collection="stackem_contacts",key=req.id,user_id=uid}})
+    return result({})
+  elseif req.action == "run" then
+    if (req.scope ~= "infinite_v1" and req.scope ~= "infinite_v2") or type(req.id) ~= "string" then
+      return fail("Invalid leaderboard entry.")
+    end
+    local objects = nk.storage_read({{collection="stackem_runs",key=req.scope,user_id=req.id}})
+    local _, records = nk.leaderboard_records_list(req.scope,{req.id},1,"")
+    if not objects[1] or not records or not records[1] or tonumber(records[1].score) ~= objects[1].value.score then
+      return fail("This entry has no saved piece sequence.")
+    end
+    return result({code=objects[1].value.code})
+  elseif req.action == "challenge" then
+    if type(req.id) ~= "string" or not is_contact(uid,req.id) then return fail("Select a contact first.") end
+    if type(req.code) ~= "string" or #req.code > 1000000 or not req.code:match("^STACKEM1:[%w%+/%=]+$") then
+      return fail("Invalid challenge.")
+    end
+    local key = nk.uuid_v4()
+    nk.storage_write({{collection="stackem_challenges",key=key,user_id=req.id,
+      value={code=req.code},permission_read=0,permission_write=0}})
+    nk.notification_send(req.id,"Friend challenge",{kind="challenge",key=key},100,uid,true)
+    return result({})
+  elseif req.action == "inbox" then
+    local entries, cursor = {}, nil
+    repeat
+      local notifications, next_cursor = nk.notifications_list(uid,100,cursor)
+      for _, n in ipairs(notifications or {}) do
+        local content = type(n.content) == "string" and nk.json_decode(n.content) or n.content
+        if n.code == 100 and content and content.kind == "challenge" then
+          table.insert(entries,{id=n.id,sender=n.senderId,created=n.createTime})
+        end
+      end
+      if not notifications or #notifications < 100 or next_cursor == cursor then break end
+      cursor = next_cursor
+    until not cursor or cursor == ""
+    local ids = {}
+    for _, n in ipairs(entries) do if n.sender then table.insert(ids,n.sender) end end
+    local lookup = names(ids)
+    for _, n in ipairs(entries) do n.name = lookup[n.sender] or "Player" end
+    return result({invites=entries})
+  elseif req.action == "accept" or req.action == "dismiss" then
+    if type(req.id) ~= "string" then return fail("Invalid invite.") end
+    local notifications = nk.notifications_get_id({req.id},uid) or {}
+    local n = notifications[1]
+    if not n or n.code ~= 100 or not n.content or n.content.kind ~= "challenge" then return fail("Invite not found.") end
+    local key = n.content.key
+    local code = nil
+    if req.action == "accept" then
+      local objects = nk.storage_read({{collection="stackem_challenges",key=key,user_id=uid}})
+      if not objects[1] then return fail("Challenge is no longer available.") end
+      code = objects[1].value.code
+    end
+    nk.notifications_delete_id({req.id},uid)
+    nk.storage_delete({{collection="stackem_challenges",key=key,user_id=uid}})
+    return result({code=code})
+  end
+  return fail("Unknown action.")
+end
+
+nk.register_rpc(social_rpc,"stackem_social")
+return M

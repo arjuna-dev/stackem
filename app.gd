@@ -16,10 +16,14 @@ var local_mode = GameModes.FREE_STACK
 var campaign_level = 0
 var completed_campaign_levels := {}
 var current_piece_order: Array = []
+var account_signed_in := false
 
 
 var infinite_menu = preload("res://frontend/menu/infinite_menu.gd").new()
+var pending_friend_challenge := {}
 var arena = preload("res://frontend/multiplayer/arena.gd").new()
+var contacts = preload("res://frontend/social/contacts_screen.gd").new()
+var pending_library_piece := ""
 
 
 var quit_prompt: ConfirmationDialog
@@ -77,16 +81,27 @@ func _ready() -> void:
 		_toggle_screen()
 	last_fullscreen = is_fullscreen()
 	add_child(arena)
+	add_child(contacts)
+	contacts.player_name_changed.connect(_set_player_name)
+	contacts.challenge_received.connect(start_friend_challenge)
+	contacts.invite_count_changed.connect(menu.set_invite_count)
+	contacts.sign_in_requested.connect(_account_action)
 	add_child(infinite_menu)
 	menu.settings_requested.connect(infinite_menu.settings)
+	menu.recreate_history_requested.connect(infinite_menu.choose_recreation)
+	menu.challenge_requested.connect(contacts.open_contacts)
+	menu.invites_requested.connect(contacts.open_invites)
+	menu.profile_requested.connect(contacts.open_profile)
 	var version := Label.new()
 	version.text = "v" + str(ProjectSettings.get_setting("application/config/version"))
 	version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu.main_content.add_child(version)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	$LeaderboardPanel.connect_arena(arena)
+	$LeaderboardPanel.challenge_requested.connect(_leaderboard_challenge)
 	menu.get_node("Backdrop/Panel/Content/QuickPlay/Screen").pressed.connect(_toggle_screen)
 	login.continue_requested.connect(_enter_game)
+	menu.account_action_requested.connect(_account_action)
 	menu.try_piece_requested.connect(_try_piece)
 	menu.local_game_requested.connect(infinite_menu.choose)
 	menu.campaign_level_requested.connect(_start_campaign_level)
@@ -103,15 +118,72 @@ func _enter_game(mode: String) -> void:
 	if mode == "authenticated":
 		arena.transport.account_token = login.auth.session.token
 		arena.transport.account_url = login.auth.server_url
-	login.queue_free()
+		contacts.configure(login.auth.server_url, login.auth.session.token)
+		$LeaderboardPanel.client.server_url = login.auth.server_url
+	account_signed_in = mode == "authenticated"
+	menu.set_account(login.auth.account_identity() if account_signed_in else "", account_signed_in)
+	arena.set_player_name(login.auth.account_identity() if account_signed_in else "Guest")
+	if account_signed_in:
+		_load_account_profile(str(login.auth.session.get("google_name", "")))
+		contacts.refresh_invites()
+	login.set_login_visible(false)
 	menu.visible = true
 	var menu_panel = menu.get_node("Backdrop/Panel")
-	menu_panel.visibility_changed.connect(_sync_leaderboard)
+	if not menu_panel.visibility_changed.is_connected(_sync_leaderboard):
+		menu_panel.visibility_changed.connect(_sync_leaderboard)
 	_sync_leaderboard()
+
+
+func _load_account_profile(google_name: String) -> void:
+	var current_token: String = contacts.token
+	if not google_name.is_empty():
+		await contacts.call_social("init_name", {"name":google_name})
+	if current_token == contacts.token:
+		contacts.load_profile()
+
+
+func _account_action() -> void:
+	if account_signed_in:
+		login.auth.clear_session()
+		arena.transport.reset()
+		arena.transport.account_token = ""
+		arena.transport.account_url = ""
+	contacts.configure("", "")
+	contacts.close()
+	menu.set_invite_count(0)
+	account_signed_in = false
+	menu.visible = false
+	_sync_leaderboard()
+	login.reset_for_sign_in()
 
 
 func _sync_leaderboard() -> void:
 	$LeaderboardPanel.visible = menu.get_node("Backdrop/Panel").is_visible_in_tree()
+
+
+func start_friend_challenge(data: Dictionary) -> void:
+	$LeaderboardPanel.drawer.hide()
+	pending_friend_challenge = data.duplicate(true)
+	infinite_menu.variant = int(data.variant)
+	_start_quick_play("infinite")
+
+
+func _set_player_name(name: String) -> void:
+	if not account_signed_in:
+		return
+	login.auth.cache_player_name(name)
+	menu.set_account(name, true)
+	arena.set_player_name(name)
+
+
+func _leaderboard_challenge(scope: String, owner: String, code: String) -> void:
+	if code.is_empty():
+		var result: Dictionary = await contacts.call_social("run", {"scope":scope, "id":owner})
+		if not result.get("ok", false):
+			$LeaderboardPanel.status.text = str(result.get("error", "Could not open this challenge."))
+			return
+		code = str(result.get("code", ""))
+	contacts.open_contacts(code)
 
 
 func _start_local_game() -> void:
@@ -123,7 +195,9 @@ func _start_local_25d_game() -> void:
 
 
 func _try_piece(piece_name: String) -> void:
-	_start_quick_play(GameModes.FREE_STACK, piece_name)
+	pending_library_piece = piece_name
+	infinite_menu.variant = 1
+	_start_quick_play(GameModes.INFINITE)
 
 
 func _start_quick_play(mode: String, first_piece := "") -> void:
@@ -175,8 +249,20 @@ func _replace_game(
 	game.mouse_controls = menu.gizmo.button_pressed
 	add_child(game)
 	if mode == "infinite":
+		game.challenge_friend_requested.connect(contacts.open_contacts)
+		game.undo_requested.connect(_undo_infinite.bind(game))
+		game.recreate_requested.connect(_recreate_drop)
 		game.run.settings = infinite_menu.generation.duplicate(true)
 		game.run.variant = infinite_menu.variant
+		if not pending_library_piece.is_empty():
+			game.library_first_shape = pending_library_piece
+			game.practice_run = true
+			pending_library_piece = ""
+		if not pending_friend_challenge.is_empty():
+			game.run.challenge_pieces = pending_friend_challenge.pieces.duplicate(true)
+			game.run.challenge_height = pending_friend_challenge.height
+			game.practice_run = true
+			pending_friend_challenge = {}
 		game.personal_best = arena.config.get_value("infinite_v%d" % game.run.variant, "best_height_cm", 0)
 		game.stack_settled.connect(func(_count, height):
 			if height >= game.run.CAP_CM:
@@ -211,22 +297,97 @@ func _replace_game(
 			piece_order,
 			str(level.get("name", ""))
 		)
-		game.add_child.call_deferred(preload("res://scripts/start_countdown.gd").new())
 		if is_instance_valid(menu.library):
 			game.call_deferred("set_library_hint")
 	return game
 
 
+func _undo_infinite(game) -> void:
+	if get_node_or_null("Main") != game or not game.undo_ready or game.undo_left <= 0:
+		return
+	var slot: String = game.undo_slot
+	var saved := preload("res://scripts/infinite_save.gd").read(slot)
+	if saved.is_empty():
+		return
+	var undos: int = game.undo_left - 1
+	var swaps: int = game.swaps_left
+	var locks: int = game.lock_left
+	var glue: int = game.glue_left
+	var piece_mark: int = game.reward_piece_mark
+	var height_mark: int = game.reward_height_mark
+	var variant: int = game.run.variant
+	var practice: bool = game.practice_run
+	var root: String = game.diagnostic_root
+	var replacement = _replace_game(false, "infinite")
+	replacement.run.variant = variant
+	replacement.undo_slot = slot
+	replacement.practice_run = practice
+	replacement.diagnostic_root = root
+	if not preload("res://scripts/infinite_save.gd").consume(replacement, slot):
+		push_error("Could not restore undo checkpoint")
+	replacement.undo_left = undos
+	replacement.swaps_left = swaps
+	replacement.lock_left = locks
+	replacement.glue_left = glue
+	replacement.glue_armed = false
+	replacement.reward_piece_mark = maxi(piece_mark, replacement.reward_piece_mark)
+	replacement.reward_height_mark = maxi(height_mark, replacement.reward_height_mark)
+
+
+func _recreate_drop(path: String) -> void:
+	var Save = preload("res://scripts/infinite_save.gd")
+	var data := Save.read(path)
+	if data.is_empty() or data.get("pending", false):
+		push_warning("The selected drop checkpoint could not be read.")
+		return
+	var temp := path.get_base_dir().path_join("practice-%d.run" % OS.get_process_id())
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if not file:
+		push_warning("Could not create the practice checkpoint.")
+		return
+	file.store_buffer(FileAccess.get_file_as_bytes(path))
+	file.close()
+	if Save.read(temp).is_empty():
+		DirAccess.remove_absolute(temp)
+		push_warning("The practice checkpoint could not be verified.")
+		return
+	infinite_menu.close()
+	menu.hide()
+	local_mode = GameModes.INFINITE
+	infinite_menu.variant = int(data.variant)
+	var game = _replace_game(false, GameModes.INFINITE)
+	game.practice_run = true
+	game.diagnostic_root = path.get_base_dir().get_base_dir()
+	game.undo_slot = path.get_base_dir().path_join("practice-undo.run")
+	if not Save.consume(game, temp):
+		push_error("Could not restore the practice checkpoint")
+		return
+	game._show_toast("Practice drop · scores are not submitted", 4.0)
+	audio_manager.play_gameplay_music()
+
+
 func _record_infinite_result(game) -> void:
-	if game.reported_result:
+	if game.reported_result or game.practice_run:
 		return
 	game.reported_result = true
-	arena.record_result("infinite_v%d" % game.run.variant, game.run.count, game.best_height)
+	var scope := "infinite_v%d" % game.run.variant
+	var code := ""
+	if game.run.history_complete:
+		code = preload("res://scripts/friend_challenge.gd").encode(game.run.piece_history, game.best_height, game.run.variant)
+	var details := {"pieces":game.run.count, "elapsed_ms":Time.get_ticks_msec() - game.run_started_msec,
+		"powers":{"swap":3-game.swaps_left, "undo":3-game.undo_left, "lock":1-game.lock_left, "glue":1-game.glue_left},
+		"code":code}
+	arena.record_result(scope, game.run.count, game.best_height, details)
+	var leaderboard = $LeaderboardPanel.client
+	if leaderboard.is_authenticated() and game.best_height > 0:
+		leaderboard.write_score(scope, game.best_height, details)
 
 
 func restart_attempt(game) -> void:
 	if get_node_or_null("Main") != game:
 		return
+	if not game.run.challenge_pieces.is_empty():
+		pending_friend_challenge = {"pieces":game.run.challenge_pieces.duplicate(true), "height":game.run.challenge_height, "variant":game.run.variant}
 	if game.run.variant:
 		_record_infinite_result(game)
 	infinite_menu.close()
@@ -296,6 +457,10 @@ func _play_game_sfx(sound: String) -> void:
 			audio_manager.play_drop()
 		"contact":
 			audio_manager.play_contact()
+		"power":
+			audio_manager.play_power()
+		"milestone":
+			audio_manager.play_milestone()
 
 
 func _play_ui_sfx(sound: String) -> void:

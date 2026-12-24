@@ -16,16 +16,10 @@ func run():
 	await process_frame
 	await process_frame
 	var board = app.get_node("Main")
-	var overlay = board.get_node_or_null("Countdown")
-	if not overlay or board.can_process():
-		push_error("Missing countdown before play")
-		quit(1)
-		return
-	for n in [3,2,1]:
-		assert(overlay.label.text == str(n))
-		assert(not board.can_process())
-		await create_timer(1.0).timeout
-	assert(board.can_process())
+	assert(board.has_method("debug_run_header") and board.has_method("debug_event_line"))
+	assert("GAME START" in board.debug_run_header("infinite", false))
+	assert("PIECE 5" in board.debug_event_line("released", {"piece_number":5, "shape":"cone"}))
+	assert(not board.has_node("Countdown") and board.can_process())
 	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	var prompt = app.get_node_or_null("QuitPrompt")
 	if not prompt or not prompt.visible:
@@ -49,5 +43,5 @@ func run():
 	board._confirm_solo_height(1234)
 	app.queue_free()
 	await process_frame
-	print("Countdown and quit passed")
+	print("Immediate start and quit passed")
 	quit()

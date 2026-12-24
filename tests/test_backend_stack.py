@@ -79,6 +79,35 @@ class BackendStackContractTest(unittest.TestCase):
         self.assertNotIn("defaultkey", nakama_config)
         self.assertNotIn("password", nakama_config.lower())
 
+    def test_production_only_exposes_the_api_on_loopback(self):
+        env = os.environ.copy()
+        for name in ("POSTGRES_PASSWORD", "NAKAMA_SERVER_KEY", "NAKAMA_SESSION_KEY",
+                     "NAKAMA_REFRESH_ENCRYPTION_KEY", "NAKAMA_CONSOLE_PASSWORD",
+                     "NAKAMA_RUNTIME_HTTP_KEY", "NAKAMA_CONSOLE_SIGNING_KEY"):
+            env[name] = "test-value"
+        result = subprocess.run(
+            ["docker", "compose", "-f", str(COMPOSE_FILE), "-f",
+             str(ROOT / "docker-compose.production.yml"), "config", "--format", "json"],
+            cwd=ROOT, env=env, text=True, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        import json
+        ports = json.loads(result.stdout)["services"]["nakama"]["ports"]
+        self.assertEqual(len(ports), 1)
+        self.assertEqual(ports[0]["host_ip"], "127.0.0.1")
+        self.assertEqual(ports[0]["target"], 7350)
+
+    def test_production_google_auth_restricts_accepted_clients(self):
+        config = (ROOT / "backend" / "nakama.production.yml").read_text()
+        self.assertIn("google_auth:", config)
+        self.assertIn("client_ids:", config)
+        self.assertLessEqual(len(config.splitlines()[0].split(":", 1)[1].strip()), 16)
+        self.assertIn("211663738823-t7i9ov0ccickhi5qje41tio36btqq13l.apps.googleusercontent.com", config)
+        self.assertIn("heroiclabs/nakama:3.43.1", (ROOT / "docker-compose.production.yml").read_text())
+        production = (ROOT / "docker-compose.production.yml").read_text()
+        self.assertIn('--runtime.http_key "${NAKAMA_RUNTIME_HTTP_KEY:?required}"', production)
+        self.assertIn('--console.signing_key "${NAKAMA_CONSOLE_SIGNING_KEY:?required}"', production)
+
 
 if __name__ == "__main__":
     unittest.main()

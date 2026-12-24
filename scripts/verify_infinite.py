@@ -20,7 +20,7 @@ now = 0
 package.loaded.nakama = {
   time=function() return now end,
   file_read=function(path) return path == "catalog.txt" and catalog or path=="architecture_groups.json" and groups or tiers end,
-  run_once=noop, register_rpc=noop, storage_delete=noop,
+  run_once=noop, register_rpc=noop, storage_delete=noop, leaderboard_record_write=noop,
   json_encode=identity, json_decode=identity
 }
 dispatcher = {broadcast_message=noop, match_label_update=noop}
@@ -49,11 +49,29 @@ local function run(skip, final)
   now = now+3000
   arena.match_loop({},dispatcher,1,s,{})
   assert(s.phase=="playing" and #s.order==2)
+  assert(s.lock_left==1 and s.glue_left==1 and not s.glue_armed)
   local poses = {}
   for i=1,10001 do
     local p = players[2-i%2]
     local expected = s.order[2]
+    if i == 1 then
+      send(players[2],{action="power",power="glue"})
+      assert(not s.glue_armed and s.glue_left==1)
+    end
+    if i == 2 then
+      send(p,{action="power",power="lock",poses=poses})
+      assert(s.lock_left==0 and s.tower[1].power_locked)
+      send(p,{action="power",power="lock",poses=poses})
+      assert(s.lock_left==0)
+      send(p,{action="power",power="glue"})
+      assert(s.glue_armed and s.glue_left==1)
+    end
     send(p,{action="drop",pose=pose})
+    if i == 2 then
+      assert(s.glue_left==0 and s.active_glue)
+      send(p,{action="power",power="glue"})
+      assert(s.glue_left==0 and not s.glue_armed)
+    end
     assert(s.pending)
     if i <= 40 then table.insert(poses,pose) end
     -- Feed opposite support histories to the two rooms.
@@ -69,6 +87,7 @@ local function run(skip, final)
     local band = (i-1)%5
     send(p,{action="settled",poses=poses,support=support,height=height,origin_y=math.floor(height/3200)*32,band=band})
     assert(s.count == i and s.best == height and #s.tower == math.min(i,40))
+    if i == 2 then assert(s.tower[1].power_locked and s.tower[2].power_locked) end
     assert(s.tower[#s.tower].band == band and s.tower[#s.tower].previous_band == previous_band,"Band propagation")
     assert(s.elite == ((i >= 1337 and not skip) and 1337 or 0))
     if i < 10001 then

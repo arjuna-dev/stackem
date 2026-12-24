@@ -115,6 +115,7 @@ def run_full():
                     timers = pool.submit(check, "timers", ["node", "scripts/test_arena.mjs", "--expiry"],
                                          ["pieces expiry", "height expiry", "Survival 2 passed"], timeout=220)
                     check("protocol", ["node", "scripts/test_arena.mjs"], ["Sprint recovery", "Sky sequence", "Survival 4 passed"])
+                    check("challenge_invites", [sys.executable, "scripts/test_challenges.py"], ["Challenge invites passed"])
                     game("rooms", "arena", ROOM_MARKERS, "--", "--rooms", rendered=True)
                     game("save_resume_and_coop", "arena", ["Both solo buttons", "13 alternating", "Arena integration passed"])
                     timers.result()

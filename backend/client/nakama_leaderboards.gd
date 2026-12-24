@@ -36,6 +36,17 @@ func list_leaderboard(scope := "campaign_global_v1", limit := 25, cursor := "") 
 	)
 
 
+func list_scores(scope: String, view: String) -> Error:
+	return _rpc("list_scores", {"scope":scope, "view":view}, "list")
+
+
+func write_score(scope: String, score: int, details: Dictionary = {}) -> Error:
+	var payload := details.duplicate(true)
+	payload.scope = scope
+	payload.score = score
+	return _rpc("write_score", payload, "write")
+
+
 func is_authenticated() -> bool:
 	return not _session_token().is_empty()
 
@@ -102,4 +113,5 @@ func _on_request_completed(
 		request_failed.emit(str(parsed.get("error", "Leaderboard request was rejected.")))
 		return
 
-	leaderboard_loaded.emit(parsed)
+	if parsed.has("records"):
+		leaderboard_loaded.emit(parsed)

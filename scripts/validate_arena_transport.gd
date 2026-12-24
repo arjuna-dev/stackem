@@ -12,6 +12,11 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	var online_config = load("res://scripts/online_config.gd")
+	assert(online_config != null, "Online builds need a default server configuration")
+	assert(online_config.default_url(false).begins_with("https://"), "Exported builds need a secure public server")
+	assert(online_config.default_url(true) == "http://127.0.0.1:7350", "Editor builds keep the local development server")
+	assert(online_config.key_for(online_config.default_url(false)) != online_config.LOCAL_KEY, "Public and local servers use their own client keys")
 	var client := Client.new()
 	root.add_child(client)
 	var events := []
@@ -36,6 +41,13 @@ func run() -> void:
 	client.joining = true
 	client._handle({"error":{"message":"Room unavailable."}})
 	assert(not client.joining and events.back().event == "error")
+	client.joining = true
+	client._dispatch({"action":"public","mode":"coop"})
+	client._handle({"rpc":{"payload":JSON.stringify({"event":"room","match_id":"B"})}})
+	var sent_before := client.sent.size()
+	client._handle({"error":{"message":"Room unavailable."}})
+	assert(client.joining and client.sent.size() == sent_before + 1, "Public joins retry when a room fills")
+	assert(JSON.parse_string(client.sent.back().rpc.payload).action == "public")
 	client.free()
 	print("Arena transport passed")
 	quit()

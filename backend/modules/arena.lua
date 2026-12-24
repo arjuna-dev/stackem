@@ -1,4 +1,5 @@
 local nk = require("nakama")
+local social = require("social")
 local tiers = nk.json_decode(nk.file_read("infinite_pieces.json"))
 local catalog = {}
 for name in nk.file_read("catalog.txt"):gmatch('"name":%s*"([^"]+)"') do
@@ -7,9 +8,6 @@ end
 assert(#catalog > 0)
 
 local board = "infinite_global_v1"
-nk.run_once(function()
-  nk.leaderboard_create(board, true, "desc", "best", nil, {}, true)
-end)
 
 local function nickname(name)
   if type(name) ~= "string" then return "Player" end
@@ -27,6 +25,30 @@ end
 
 local MIN, MAX = 2, 4
 local modes = {coop=true, survival=true, pieces=true, height=true}
+
+-- Match lists are indexed asynchronously. Keep the current open room in storage
+-- so simultaneous searches agree even before the match appears in that index.
+local function public_room(mode, host)
+  local key = "public_"..mode
+  for _=1,8 do
+    local saved = nk.storage_read({{collection="arena_lobbies",key=key}})[1]
+    if saved and saved.value.id then
+      local match = nk.match_get(saved.value.id)
+      if match and match.label == "stackem_public:"..mode and match.size < MIN then
+        return match.match_id
+      end
+    end
+    local code = nk.uuid_v4():sub(1,8):upper()
+    local id = nk.match_create("arena",{mode=mode,code=code,host=host,capacity=MIN,public=true})
+    nk.storage_write({{collection="arena_codes",key=code,value={id=id},version="*",permission_read=0,permission_write=0}})
+    local written = pcall(nk.storage_write, {{collection="arena_lobbies",key=key,value={id=id},
+      version=saved and saved.version or "*",permission_read=0,permission_write=0}})
+    if written then return id end
+    -- A competing search won the write. Discard this unused room.
+    pcall(nk.match_signal,id,"discard_empty")
+  end
+end
+
 local function arena_rpc(ctx, payload)
   if not ctx.user_id or ctx.user_id == "" then return error_event("Sign in first.") end
   local req = nk.json_decode(payload)
@@ -38,9 +60,13 @@ local function arena_rpc(ctx, payload)
   elseif req.action == "score" and integer(req.height,5999400) and req.height > 0 then
     nk.leaderboard_record_write(board, ctx.user_id, nickname(req.name), req.height, 0, {})
     return nk.json_encode({event="saved",height=req.height})
+  elseif req.action == "public" and modes[req.mode] then
+    local id = public_room(req.mode,ctx.user_id)
+    if not id then return error_event("Public lobby is busy. Please try again.") end
+    return nk.json_encode({event="room",match_id=id})
   elseif req.action == "create" and modes[req.mode] then
     local code = nk.uuid_v4():sub(1,8):upper()
-    local capacity = req.capacity or MAX
+    local capacity = req.capacity or MIN
     if not integer(capacity,MAX) or capacity < MIN then return error_event("Invalid room size.") end
     local id = nk.match_create("arena", {mode=req.mode,code=code,host=ctx.user_id,capacity=capacity})
     nk.storage_write({{collection="arena_codes",key=code,value={id=id},version="*",permission_read=0,permission_write=0}})
@@ -163,7 +189,11 @@ local function update(s,d,msg)
   msg.settled_count, msg.origin_y, msg.elite_at = s.count, s.origin, s.elite
   if s.mode=="coop" and msg.order then msg.seed,msg.generation=s.seed,s.generation end
   msg.countdown = s.countdown
+  if s.mode == "coop" then
+    msg.powers = {lock_left=s.lock_left, glue_left=s.glue_left, glue_armed=s.glue_armed}
+  end
   msg.capacity, msg.can_start = s.capacity, s.phase == "lobby" and not s.starts_at and can_start(s)
+  msg.public = s.public
   send(d,msg)
 end
 
@@ -177,6 +207,22 @@ end
 
 local function finish(s,d,result)
   s.phase,s.result = "finished",result
+  local played_at = nk.time()
+  for _, p in ipairs(s.players) do
+    local score = s.mode == "pieces" and p.best_count or p.peak
+    if s.mode == "coop" then score = s.best end
+    if score and score > 0 then
+      local board = "arena_"..s.mode
+      local _, existing = nk.leaderboard_records_list(board,{p.id},1,"")
+      if not existing or not existing[1] or tonumber(existing[1].score) < score then
+        local metadata = {pieces=s.mode == "coop" and s.count or p.best_count,
+          elapsed_ms=math.max(0,played_at-(s.started or played_at)), played_at=played_at,
+          powers={swap=0,undo=0,lock=s.mode == "coop" and 1-s.lock_left or 0,
+            glue=s.mode == "coop" and 1-s.glue_left or 0}}
+        nk.leaderboard_record_write(board, p.id, p.name, score, 0, metadata)
+      end
+    end
+  end
   update(s,d)
 end
 
@@ -238,6 +284,9 @@ local function begin_play(s,d)
   s.phase = "playing"
   s.started = nk.time()
   d.match_label_update("")
+  for i=1,#s.players do
+    for j=i+1,#s.players do pcall(social.remember,s.players[i].id,s.players[j].id) end
+  end
   if s.race then
     local sprint = s.mode == "pieces"
     for i=1,sprint and 20 or 1 do shape(s,i) end
@@ -358,7 +407,12 @@ end
 
 local function release(s,d,value)
   s.pending,s.deadline = true,nil
-  update(s,d,{drop=value})
+  s.active_glue = s.mode == "coop" and s.glue_armed or false
+  if s.active_glue then
+    s.glue_left = s.glue_left - 1
+    s.glue_armed = false
+  end
+  update(s,d,{drop=value,drop_glue=s.active_glue})
 end
 
 -- Exact sleeping bases are sent alongside quaternions. Do not accept scale,
@@ -479,6 +533,25 @@ local function shared(s,d,p,index,m)
   if s.turn ~= p.id or m.revision ~= s.revision then return end
   if s.mode == "survival" then return standing(s,d,m) end
   if not s.pending then
+    if m.action == "power" and s.mode == "coop" then
+      if m.power == "glue" and s.glue_left > 0 then
+        s.glue_armed = not s.glue_armed
+        return update(s,d)
+      end
+      if m.power == "lock" and s.lock_left > 0 and s.count > 0 and type(m.poses) == "table" and #m.poses == #s.tower then
+        local locked = {}
+        for i, source in ipairs(s.tower) do
+          local value = pose(m.poses[i])
+          if not value then return end
+          locked[i] = {piece=source.piece,pose=value,band=source.band,
+            previous_band=source.previous_band,power_locked=true}
+        end
+        s.tower = locked
+        s.lock_left = s.lock_left - 1
+        return update(s,d,{power_poses=locked})
+      end
+      return update(s,d)
+    end
     if m.action ~= "drop" and m.action ~= "preview" then return end
     local value = pose(m.pose)
     if not value then return end
@@ -501,19 +574,20 @@ local function shared(s,d,p,index,m)
     if i == expected then
       local previous = s.tower[#s.tower]
       tower[i] = {pose=value,piece=s.order[1],band=integer(m.band,4) and m.band or nil,
-        previous_band=previous and previous.band or -1}
+        previous_band=previous and previous.band or -1,power_locked=s.active_glue or false}
     else
       local source = s.tower[i+offset]
       if not source then return end
       local previous = s.tower[i+offset-1]
       tower[i] = {pose=value,piece=source.piece,band=source.band,
-        previous_band=previous and previous.band or -1}
+        previous_band=previous and previous.band or -1,power_locked=source.power_locked or false}
     end
   end
   local origin = m.origin_y or 0
   if origin ~= s.origin and origin ~= s.origin+32 then return end
   s.origin = origin
   s.tower,s.best,s.count = tower,math.max(s.best,m.height),count
+  s.active_glue = false
   if s.best == 133700 and s.elite == 0 then s.elite = count end
   if s.best >= 999900 then
     return finish(s,d,string.format("9,999 m · Tower complete! Team best: %.2f m",s.best/100))
@@ -524,20 +598,24 @@ end
 local arena = {}
 function arena.match_init(_,params)
   local mode = params.mode
-  return {mode=mode,code=params.code,host=params.host,players={},joining={},sessions={},
+  return {mode=mode,code=params.code,host=params.host,public=params.public or false,players={},joining={},sessions={},
           phase="lobby",turn="",seconds=0,revision=0,best=0,result="",count=0,origin=0,
           capacity=params.capacity,boards={},seed=math.random(1000000000),
-          elite=0,order={},tower={},race=mode=="pieces" or mode=="height"}, 15, "stackem:" .. params.code
+          elite=0,order={},tower={},lock_left=1,glue_left=1,glue_armed=false,active_glue=false,
+          race=mode=="pieces" or mode=="height"}, 15, params.public and ("stackem_public:"..mode) or ("stackem:" .. params.code)
 end
 
 function arena.match_join_attempt(_,d,t,s,p,metadata)
   local reserved = #s.players
   for _ in pairs(s.joining) do reserved = reserved+1 end
   if s.phase ~= "lobby" or s.starts_at or reserved >= s.capacity or s.sessions[p.user_id] or s.joining[p.user_id]
-      or (#s.players == 0 and p.user_id ~= s.host) then
+      or (not s.public and #s.players == 0 and p.user_id ~= s.host) then
     return s,false,"Room unavailable."
   end
-  s.joining[p.user_id] = {name=nickname(metadata and metadata.name),sid=p.session_id}
+  local user = nk.users_get_id({p.user_id})[1]
+  local name = user and user.display_name and user.display_name ~= "" and user.display_name
+    or nickname(metadata and metadata.name or "Guest")
+  s.joining[p.user_id] = {name=name,sid=p.session_id}
   return s,true
 end
 
@@ -547,10 +625,14 @@ function arena.match_join(_,d,t,s,presences)
     if entry and entry.sid == p.session_id then
       s.sessions[p.user_id] = p.session_id
       table.insert(s.players,{id=p.user_id,name=entry.name,lives=s.race and 3 or 1,
-        ready=false,count=0,height=0,best_count=0,peak=0,seq=0,fallen=0})
+        ready=s.public,count=0,height=0,best_count=0,peak=0,seq=0,fallen=0})
       s.joining[p.user_id] = nil
       send(d,{event="joined",id=p.user_id,code=s.code,mode=s.mode},{p})
     end
+  end
+  if s.public and #s.players >= s.capacity and not s.starts_at then
+    s.starts_at,s.countdown,s.starter = nk.time()+3000,3,s.players[1].id
+    d.match_label_update("")
   end
   update(s,d)
   return s
@@ -576,6 +658,9 @@ function arena.match_leave(_,d,t,s,presences)
     end
   end
   if not next(s.sessions) then clear_code(s) return nil end
+  if s.public and s.phase == "lobby" and #s.players < s.capacity then
+    d.match_label_update("stackem_public:"..s.mode)
+  end
   if s.phase == "finished" then return s end
   local active = alive(s)
   if s.phase == "playing" and s.mode == "survival" and #active == 1 then
@@ -647,5 +732,11 @@ function arena.match_loop(_,d,t,s,messages)
 end
 
 function arena.match_terminate(_,d,t,s) clear_code(s) return s end
-function arena.match_signal(_,d,t,s) return s,"" end
+function arena.match_signal(_,d,t,s,data)
+  if data == "discard_empty" and not next(s.sessions) and not next(s.joining) then
+    clear_code(s)
+    return nil,""
+  end
+  return s,""
+end
 return arena

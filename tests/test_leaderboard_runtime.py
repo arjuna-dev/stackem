@@ -60,8 +60,16 @@ class LeaderboardRuntimeContractTest(unittest.TestCase):
         self.assertIn('default_scope = "campaign_global_v1"', client)
         self.assertIn("func list_leaderboard", client)
         self.assertIn('scope != "campaign_global_v1"', client)
-        self.assertIn('"infinite"', panel_script)
-        self.assertIn('arena.send({"action":"scores"})', panel_script)
+        self.assertIn('"infinite_v1"', panel_script)
+        for view in ["Personal", "World", "Friends"]:
+            self.assertIn(view, panel_script)
+        self.assertIn('client.list_scores', panel_script)
+        self.assertIn('arena.config.get_value', panel_script)
+        self.assertIn('require("social").ids(context.user_id)', RUNTIME.read_text())
+        for field in ["pieces", "elapsed_ms", "powers", "played_at"]:
+            self.assertIn(field, RUNTIME.read_text())
+        self.assertIn("Challenge a friend with these pieces", panel_script)
+        self.assertIn('anchor_bottom = 1.0', panel)
         self.assertIn('FREE_STACK_25D = "free_stack_25d"', modes)
         self.assertIn('"leaderboard_scope": "local_25d_stack"', modes)
         self.assertIn('[node name="Scope" type="OptionButton"', panel)

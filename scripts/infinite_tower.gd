@@ -23,6 +23,10 @@ var match_seed := 0
 var settings := Draw.OPTIONS.duplicate(true)
 var current := {}
 var upcoming := {}
+var piece_history := []
+var history_complete := true
+var challenge_pieces := []
+var challenge_height := 0
 var variant := 0
 var spawn_floor := 0.0
 var count := 0
@@ -90,6 +94,8 @@ func record(piece) -> Dictionary:
 		entry.fixed = piece.freeze
 		entry.foundation = piece.foundation
 		entry.credited = piece.credited
+		entry.power_locked = piece.has_meta("power_locked")
+		entry.glue_pending = piece.has_meta("glue_pending")
 	return entry
 
 
@@ -127,7 +133,7 @@ func settle(game, total: int) -> void:
 		# stack back toward the release pose. Retire in place instead.
 		if variant == 1 and i < fixed:
 			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
-		piece.freeze = i < fixed
+		piece.freeze = i < fixed or piece.has_meta("power_locked")
 		if piece.freeze:
 			game.anchored_top = maxf(game.anchored_top, piece.get_world_top_y())
 		if shift:
@@ -187,6 +193,12 @@ func restore_body(game, entry: Dictionary) -> void:
 		if variant == 1 and entry.get("fixed", false):
 			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		piece.freeze = entry.get("fixed", false)
+		if entry.get("power_locked", false):
+			piece.set_meta("power_locked", true)
+			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+			piece.freeze = true
+		if entry.get("glue_pending", false):
+			piece.set_meta("glue_pending", true)
 		piece.foundation = entry.get("foundation", game.stackable_objects.size() == 1 and archived.is_empty())
 		piece.credited = entry.get("credited", true)
 		piece.linear_velocity = entry.get("linear_velocity", Vector3.ZERO)
@@ -199,6 +211,6 @@ func restore_body(game, entry: Dictionary) -> void:
 func settled(game) -> bool:
 	for i in range(game.anchored_count, game.stackable_objects.size()):
 		var piece = game.stackable_objects[i]
-		if piece.is_dropped and not piece.sleeping:
+		if piece.is_dropped and not piece.freeze and not piece.sleeping:
 			return false
 	return true

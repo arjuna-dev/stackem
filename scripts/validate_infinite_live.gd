@@ -9,7 +9,7 @@ class MemoryArena extends "res://frontend/multiplayer/arena.gd":
 	func _ready() -> void:
 		set_process_unhandled_input(false)
 
-	func record_result(scope: String, _count: int, height: int) -> void:
+	func record_result(scope: String, _count: int, height: int, _details: Dictionary = {}) -> void:
 		config.set_value(scope, "last_height_cm", height)
 
 
@@ -94,6 +94,13 @@ func validate(version: int) -> void:
 	# Deliberate recovery below the original landing height using the held body.
 	held = board.current_stackable
 	dropped = board.stackable_objects[1]
+	# The random successor can be taller than the entire original tower.
+	# Use a known flat catcher so this test exercises recovery, not a
+	# deliberate intersection with the ground.
+	var catcher := {"shape":"Rectangular slab", "scale":Vector3.ONE,
+		"size":1.0, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
+	held.set_downloaded_model(board.Draw.Parts.build(catcher))
+	held.set_piece_identity(catcher.shape)
 	pose(held, Basis.IDENTITY, Vector3(6, 1.9, 0))
 	pose(dropped, Basis.IDENTITY, Vector3(6, 5.7, 0))
 	await frames(180)
@@ -132,14 +139,56 @@ func validate(version: int) -> void:
 	print("Infinite V",version," live contact, moving saves, catch, loss and peak checks complete")
 
 
+func unreported_support() -> void:
+	var board = start(1)
+	await contact(board, Vector3(0, 2, 0))
+	var foundation = board.stackable_objects.front()
+	var original: Transform3D = foundation.global_transform
+	foundation.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	foundation.freeze = true
+	foundation.max_contacts_reported = 0
+	assert(foundation.global_transform.is_equal_approx(original), "Freezing the support changed its pose")
+	var piece = board.current_stackable
+	# Simulate a body whose contact monitor cannot report its support.
+	piece.max_contacts_reported = 0
+	pose(piece, Basis.IDENTITY, Vector3(0, 5, 0))
+	board._request_drop()
+	await frames(360)
+	check(not board.game_over and board.run.count == 2 and board.current_stackable != piece,
+		"Unreported physical support stalled the next piece")
+	board.queue_free()
+	await process_frame
+
+
+func stalled_release() -> void:
+	var board = start(1)
+	await contact(board, Vector3(0, 2, 0))
+	var piece = board.current_stackable
+	pose(piece, Basis.IDENTITY, Vector3(10, 8, 0))
+	board._request_drop()
+	# Emulate a body that stops moving in midair without becoming supported.
+	for i in 720:
+		await physics_frame
+		if board.game_over:
+			break
+		piece.linear_velocity = Vector3.ZERO
+		piece.angular_velocity = Vector3.ZERO
+		pose(piece, Basis.IDENTITY, Vector3(10, 8, 0))
+	check(board.game_over and board.run.count == 1, "Stalled uncredited release never resolved")
+	board.queue_free()
+	await process_frame
+
+
 func ground_identity(version: int) -> void:
 	var board = start(version)
 	await contact(board, Vector3(0, 2, 0))
 	if version == 1:
+		board.stackable_objects.front().freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		board.stackable_objects.front().freeze = true
 		var upper = board.current_stackable
 		await contact(board, Vector3(0, 4.5, 0))
 		check(not board.game_over and board.run.count == 2, "Locked support caused a ground loss")
+		upper.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		upper.freeze = true
 	var count: int = board.run.count
 	# A second static collider with the legacy tag is still not the board floor.
@@ -261,6 +310,7 @@ func controls(version: int) -> void:
 
 func movement(version: int) -> void:
 	var board = start(version)
+	board.placement_checks_enabled = false
 	await contact(board, Vector3(0,2,0))
 	var upper = board.current_stackable
 	await contact(board, Vector3(0.7,4.6,0))
@@ -365,6 +415,8 @@ func diagnostics(version: int) -> void:
 
 
 func run() -> void:
+	await unreported_support()
+	await stalled_release()
 	var focused := "--focused-loss-hud-camera" in OS.get_cmdline_user_args()
 	for version in [1,2]:
 		await validate(version)

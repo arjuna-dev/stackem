@@ -1,6 +1,7 @@
 extends RigidBody3D
 
 signal dropped
+signal before_drop
 signal drop_requested
 signal drop_blocked(message: String)
 signal first_contact
@@ -107,7 +108,12 @@ func set_downloaded_model(model: Node) -> void:
 		drop_blocked.emit("This piece could not be created.")
 		return
 	if downloaded_model and downloaded_model.is_inside_tree():
+		remove_child(downloaded_model)
 		downloaded_model.queue_free()
+	for child in get_children():
+		if child is CollisionShape3D and child != placeholder_collision:
+			remove_child(child)
+			child.queue_free()
 	downloaded_model = model
 	downloaded_model.name = "DownloadedModel"
 	add_child(downloaded_model)
@@ -363,6 +369,10 @@ func bottom_offset(orientation: Basis) -> float:
 		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
 			for point in part.shape.points:
 				low = minf(low, (orientation * (part.transform * point)).y)
+	if not is_finite(low):
+		# Some collision shapes have no convex point list.
+		for i in 8:
+			low = minf(low, (orientation * cached_local_collision_bounds.get_endpoint(i)).y)
 	return low
 
 
@@ -461,9 +471,15 @@ func _sweep_held(target: Transform3D, push := true) -> Transform3D:
 		if test_move(pose, travel, hit, 0.001):
 			if push:
 				_push_contact(hit.get_collider(), hit.get_normal(), hit.get_position(), travel)
-			pose.origin += travel * clampf(hit.get_travel().dot(travel) / travel.length_squared(), 0.0, 1.0)
+			var moved := pose.translated(travel * clampf(hit.get_travel().dot(travel) / travel.length_squared(), 0.0, 1.0))
+			if not live_infinite or _rotation_contact(moved).is_empty():
+				pose = moved
 		else:
-			pose.origin += travel
+			var moved := pose.translated(travel)
+			# The sweep can miss an overlap with a compound body. Test the
+			# destination using the actual collision shapes as well.
+			if not live_infinite or _rotation_contact(moved).is_empty():
+				pose = moved
 	var from := pose.basis.get_rotation_quaternion()
 	var to := target.basis.get_rotation_quaternion()
 	var angle := from.angle_to(to)
@@ -487,7 +503,7 @@ func _sweep_held(target: Transform3D, push := true) -> Transform3D:
 
 func _rotation_contact(pose: Transform3D) -> Dictionary:
 	for part in get_children():
-		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
+		if part is CollisionShape3D and not part.disabled and (part.shape is ConvexPolygonShape3D or part.shape is SphereShape3D):
 			var query := PhysicsShapeQueryParameters3D.new()
 			query.shape = part.shape
 			query.collision_mask = rotation_collision_mask
@@ -646,6 +662,14 @@ func _on_drop_button_pressed():
 	if not asset_loaded:
 		drop_blocked.emit("The next piece is still loading.")
 		return
+	if live_infinite:
+		var hit := KinematicCollision3D.new()
+		if test_move(global_transform, Vector3.ZERO, hit, 0.001, true) and hit.get_depth() > 0.025:
+			var blocker: Object = hit.get_collider()
+			print("[Stack'em] Drop blocked by overlapping collision ", piece_name, " depth=", hit.get_depth(), " position=", global_position,
+				" blocker=", blocker, " blocker_position=", blocker.global_position if blocker is Node3D else null)
+			drop_blocked.emit("Piece overlaps another surface. Raise it or move it clear.")
+			return
 	if multiplayer_authority:
 		emit_signal("drop_requested")
 		return
@@ -654,6 +678,7 @@ func _on_drop_button_pressed():
 func commit_drop():
 	if is_dropped:
 		return
+	before_drop.emit()
 	is_dropped = true
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO

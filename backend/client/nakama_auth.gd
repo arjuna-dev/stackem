@@ -7,15 +7,32 @@ signal session_cleared
 
 const SESSION_PATH = "user://nakama_session.json"
 const SUPPORTED_PROVIDERS = ["google", "steam"]
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 @export var server_url = "http://127.0.0.1:7350"
 @export var server_key = "stackem-local-server-key"
 
 var session: Dictionary = {}
 var _request: HTTPRequest
+var _pending_identity := ""
+var _pending_google_name := ""
 
 
 func _ready() -> void:
+	server_url = OnlineConfig.default_url(OS.has_feature("editor"))
+	var config := ConfigFile.new()
+	config.load("user://arena.cfg")
+	if OnlineConfig.migrate_saved_server(config, OS.has_feature("editor")):
+		config.save("user://arena.cfg")
+	if config.has_section_key("user", "nakama_url"):
+		server_url = str(config.get_value("user", "nakama_url", server_url)).strip_edges().trim_suffix("/")
+	var configured_url := OS.get_environment("STACKEM_URL").strip_edges()
+	if not configured_url.is_empty():
+		server_url = configured_url.trim_suffix("/")
+	server_key = OnlineConfig.key_for(server_url)
+	var configured_key := OS.get_environment("NAKAMA_SERVER_KEY")
+	if not configured_key.is_empty():
+		server_key = configured_key
 	_request = HTTPRequest.new()
 	add_child(_request)
 	_request.request_completed.connect(_on_request_completed)
@@ -41,6 +58,8 @@ func authenticate(provider: String, token: String, username: String = "") -> Err
 		authentication_failed.emit("Authentication service is not ready")
 		return ERR_UNCONFIGURED
 
+	_pending_identity = identity_from_google_token(token) if provider == "google" else ""
+	_pending_google_name = google_name_from_token(token) if provider == "google" else ""
 	var headers = [
 		get_authorization_header(),
 		"Content-Type: application/json",
@@ -81,7 +100,12 @@ func get_authorization_header() -> String:
 func is_authenticated() -> bool:
 	if session.is_empty() or not session.has("token"):
 		return false
-	return _jwt_expiry(session.token) > Time.get_unix_time_from_system()
+	return session_matches_server(session) and _jwt_expiry(session.token) > Time.get_unix_time_from_system()
+
+
+func session_matches_server(saved: Dictionary) -> bool:
+	var issuer := str(saved.get("server_url", "")).strip_edges().trim_suffix("/")
+	return not issuer.is_empty() and issuer == server_url.strip_edges().trim_suffix("/")
 
 
 func clear_session() -> void:
@@ -140,6 +164,13 @@ func _on_request_completed(
 		return
 
 	session = response
+	if not _pending_identity.is_empty():
+		session["account_identity"] = _pending_identity
+	if not _pending_google_name.is_empty():
+		session["google_name"] = _pending_google_name
+	_pending_identity = ""
+	_pending_google_name = ""
+	session["server_url"] = server_url.trim_suffix("/")
 	_save_session()
 	authentication_succeeded.emit(session)
 
@@ -160,3 +191,36 @@ func _normalize_base64(value: String) -> String:
 	while normalized.length() % 4 != 0:
 		normalized += "="
 	return normalized
+
+
+func identity_from_google_token(token: String) -> String:
+	var parts := token.split(".")
+	if parts.size() != 3:
+		return ""
+	var data = JSON.parse_string(Marshalls.base64_to_utf8(_normalize_base64(parts[1])))
+	if data is Dictionary:
+		return str(data.get("email", data.get("name", ""))).strip_edges()
+	return ""
+
+
+func google_name_from_token(token: String) -> String:
+	var parts := token.split(".")
+	if parts.size() != 3:
+		return ""
+	var data = JSON.parse_string(Marshalls.base64_to_utf8(_normalize_base64(parts[1])))
+	if data is Dictionary:
+		return str(data.get("name", "")).strip_edges()
+	return ""
+
+
+func account_identity() -> String:
+	var name := str(session.get("player_name", session.get("google_name", ""))).strip_edges()
+	return name if not name.is_empty() and not name.contains("@") else "Player"
+
+
+func cache_player_name(name: String) -> void:
+	if session.is_empty() or name.is_empty() or name.contains("@"):
+		return
+	if session.get("player_name", "") != name:
+		session["player_name"] = name
+		_save_session()

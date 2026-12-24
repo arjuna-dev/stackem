@@ -107,11 +107,11 @@ visible = false
 
 [node name="Gizmo" type="CheckBox" parent="Backdrop/Panel/Content/Options"]
 layout_mode = 2
-text = "Mouse rotation rings"
+text = "Show mouse rotation handles"
 
 [node name="Info" type="Label" parent="Backdrop/Panel/Content/Options"]
 layout_mode = 2
-text = "Trackpad camera controls stay active in both settings."
+text = "Drag the rings to rotate the piece. Camera gestures work either way."
 
 [node name="ModeScroll" type="ScrollContainer" parent="Backdrop/Panel/Content"]
 layout_mode = 2

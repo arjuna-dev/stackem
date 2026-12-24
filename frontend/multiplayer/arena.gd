@@ -7,6 +7,7 @@ const Style = preload("res://frontend/menu/stackem_theme.gd")
 const PROFILE = "user://arena.cfg"
 
 const Transport = preload("res://frontend/multiplayer/nakama_arena.gd")
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 var app
 var transport: Transport
@@ -15,11 +16,14 @@ var endpoint: LineEdit
 var check_button: Button
 var probe: HTTPRequest
 var nickname: LineEdit
+var player_name := "Guest"
 var code: LineEdit
 var panel: PanelContainer
 var lobby: Label
+var lobby_name: Label
 var heading: Label
 var host_button: Button
+var public_button: Button
 var join_button: Button
 var start_button: Button
 var ready_button: Button
@@ -40,6 +44,11 @@ var recording
 var order := []
 var retry_at := 0
 var background: Control
+var play_again: Button
+var result_home: Button
+var coop_reward_piece_mark := 0
+var coop_reward_height_mark := 0
+var match_started_msec := 0
 
 
 func _start_match() -> void:
@@ -70,7 +79,7 @@ func _ready() -> void:
 	add_child(background)
 	background.hide()
 	panel = PanelContainer.new()
-	panel.visibility_changed.connect(func(): background.visible = panel.visible)
+	panel.visibility_changed.connect(func(): background.visible = panel.visible and phase != "finished")
 	panel.theme = Style.create()
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -81,16 +90,38 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 16)
 	panel.add_child(body)
 	heading = _label(body, "Multiplayer", 34)
+	var identity_row := HBoxContainer.new()
+	body.add_child(identity_row)
+	_label(identity_row, "Playing as", 18)
+	lobby_name = _label(identity_row, player_name, 24)
+	var bold := FontVariation.new()
+	bold.base_font = Style.FONT
+	bold.variation_embolden = 0.8
+	lobby_name.add_theme_font_override("font", bold)
+	play_again = Button.new()
+	play_again.text = "Play again"
+	play_again.hide()
+	play_again.pressed.connect(_play_again)
+	body.add_child(play_again)
+	var home := Button.new()
+	result_home = home
+	home.text = "Main menu"
+	home.hide()
+	home.name = "ResultHome"
+	home.pressed.connect(leave)
+	body.add_child(home)
+	panel.visibility_changed.connect(func(): home.visible = panel.visible and phase == "finished")
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lobby = _label(body, "", 18)
 	lobby.custom_minimum_size.y = 100
 	lobby.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var settings = app.menu.main_content.get_node("Options")
-	_label(settings, "Player name", 15)
-	nickname = _field(settings, "Player name", config.get_value("user", "name", "Player" + str(config.get_value("user","token")).left(4)))
+	_label(settings, "Player name is set in your profile.", 15)
+	nickname = _field(settings, "Player name", player_name)
+	nickname.hide()
 	nickname.max_length = 18
 	_label(settings, "Room and leaderboard server", 15)
-	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", Transport.LOCAL))
+	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", OnlineConfig.default_url(OS.has_feature("editor"))))
 	check_button = _button(settings, "Test connection", _check_connection)
 	probe = HTTPRequest.new()
 	probe.timeout = 5
@@ -107,6 +138,11 @@ func _ready() -> void:
 	capacity = OptionButton.new()
 	body.add_child(capacity)
 	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode, "capacity":capacity.get_selected_id()}))
+	public_button = _button(body, "Find public game", func():
+		lobby.text = "Finding an open game..."
+		send({"action":"public", "mode":mode})
+	)
+	public_button.theme_type_variation = &"PrimaryButton"
 	code = _field(body, "Enter a friend's room code", "")
 	code.max_length = 8
 	join_button = _button(body, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
@@ -187,15 +223,27 @@ func _url() -> String:
 	return endpoint.text.strip_edges()
 
 
+func _play_again() -> void:
+	var index := Modes.online_mode_ids().find(mode)
+	leave()
+	if index >= 0:
+		app._open_online_mode(index)
+
+
 func open(index: int) -> void:
+	play_again.hide()
+	result_home.hide()
+	coop_reward_piece_mark = 0
+	coop_reward_height_mark = 0
 	mode = Modes.online_mode_id(index)
 	heading.text = Modes.online_mode_name(index)
-	lobby.text = Modes.ONLINE_MODES[index].description + "\nPlaying as " + nickname.text + ". Change your name or server in Settings."
+	lobby.text = Modes.ONLINE_MODES[index].description + "\nFind a public game or create a private room."
 	panel.show()
 	code.text = ""
 	code.show()
 	join_button.show()
 	host_button.show()
+	public_button.show()
 	start_button.hide()
 	ready_button.hide()
 	capacity.show()
@@ -230,7 +278,23 @@ func send(data: Dictionary) -> void:
 	transport.send(_url(), data)
 
 
-func record_result(scope: String, count: int, height: int) -> void:
+func set_player_name(name: String) -> void:
+	player_name = name
+	if is_instance_valid(nickname):
+		nickname.text = name
+	if is_instance_valid(lobby_name):
+		lobby_name.text = name
+
+
+func record_result(scope: String, count: int, height: int, details: Dictionary = {}) -> void:
+	var history: Array = config.get_value(scope, "history", [])
+	var entry := details.duplicate(true)
+	entry.merge({"count":count, "score":height, "date":Time.get_datetime_string_from_system()}, true)
+	history.append(entry)
+	history.sort_custom(func(a, b): return int(a.score) > int(b.score))
+	if history.size() > 100:
+		history.resize(100)
+	config.set_value(scope, "history", history)
 	config.set_value(scope, "last_count", count)
 	config.set_value(scope, "last_height_cm", height)
 	config.set_value(scope, "best_height_cm", maxi(height, config.get_value(scope, "best_height_cm", 0)))
@@ -269,6 +333,7 @@ func _offline() -> void:
 		ready_button.hide()
 		capacity.show()
 		host_button.show()
+		public_button.show()
 		code.show()
 		join_button.show()
 		start_button.hide()
@@ -297,7 +362,8 @@ func _receive(data: Dictionary) -> void:
 			capacity.clear()
 			for n in range(int(data.minimum),int(data.maximum)+1):
 				capacity.add_item("Capacity · %d players" % n,n)
-			capacity.select(capacity.item_count-1)
+			if capacity.item_count > 0:
+				capacity.select(0)
 			host_button.disabled = false
 		"motion":
 			if phase == "playing" and is_instance_valid(game) and game.competitive and data.owner != pid:
@@ -322,6 +388,7 @@ func _receive(data: Dictionary) -> void:
 			mode = data.mode
 			phase = "lobby"
 			host_button.hide()
+			public_button.hide()
 			capacity.hide()
 			join_button.hide()
 			code.hide()
@@ -338,6 +405,8 @@ func _state(data: Dictionary) -> void:
 		if int(data.revision) < revision or (data.has("tower") and int(data.revision) == revision):
 			return
 	responsible = data.get("responsible","")
+	if phase != "playing" and data.phase == "playing":
+		match_started_msec = Time.get_ticks_msec()
 	phase = data.phase
 	var names = PackedStringArray()
 	var me = {}
@@ -359,9 +428,11 @@ func _state(data: Dictionary) -> void:
 		ready_button.disabled = countdown > 0
 		start_button.visible = data.players[0].id == pid
 		start_button.disabled = not data.can_start
-		ready_button.show()
+		ready_button.visible = not data.get("public", false)
+		if data.get("public", false):
+			start_button.hide()
 		ready_button.text = "Unready" if me.ready else "Ready"
-		lobby.text = "%d / %d connected  ·  Share the room code with friends.\n" % [names.size(),data.capacity] + "\n".join(names)
+		lobby.text = ("%d / %d connected · Starting when full.\n" if data.get("public", false) else "%d / %d connected · Share the room code with friends.\n") % [names.size(),data.capacity] + "\n".join(names)
 		return
 	ready_button.hide()
 	start_button.hide()
@@ -370,14 +441,17 @@ func _state(data: Dictionary) -> void:
 		if is_instance_valid(recording):
 			var collapsed: bool = (mode == "coop" and data.best < 999900) or data.get("collapse",false)
 			recording.finish(heading.get_parent(),not collapsed)
-		if mode == "coop":
-			record_result("coop", int(data.get("settled_count",0)), int(data.best))
+		var powers: Dictionary = data.get("powers", {})
+		var count := int(data.get("settled_count",0)) if mode == "coop" else int(me.get("best_count",me.get("count",0)))
+		var details := {"pieces":count,"elapsed_ms":maxi(0,Time.get_ticks_msec()-match_started_msec),
+			"powers":{"swap":0,"undo":0,"lock":1-int(powers.get("lock_left",1)),"glue":1-int(powers.get("glue_left",1))}}
+		record_result(mode, count, int(data.best) if mode == "coop" else int(me.get("peak",0)), details)
 		panel.show()
+		background.hide()
+		play_again.show()
+		result_home.show()
 		heading.text = data.result
 		lobby.text = "\n".join(names)
-		if is_instance_valid(game):
-			game.queue_free()
-			game = null
 		return
 	panel.hide()
 	revision = int(data.revision)
@@ -420,10 +494,40 @@ func _state(data: Dictionary) -> void:
 		hud.setup(game,self)
 	if not is_instance_valid(game):
 		return
+	if mode == "coop":
+		var powers: Dictionary = data.get("powers", {})
+		var was_armed: bool = game.glue_armed
+		game.lock_left = int(powers.get("lock_left", 1))
+		game.glue_left = int(powers.get("glue_left", 1))
+		game.glue_armed = bool(powers.get("glue_armed", false))
+		game.coop_power_pending = false
+		if game.glue_armed and not was_armed:
+			game.sfx_requested.emit("power")
+			game._show_toast("Glue ready for the next drop!", 2.0)
+		if data.get("power_poses") is Array:
+			var poses: Array = data.power_poses
+			if poses.size() == game.stackable_objects.size() - 1:
+				for i in poses.size():
+					var piece = game.stackable_objects[i]
+					piece.global_transform = game._dictionary_to_transform(poses[i].pose)
+					piece.sync_manual_transform()
+					game._freeze_power_piece(piece)
+				game.sfx_requested.emit("power")
+				game._show_toast("Tower locked in place!", 2.0)
+		game.reward_piece_mark = coop_reward_piece_mark
+		game.reward_height_mark = coop_reward_height_mark
+		game.run.count = int(data.get("settled_count", game.run.count))
+		game.best_height = int(data.get("best", game.best_height))
+		game._check_milestones()
+		coop_reward_piece_mark = game.reward_piece_mark
+		coop_reward_height_mark = game.reward_height_mark
+		game._update_tools()
 	if race:
 		game.terrain.accept(data,me)
 	elif data.has("drop") and mode == "coop":
 		game.round_locked = true
+		if data.get("drop_glue", false):
+			game.current_stackable.set_meta("glue_pending", true)
 		if game.infinite_together and data.drop.has("physics"):
 			game.run.apply_physics(game.current_stackable,data.drop.physics)
 		game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.drop))
@@ -470,6 +574,21 @@ func request_local_drop(_index, _asset, drop_pose) -> void:
 		send({"action":"drop","pose":pose,"revision":revision})
 
 
+func request_coop_power(power: String) -> void:
+	if mode != "coop" or not is_instance_valid(game) or not game.local_turn or game.round_locked:
+		return
+	var message := {"action":"power", "power":power, "revision":revision}
+	if power == "lock":
+		var poses := []
+		for piece in game.stackable_objects:
+			if piece.is_dropped:
+				var value = game._transform_to_dictionary(piece.global_transform)
+				value.physics = game.run.physics(piece)
+				poses.append(value)
+		message.poses = poses
+	send(message)
+
+
 func _settle_shared(board, turn: int) -> void:
 	var frames := 0
 	while true:
@@ -481,6 +600,8 @@ func _settle_shared(board, turn: int) -> void:
 			_lost("Unstable tower")
 			return
 		if not board.current_stackable.has_contacted:
+			continue
+		if board.current_stackable.has_meta("glue_pending"):
 			continue
 		if board.run.settled(board):
 			if board.infinite_together:

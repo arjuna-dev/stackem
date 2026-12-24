@@ -6,6 +6,11 @@ signal local_game_requested(version: int)
 signal campaign_level_requested(level_index: int, piece_order: Array)
 signal online_mode_requested(mode_index: int)
 signal ui_sfx_requested(name: String)
+signal recreate_history_requested
+signal challenge_requested
+signal invites_requested
+signal account_action_requested
+signal profile_requested
 
 const Levels = preload("res://game_levels.gd")
 const GameModes = preload("res://game_modes.gd")
@@ -21,10 +26,52 @@ const SETTINGS = "user://quick_play.cfg"
 @onready var gizmo = $Backdrop/Panel/Content/Options/Gizmo
 var library
 var completed_levels := {}
+var account_label: Label
+var account_button: Button
+var name_button: Button
+var invites_button: Button
 
 
 func _ready() -> void:
 	$Backdrop.theme = StackTheme.create()
+	var account_row := HBoxContainer.new()
+	account_label = Label.new()
+	account_label.text = "Playing as"
+	name_button = Button.new()
+	name_button.flat = true
+	name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var bold := FontVariation.new()
+	bold.base_font = preload("res://fonts/Montserrat-Medium.ttf")
+	bold.variation_embolden = 0.8
+	name_button.add_theme_font_override("font", bold)
+	name_button.add_theme_font_size_override("font_size", 24)
+	name_button.add_theme_color_override("font_disabled_color", StackTheme.PAPER)
+	name_button.pressed.connect(func(): profile_requested.emit())
+	account_button = Button.new()
+	account_button.theme_type_variation = &"QuietButton"
+	account_button.pressed.connect(func(): account_action_requested.emit())
+	account_row.add_child(account_label)
+	account_row.add_child(name_button)
+	account_row.add_child(account_button)
+	main_content.add_child(account_row)
+	main_content.move_child(account_row, 3)
+	var social_row := HBoxContainer.new()
+	var contacts_button := Button.new()
+	contacts_button.text = "Contacts"
+	contacts_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	contacts_button.theme_type_variation = &"QuietButton"
+	contacts_button.pressed.connect(func(): challenge_requested.emit())
+	social_row.add_child(contacts_button)
+	invites_button = Button.new()
+	invites_button.text = "Invites"
+	invites_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	invites_button.theme_type_variation = &"QuietButton"
+	invites_button.pressed.connect(func(): invites_requested.emit())
+	social_row.add_child(invites_button)
+	main_content.add_child(social_row)
+	main_content.move_child(social_row, 4)
+	set_account("", false)
 	var config = ConfigFile.new()
 	config.load(SETTINGS)
 	gizmo.button_pressed = config.get_value("quick_play", "gizmo", false)
@@ -102,6 +149,10 @@ func _set_modes(open: bool) -> void:
 	main_content.get_node("Multiplayer").text = "Back to main menu" if open else "Multiplayer   ·   Play with friends"
 	main_content.get_node("Title").text = "Multiplayer" if open else "Stack 'em higher."
 	mode_list.get_parent().visible = open
+
+
+func set_invite_count(count: int) -> void:
+	invites_button.text = "Invites (%d)" % count if count > 0 else "Invites"
 
 
 func show_main_menu() -> void:
@@ -190,3 +241,11 @@ func close_library() -> void:
 	library = null
 	$Backdrop/Panel.show()
 	$Backdrop/Panel/Content/QuickPlay/Library.grab_focus.call_deferred()
+
+
+func set_account(identity: String, signed_in: bool) -> void:
+	account_label.text = "Playing as"
+	name_button.text = identity if signed_in and not identity.is_empty() else "Guest"
+	name_button.disabled = not signed_in
+	name_button.tooltip_text = "Edit player name" if signed_in else "Sign in to set a player name"
+	account_button.text = "Sign out" if signed_in else "Sign in"

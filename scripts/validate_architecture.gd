@@ -22,7 +22,7 @@ func run():
 		push_error("Next geometry was not drawn before first placement")
 		quit(1)
 		return
-	assert(board.has_node("GameHUD/Upcoming"))
+	assert(not board.has_node("GameHUD/Upcoming"))
 	var next = board.run.upcoming.duplicate(true)
 	var held = board.run.current.duplicate(true)
 	var path = OS.get_temp_dir().path_join("architecture-%d.run" % OS.get_process_id())

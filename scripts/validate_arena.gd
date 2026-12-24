@@ -185,16 +185,37 @@ func run() -> void:
 						assert(client.game.stackable_objects[index].freeze == (index == 0))
 				assert(a.game.stats_label.text == b.game.stats_label.text)
 				assert(a.game.stats_label.text == "HEIGHT  %.2f m" % (a.game.best_height/100.0))
+				assert(a.coop_reward_piece_mark >= 1 and b.coop_reward_piece_mark >= 1)
 				await capture(b,"coop.png")
 				print("13 alternating cooperative placements, 12 active")
-			var piece = b.game.current_stackable
+				var actor = a if a.game.local_turn else b
+				await wait_until(func():return actor.game.lock_button.is_visible_in_tree() and not actor.game.lock_button.disabled, "Co-op lock unavailable")
+				actor.game.lock_button.pressed.emit()
+				await wait_until(func():return a.game.lock_left == 0 and b.game.lock_left == 0, "Co-op lock not shared")
+				for client in [a,b]:
+					for index in 13:
+						assert(client.game.stackable_objects[index].freeze and client.game.stackable_objects[index].has_meta("power_locked"))
+				actor.game.glue_button.pressed.emit()
+				await wait_until(func():return a.game.glue_armed and b.game.glue_armed, "Co-op glue not shared")
+				var sticky = actor.game.current_stackable
+				var axis = actor.game.Faces.preferred_axis(sticky)
+				sticky.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.UP*(actor.game.best_height/100.0+0.5)))
+				actor.game._request_drop()
+				await wait_until(func():return a.revision==14 and b.revision==14, "Co-op glue did not settle", 18.0)
+				for client in [a,b]:
+					var glued = client.game.stackable_objects[13]
+					assert(client.game.glue_left == 0 and glued.freeze and glued.has_meta("power_locked"))
+				await capture(b,"coop-powers.png")
+				print("Cooperative lock, glue and milestones passed")
+			var loser = a if a.game.local_turn else b
+			var piece = loser.game.current_stackable
 			var tr = piece.global_transform
 			if mode == 0:
 				tr.basis = Basis(Vector3.RIGHT,deg_to_rad(47))
 			tr.origin.x = 10
 			piece.apply_manual_transform(tr)
-			var final_height = b.game.best_height
-			b.game._request_drop()
+			var final_height = loser.game.best_height
+			loser.game._request_drop()
 			if mode == 0:
 				await wait_until(func():return a.phase=="finished" and b.phase=="finished", "Cooperative collapse failed", 20.0)
 				assert(b.config.get_value("coop","last_height_cm") == final_height)

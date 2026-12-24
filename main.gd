@@ -2,6 +2,39 @@ extends Node3D
 
 signal stack_settled(count: int, height: int)
 signal tower_lost(reason: String)
+signal undo_requested
+signal recreate_requested(path: String)
+signal challenge_friend_requested(code: String)
+const UndoSave = preload("res://scripts/infinite_save.gd")
+const UNDO_SLOT := "user://infinite-undo.tmpdata"
+var undo_slot := UNDO_SLOT
+var diagnostic_root := "user://diagnostics"
+var diagnostics_enabled := DisplayServer.get_name() != "headless"
+var diagnostics
+var practice_run := false
+var library_first_shape := ""
+var run_started_msec := 0
+var undo_left := 3
+var swaps_left := 3
+var lock_left := 1
+var glue_left := 1
+var glue_armed := false
+var reward_piece_mark := 0
+var reward_height_mark := 0
+var lock_button: Button
+var glue_button: Button
+var reward_label: Label
+var reward_confetti: Control
+var reward_tween: Tween
+var coop_power_pending := false
+var placement_checks_enabled := true
+var undo_ready := false
+var undo_button: Button
+var swap_button: Button
+var result_undo: Button
+var share_challenge: Button
+var recreate_row: HBoxContainer
+var recreate_choices: OptionButton
 var terrain
 var flight_recorder
 var mouse_controls := false
@@ -93,10 +126,97 @@ var spawn_wait_frames := 0
 var spawn_retries := 0
 var spawn_stall_reported := false
 var last_landed_details := {}
+# A released piece only earns credit after staying supported and nearly still,
+# so a piece that later walks off the tower cannot lose a game two turns later.
+const SETTLE_SPEED := 0.5
+const SETTLE_SPIN := 1.2
+const SETTLE_WINDOW := 0.35
+const SETTLE_TIMEOUT := 2.5
+const SETTLE_ASSIST_SLEEP := 0.55
+var settle_calm_s := 0.0
+var settle_supported_s := 0.0
+var stalled_piece_id := 0
+var stalled_pose := Transform3D.IDENTITY
+var stalled_seconds := 0.0
 
 var replay := preload("res://scripts/run_replay.gd").new()
 
 func _ready():
+	undo_button = Button.new()
+	swap_button = Button.new()
+	lock_button = Button.new()
+	glue_button = Button.new()
+	var tools := HBoxContainer.new()
+	$GameHUD.add_child(tools)
+	tools.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	tools.offset_top = -145
+	tools.offset_bottom = -100
+	tools.offset_left = -302
+	tools.offset_right = 302
+	tools.add_child(undo_button)
+	tools.add_child(swap_button)
+	tools.add_child(lock_button)
+	tools.add_child(glue_button)
+	tools.add_theme_constant_override("separation", 12)
+	tools.alignment = BoxContainer.ALIGNMENT_CENTER
+	for button in [undo_button, swap_button, lock_button, glue_button]:
+		button.theme = StackTheme.create()
+		button.theme_type_variation = &"PrimaryButton"
+		button.custom_minimum_size = Vector2(145, 48)
+		button.add_theme_font_size_override("font_size", 16)
+		button.tooltip_text = "Use one of your three chances"
+	undo_button.pressed.connect(func(): undo_requested.emit())
+	swap_button.pressed.connect(_swap_piece)
+	lock_button.pressed.connect(_lock_tower)
+	glue_button.pressed.connect(_toggle_glue)
+	lock_button.tooltip_text = "Freeze the tower in place. One use per run."
+	glue_button.tooltip_text = "Arm glue for the next piece. It sticks at its first contact."
+	reward_confetti = preload("res://scripts/infinite_celebration.gd").new()
+	reward_confetti.name = "MilestoneConfetti"
+	$GameHUD.add_child(reward_confetti)
+	reward_label = Label.new()
+	reward_label.name = "MilestoneReward"
+	reward_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reward_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reward_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	reward_label.offset_left = -300
+	reward_label.offset_right = 300
+	reward_label.offset_top = 180
+	reward_label.offset_bottom = 250
+	reward_label.add_theme_color_override("font_color", Color("ffda68"))
+	reward_label.add_theme_color_override("font_outline_color", Color("4b2636"))
+	reward_label.add_theme_constant_override("outline_size", 5)
+	reward_label.add_theme_font_size_override("font_size", 32)
+	reward_label.modulate.a = 0.0
+	$GameHUD.add_child(reward_label)
+	result_undo = Button.new()
+	result_undo.text = "Undo last drop"
+	result_undo.hide()
+	result_undo.pressed.connect(func(): undo_requested.emit())
+	$GameHUD/ResultPanel/Content.add_child(result_undo)
+	share_challenge = Button.new()
+	share_challenge.text = "Challenge friend with same pieces"
+	share_challenge.theme_type_variation = &"PrimaryButton"
+	share_challenge.hide()
+	share_challenge.pressed.connect(_copy_challenge)
+	$GameHUD/ResultPanel/Content.add_child(share_challenge)
+	recreate_row = HBoxContainer.new()
+	recreate_row.name = "RecreateDrop"
+	recreate_row.add_theme_constant_override("separation", 8)
+	recreate_choices = OptionButton.new()
+	recreate_choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	recreate_row.add_child(recreate_choices)
+	var recreate_button := Button.new()
+	recreate_button.text = "Recreate drop"
+	recreate_button.pressed.connect(func():
+		if recreate_choices.selected >= 0:
+			recreate_requested.emit(str(recreate_choices.get_item_metadata(recreate_choices.selected)))
+	)
+	recreate_row.add_child(recreate_button)
+	recreate_row.hide()
+	$GameHUD/ResultPanel/Content.add_child(recreate_row)
+	tools.visible = false
+
 	add_child(replay)
 	$GameHUD/ResultPanel.theme = StackTheme.create()
 	_initialize_asset_preloader()
@@ -178,6 +298,8 @@ func start_local_game(
 	resuming := false
 ) -> void:
 	_initialize_asset_preloader()
+	if OS.is_debug_build():
+		print(debug_run_header(mode, resuming))
 	game_over = false
 	awaiting_spawn = false
 	spawn_wait_frames = 0
@@ -186,6 +308,7 @@ func start_local_game(
 	last_landed_details = {}
 	$GameHUD/ResultPanel.visible = false
 	local_mode = mode
+	run_started_msec = Time.get_ticks_msec()
 	mode_25d_enabled = GameModes.is_25d_mode(mode)
 	campaign_target_cm = target_height_cm
 	campaign_level_number = level_number
@@ -218,6 +341,10 @@ func start_local_game(
 	current_asset = piece_queue[asset_index]
 	start_button.hide()
 	_apply_mode_camera_and_world()
+	if diagnostics_enabled and run.variant and not network_round and mode == "infinite" and not is_instance_valid(diagnostics):
+		diagnostics = preload("res://scripts/infinite_diagnostics.gd").new()
+		add_child(diagnostics)
+		diagnostics.begin(self, diagnostic_root)
 	if run.variant and OS.has_feature("editor") and "--physics-flight-recorder" in OS.get_cmdline_user_args() \
 			and not preload("res://scripts/playtest.gd").restricted() and not flight_recorder:
 		flight_recorder = load("res://scripts/physics_flight_recorder.gd").new()
@@ -226,7 +353,9 @@ func start_local_game(
 	if not current_stackable:
 		current_stackable = create_stackable_object()
 		_connect_current_stackable()
-	_prepare_current_asset()
+	_prepare_current_asset(not resuming)
+	if is_instance_valid(diagnostics) and is_instance_valid(current_stackable):
+		diagnostics.spawned(current_stackable, run.count + 1)
 
 func set_multiplayer_controller(controller) -> void:
 	multiplayer_controller = controller
@@ -418,7 +547,112 @@ func _clear_loaded_rest() -> void:
 		stackable_objects[i].restore_until = -1
 
 
+func _save_undo() -> void:
+	if is_instance_valid(diagnostics):
+		diagnostics.capture_drop(current_stackable)
+	if undo_left > 0:
+		undo_ready = UndoSave.write(self, undo_slot)
+
+
+func _lock_tower() -> bool:
+	if infinite_together and network_round:
+		if not local_turn or round_locked or coop_power_pending or lock_left <= 0 or run.count == 0:
+			return false
+		coop_power_pending = true
+		multiplayer_controller.request_coop_power("lock")
+		_update_tools()
+		return true
+	if not run.variant or network_round or game_over or lock_left <= 0 or local_mode != "infinite":
+		return false
+	var locked := 0
+	for piece in stackable_objects:
+		if piece.is_dropped:
+			_freeze_power_piece(piece)
+			locked += 1
+	if locked == 0:
+		return false
+	lock_left -= 1
+	if is_instance_valid(diagnostics):
+		diagnostics.write_event("tower_lock", {"pieces":locked, "remaining":lock_left})
+	sfx_requested.emit("power")
+	_show_toast("Tower locked in place!", 2.0)
+	_update_tools()
+	return true
+
+
+func _freeze_power_piece(piece: RigidBody3D) -> void:
+	piece.set_meta("power_locked", true)
+	piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	piece.freeze = true
+	piece.linear_velocity = Vector3.ZERO
+	piece.angular_velocity = Vector3.ZERO
+	piece.sleeping = true
+
+
+func _toggle_glue() -> bool:
+	if infinite_together and network_round:
+		if not local_turn or round_locked or coop_power_pending or glue_left <= 0:
+			return false
+		coop_power_pending = true
+		multiplayer_controller.request_coop_power("glue")
+		_update_tools()
+		return true
+	if not run.variant or network_round or game_over or glue_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped:
+		return false
+	glue_armed = not glue_armed
+	if is_instance_valid(diagnostics):
+		diagnostics.write_event("glue", {"armed":glue_armed, "remaining":glue_left})
+	if glue_armed:
+		sfx_requested.emit("power")
+		_show_toast("Glue ready for your next drop!", 2.0)
+	else:
+		_show_toast("Glue saved for later", 2.0)
+	_update_tools()
+	return true
+
+
+func _swap_piece() -> void:
+	if not run.challenge_pieces.is_empty():
+		return
+	if not run.variant or network_round or game_over or swaps_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped or run.upcoming.is_empty():
+		return
+	var previous: Dictionary = run.current
+	run.current = run.upcoming
+	run.upcoming = previous
+	current_asset = "native:" + str(run.current.shape)
+	current_stackable.set_piece_identity(run.current.shape)
+	swaps_left -= 1
+	if is_instance_valid(diagnostics):
+		diagnostics.write_event("swap", {"new_shape":run.current.shape, "remaining":swaps_left})
+	_prepare_current_asset()
+	_update_tools()
+
+
+func _update_tools() -> void:
+	if not is_instance_valid(undo_button):
+		return
+	var solo: bool = run.variant != 0 and not network_round and local_mode == "infinite"
+	var coop: bool = infinite_together and network_round
+	undo_button.get_parent().visible = (solo or coop) and not game_over
+	undo_button.visible = solo
+	swap_button.visible = solo
+	result_undo.visible = run.variant != 0 and not network_round and local_mode == "infinite" and game_over and undo_ready and undo_left > 0 and best_height < InfiniteTower.CAP_CM
+	undo_button.text = "↶  UNDO  %d" % undo_left
+	swap_button.text = "⇄  SWAP  %d" % swaps_left
+	lock_button.text = "LOCK  %d" % lock_left
+	glue_button.text = ("GLUE ON  %d" if glue_armed else "GLUE  %d") % glue_left
+	var held: bool = is_instance_valid(current_stackable) and not current_stackable.is_dropped
+	undo_button.disabled = not undo_ready or undo_left <= 0 or not held
+	swap_button.disabled = swaps_left <= 0 or not held or not run.challenge_pieces.is_empty()
+	var power_unavailable: bool = not held or (coop and (not local_turn or round_locked or coop_power_pending))
+	lock_button.disabled = lock_left <= 0 or power_unavailable or run.count == 0
+	glue_button.disabled = glue_left <= 0 or power_unavailable
+	glue_button.modulate = Color("ffe08a") if glue_armed else Color.WHITE
+
+
 func _connect_current_stackable() -> void:
+	if run.variant and not network_round:
+		current_stackable.before_drop.connect(_save_undo)
 	if _is_infinite():
 		current_stackable.dropped.connect(_clear_loaded_rest)
 	if multiplayer_active:
@@ -442,7 +676,16 @@ func _advance_to_multiplayer_piece(next_index: int) -> void:
 
 
 func _random_shape(previous_band := -1) -> String:
-	run.current = run.upcoming if not run.upcoming.is_empty() else Draw.draw(run.rng,run.settings,run.count==0,previous_band)
+	if not run.challenge_pieces.is_empty():
+		var index: int = run.piece_history.size()
+		run.current = run.challenge_pieces[index].duplicate(true)
+		run.upcoming = run.challenge_pieces[index + 1].duplicate(true) if index + 1 < run.challenge_pieces.size() else {}
+		return "native:" + str(run.current.shape)
+	if not library_first_shape.is_empty():
+		run.current = Draw.roll(library_first_shape, run.rng, run.settings, true)
+		library_first_shape = ""
+	else:
+		run.current = run.upcoming if not run.upcoming.is_empty() else Draw.draw(run.rng,run.settings,run.count==0,previous_band)
 	var current_band := Draw.band_of(run.current,run.settings)
 	run.upcoming = Draw.draw(run.rng,run.settings,false,current_band)
 	return "native:" + str(run.current.get("shape",""))
@@ -463,10 +706,14 @@ func _piece_details(piece, extra := {}) -> Dictionary:
 		details["shape"] = "missing"
 		return details
 	details["shape"] = piece.piece_name
-	details["asset"] = current_asset
+	details["asset"] = current_asset if piece == current_stackable else "native:" + str(piece.piece_name)
 	details["loaded"] = piece.asset_loaded
 	details["dropped"] = piece.is_dropped
 	details["position"] = piece.global_position
+	details["orientation"] = piece.global_basis.get_rotation_quaternion()
+	details["linear_velocity"] = piece.linear_velocity
+	details["angular_velocity"] = piece.angular_velocity
+	details["sleeping"] = piece.sleeping
 	var local_bounds: AABB = piece.get_world_bounds(Transform3D.IDENTITY)
 	details["dims_m"] = local_bounds.size
 	if piece.downloaded_model and piece.downloaded_model.has_meta("recipe"):
@@ -478,11 +725,24 @@ func _piece_details(piece, extra := {}) -> Dictionary:
 	return details
 
 
+func debug_run_header(mode: String, resuming: bool) -> String:
+	return "\n========== STACK'EM | %s | %s ==========\n" % [
+		"GAME RESUMED" if resuming else "GAME START", mode.to_upper()
+	]
+
+
+func debug_event_line(event: String, details: Dictionary) -> String:
+	return "[Stack'em] --- PIECE %d | %s | %s ---\n  %s" % [
+		int(details.get("piece_number", 0)), event.to_upper(),
+		str(details.get("shape", "unknown")), details
+	]
+
+
 func debug_piece(event: String, piece, extra := {}) -> void:
 	if not OS.is_debug_build():
 		return
 	var details := _piece_details(piece,extra)
-	print("[Stack'em] Piece ",event," ",details)
+	print(debug_event_line(event, details))
 
 
 func _spawn_snapshot() -> Dictionary:
@@ -517,6 +777,13 @@ func _fallback_piece() -> String:
 
 
 func _spawn_next_piece(force_fallback := false) -> void:
+	if force_fallback and not run.challenge_pieces.is_empty():
+		_fail_local_game("The challenge piece could not be loaded.")
+		return
+	if not run.challenge_pieces.is_empty() and run.piece_history.size() >= run.challenge_pieces.size():
+		_fail_local_game("Challenge finished!" if best_height > run.challenge_height else "Challenge finished. Try again to beat the target.")
+		$GameHUD/ResultPanel/Content/Title.text = "Challenge complete"
+		return
 	var previous = current_stackable
 	if is_instance_valid(previous):
 		var old := Callable(previous, "_on_drop_button_pressed")
@@ -525,6 +792,9 @@ func _spawn_next_piece(force_fallback := false) -> void:
 	sfx_requested.emit("contact")
 	var previous_asset = current_asset
 	var next_asset = _fallback_piece() if force_fallback else _random_shape()
+	if placement_checks_enabled and run.variant and not network_round and not force_fallback and run.count > 0 and run.challenge_pieces.is_empty():
+		_screen_current_piece()
+		next_asset = "native:" + str(run.current.shape)
 	if not next_asset is String or not next_asset.begins_with("native:"):
 		current_asset = previous_asset
 		_report_spawn_issue("draw returned no asset")
@@ -535,8 +805,10 @@ func _spawn_next_piece(force_fallback := false) -> void:
 		_report_spawn_issue("create_stackable_object returned null")
 		return
 	current_stackable = piece
+	settle_calm_s = 0.0
+	settle_supported_s = 0.0
 	_connect_current_stackable()
-	_prepare_current_asset()
+	_prepare_current_asset(not force_fallback)
 	if not _current_piece_ready():
 		_report_spawn_issue("prepared piece is not ready")
 		return
@@ -546,6 +818,8 @@ func _spawn_next_piece(force_fallback := false) -> void:
 	spawn_retries = 0
 	spawn_stall_reported = false
 	debug_piece("spawned",current_stackable,{"piece_number":run.count+1, "upcoming":_recipe_details(run.upcoming)})
+	if is_instance_valid(diagnostics):
+		diagnostics.spawned(current_stackable, run.count + 1)
 	camera.transition_to_target(current_stackable)
 
 
@@ -573,16 +847,47 @@ func _check_spawn_health() -> void:
 	_spawn_next_piece(spawn_retries >= 2)
 
 
-func _preview_draw() -> void:
-	if run.upcoming.is_empty():
-		return
-	var old = $GameHUD.get_node_or_null("Upcoming")
-	if old:
-		$GameHUD.remove_child(old)
-		old.queue_free()
-	var panel = preload("res://scripts/upcoming_piece.gd").new()
-	$GameHUD.add_child(panel)
-	panel.show_piece(run.upcoming)
+func _preview_draw(_screen_next := false) -> void:
+	# The next recipe stays private until it is placed in the player's hand.
+	pass
+
+
+const PlacementProbe = preload("res://scripts/placement_probe.gd")
+
+
+func _assess_piece(spec: Dictionary) -> Dictionary:
+	return PlacementProbe.assess(self, spec)
+
+
+func _risky_preview(spec: Dictionary) -> bool:
+	return not _assess_piece(spec).passed
+
+
+func _screen_current_piece() -> void:
+	# Screen against the actual tower once the previous drop has landed.
+	# Limit both the number of candidates and the number of sampled poses.
+	for attempt in 4:
+		var started := Time.get_ticks_usec()
+		var assessment := _assess_piece(run.current)
+		print("[Stack'em] Placement check ", {"turn":run.count+1,
+			"candidate":_recipe_details(run.current), "assessment":assessment,
+			"elapsed_us":Time.get_ticks_usec()-started, "attempt":attempt+1})
+		if is_instance_valid(diagnostics):
+			diagnostics.write_event("placement_check", {"turn":run.count+1, "attempt":attempt+1,
+				"candidate":_recipe_details(run.current), "assessment":assessment,
+				"elapsed_us":Time.get_ticks_usec()-started})
+		if assessment.passed:
+			return
+		run.current = run.upcoming
+		run.upcoming = Draw.draw(run.rng, run.settings, false, Draw.band_of(run.current, run.settings))
+	# Use a flat slab as a bounded fallback. Even a slab may fail on a bad tower.
+	run.current = {"shape":"Rectangular slab", "size":1.0, "scale":Vector3.ONE,
+		"angle":0.0, "basis":Basis.IDENTITY, "band":Draw.MEDIUM}
+	run.upcoming = Draw.draw(run.rng, run.settings, false, Draw.MEDIUM)
+	print("[Stack'em] Placement fallback ", {"candidate":_recipe_details(run.current), "assessment":_assess_piece(run.current)})
+	if is_instance_valid(diagnostics):
+		diagnostics.write_event("placement_fallback", {"candidate":_recipe_details(run.current),
+			"assessment":_assess_piece(run.current)})
 
 
 func _drop_progress() -> float:
@@ -641,8 +946,16 @@ func _on_object_dropped() -> void:
 		terrain.released(current_stackable)
 		return
 	if run.variant:
+		if not network_round and local_mode == "infinite":
+			run.piece_history.append(run.current.duplicate(true))
 		dropped_count += 1
 		current_stackable.foundation = dropped_count == 1
+		if glue_armed and glue_left > 0:
+			current_stackable.set_meta("glue_pending", true)
+			glue_left -= 1
+			glue_armed = false
+		if is_instance_valid(diagnostics):
+			diagnostics.released(current_stackable)
 		if flight_recorder:
 			flight_recorder.event("release", current_stackable)
 		_refresh_solo_piece_name()
@@ -690,7 +1003,39 @@ func _on_object_dropped() -> void:
 const SOLO_CCD_STEP := 0.08
 
 
+# A held body that overlaps the floor cannot sweep or rotate out of it.
+# Lift it to a clear pose before accepting input.
+func _recover_held_clearance(piece, spawning := false) -> void:
+	if not is_instance_valid(piece) or piece.is_dropped:
+		return
+	var pose: Transform3D = piece.global_transform
+	if not pose.is_finite():
+		pose = Transform3D(Basis.IDENTITY, Vector3.UP * (-run.origin_y + 3.0))
+	var floor_y: float = $Ground.global_position.y
+	var bounds: AABB = piece.get_world_bounds(pose)
+	var lift := floor_y + 0.05 - bounds.position.y
+	if lift > 0:
+		pose.origin.y += lift
+	elif not spawning:
+		return
+	var hit := KinematicCollision3D.new()
+	if piece.test_move(pose, Vector3.UP * 0.001, hit, 0.001, true):
+		# Clear the whole tower if the floor correction still overlaps a body.
+		var top := floor_y
+		for other in stackable_objects:
+			if other != piece and other.is_dropped:
+				top = maxf(top, other.get_world_top_y())
+		pose.origin.y += maxf(0.0, top + _drop_gap() - piece.get_world_bounds(pose).position.y)
+	if pose != piece.global_transform:
+		print("[Stack'em] Held piece clearance recovered ", piece.piece_name, " ", piece.global_position, " -> ", pose.origin)
+		piece.global_transform = pose
+		piece.sync_manual_transform()
+
+
 func _physics_process(delta: float) -> void:
+	_update_tools()
+	if run.variant and not network_round and not game_over and is_instance_valid(current_stackable):
+		_recover_held_clearance(current_stackable)
 	if not run.variant or game_over or not is_instance_valid(current_stackable):
 		return
 	# Decide losses from this physics step before crediting or spawning.
@@ -699,6 +1044,16 @@ func _physics_process(delta: float) -> void:
 	for piece in stackable_objects:
 		if not piece.is_dropped or piece.freeze:
 			continue
+		if piece.has_meta("glue_pending"):
+			for other in piece.get_colliding_bodies():
+				if other == ground or (other is RigidBody3D and other.get("is_dropped") == true):
+					piece.remove_meta("glue_pending")
+					_freeze_power_piece(piece)
+					sfx_requested.emit("power")
+					_show_toast("Stuck!", 2.0)
+					break
+			if piece.freeze:
+				continue
 		var fast: bool = piece.linear_velocity.length_squared() * delta * delta > SOLO_CCD_STEP * SOLO_CCD_STEP
 		var sweep: bool = fast and piece.get_colliding_bodies().is_empty()
 		if piece.continuous_cd != sweep:
@@ -722,7 +1077,21 @@ func _physics_process(delta: float) -> void:
 				)
 				return
 	var supported := _supported_solids()
-	var landed: bool = current_stackable.is_dropped and not current_stackable.credited and supported.has(current_stackable)
+	if is_instance_valid(diagnostics):
+		diagnostics.observe_support(supported)
+	var landed := false
+	if current_stackable.is_dropped and not current_stackable.credited and supported.has(current_stackable):
+		settle_supported_s += delta
+		var speed: float = current_stackable.linear_velocity.length()
+		var spin: float = current_stackable.angular_velocity.length()
+		var calm: bool = speed < SETTLE_SPEED and spin < SETTLE_SPIN
+		settle_calm_s = settle_calm_s + delta if calm else 0.0
+		landed = current_stackable.freeze or current_stackable.sleeping or settle_calm_s >= SETTLE_WINDOW or settle_supported_s >= SETTLE_TIMEOUT
+	else:
+		settle_calm_s = 0.0
+		settle_supported_s = 0.0
+	if not landed and _check_uncredited_stall(delta):
+		return
 	# An airborne pair can collide, but will only count once the pair
 	# reconnects to the foundation. The held piece never provides credit.
 	if landed:
@@ -740,8 +1109,12 @@ func _physics_process(delta: float) -> void:
 	if game_over:
 		return
 	if landed:
+		if is_instance_valid(diagnostics):
+			diagnostics.landed(current_stackable)
 		last_landed_details = _piece_details(current_stackable,{"piece_number":run.count, "height_cm":best_height})
-		debug_piece("landed",current_stackable,{"piece_number":run.count, "height_cm":best_height})
+		debug_piece("landed",current_stackable,{"piece_number":run.count, "height_cm":best_height,
+			"settle_s":snappedf(settle_supported_s, 0.01),
+			"credit_speed":snappedf(current_stackable.linear_velocity.length(), 0.01)})
 		awaiting_spawn = true
 		spawn_wait_frames = 0
 		spawn_retries = 0
@@ -749,6 +1122,41 @@ func _physics_process(delta: float) -> void:
 		_spawn_next_piece()
 	if is_instance_valid(current_stackable) and not current_stackable.is_dropped:
 		run.compact_live(self, supported)
+
+
+func _check_uncredited_stall(delta: float) -> bool:
+	var piece = current_stackable
+	if network_round or not piece.is_dropped or piece.credited or piece.gravity_scale <= 0.0:
+		stalled_piece_id = 0
+		stalled_seconds = 0.0
+		return false
+	var pose: Transform3D = piece.global_transform
+	if stalled_piece_id != piece.get_instance_id() or pose.origin.distance_to(stalled_pose.origin) > 0.025 or pose.basis.get_rotation_quaternion().angle_to(stalled_pose.basis.get_rotation_quaternion()) > 0.03:
+		stalled_piece_id = piece.get_instance_id()
+		stalled_pose = pose
+		stalled_seconds = 0.0
+		return false
+	stalled_seconds += delta
+	if stalled_seconds < 3.0:
+		return false
+	var server_state := PhysicsServer3D.body_get_direct_state(piece.get_rid())
+	var probe := PhysicsTestMotionParameters3D.new()
+	probe.from = piece.global_transform
+	probe.motion = Vector3.DOWN * 0.025
+	probe.margin = 0.002
+	probe.max_collisions = 16
+	var probe_result := PhysicsTestMotionResult3D.new()
+	var probe_hit := PhysicsServer3D.body_test_motion(piece.get_rid(), probe, probe_result)
+	print("[Stack'em] Released piece stalled ", {"piece":_piece_details(piece), "seconds":stalled_seconds,
+		"sleeping":piece.sleeping, "velocity":piece.linear_velocity, "contacts":piece.get_colliding_bodies().size(),
+		"freeze":piece.freeze, "gravity_scale":piece.gravity_scale, "ccd":piece.continuous_cd,
+		"server_origin":server_state.transform.origin if server_state else null,
+		"server_velocity":server_state.linear_velocity if server_state else null,
+		"server_sleeping":server_state.sleeping if server_state else null,
+		"in_space":server_state != null,
+		"probe_hit":probe_hit, "probe_count":probe_result.get_collision_count() if probe_hit else 0})
+	_fail_local_game("The released piece stopped without support. Undo to try again.", piece)
+	return true
 
 
 func _supported_solids(pads := []) -> Dictionary:
@@ -779,6 +1187,32 @@ func _supported_solids(pads := []) -> Dictionary:
 				supported[next] = true
 				queue.append(next)
 		index += 1
+	# Contact reports can be empty when a compound body is resting on a
+	# surface. Confirm support with a short downward sweep before leaving
+	# a released piece waiting indefinitely for a contact report.
+	if pads.is_empty() and is_instance_valid(current_stackable) and current_stackable.is_dropped and not supported.has(current_stackable):
+		var changed := true
+		while changed:
+			changed = false
+			for piece in stackable_objects:
+				if not piece.is_dropped or supported.has(piece) or piece.linear_velocity.length() > 1.0:
+					continue
+				var parameters := PhysicsTestMotionParameters3D.new()
+				parameters.from = piece.global_transform
+				parameters.motion = Vector3.DOWN * 0.025
+				parameters.margin = 0.002
+				parameters.max_collisions = 16
+				var result := PhysicsTestMotionResult3D.new()
+				if not PhysicsServer3D.body_test_motion(piece.get_rid(), parameters, result):
+					continue
+				for i in result.get_collision_count():
+					var other = result.get_collider(i)
+					if result.get_collision_normal(i).y <= 0.15:
+						continue
+					if (piece.foundation and other == $Ground) or supported.has(other):
+						supported[piece] = true
+						changed = true
+						break
 	return supported
 
 
@@ -913,7 +1347,7 @@ func _native_model() -> Node3D:
 	return PieceFactory.create_infinite(shape) if competitive or _is_infinite() or local_mode == "campaign" else PieceFactory.create(shape)
 
 
-func _prepare_current_asset() -> void:
+func _prepare_current_asset(screen_next := false) -> void:
 	loading_elapsed = 0.0
 	piece_name_label.text = "" if _is_infinite() else _display_name_for_asset(current_asset)
 	if current_asset.begins_with("native:"):
@@ -922,7 +1356,7 @@ func _prepare_current_asset() -> void:
 		if _is_infinite():
 			if not run.current.is_empty():
 				spawn.basis = run.current.basis
-				_preview_draw()
+				_preview_draw(screen_next and run.variant != 0 and not network_round)
 			else:
 				spawn.basis = Draw.orientation(run.rng) if run.variant else _infinite_spawn_basis()
 			$GameHUD/PhysicsPanel/Controls/FaceSnap.hide()
@@ -956,6 +1390,7 @@ func _prepare_current_asset() -> void:
 				spawn.origin.y = maxf(spawn.origin.y, get_tower_height_cm() / 100.0 - run.origin_y + _drop_gap() - current_stackable.bottom_offset(spawn.basis))
 			current_stackable.global_transform = spawn
 			current_stackable.sync_manual_transform()
+			_recover_held_clearance(current_stackable, true)
 			_apply_active_piece_physics()
 			if flight_recorder:
 				flight_recorder.watch(current_stackable)
@@ -1226,6 +1661,8 @@ func debug_score(mode: String, count: int, height_cm: int) -> void:
 
 func _confirm_solo_height(height_cm: int) -> void:
 	best_height = maxi(best_height, height_cm)
+	if run.variant and not network_round and local_mode == "infinite":
+		_check_milestones()
 	if best_height == InfiniteTower.ELITE_CM and run.elite_at == 0:
 		run.elite_at = run.count
 	_refresh_infinite_score()
@@ -1233,6 +1670,8 @@ func _confirm_solo_height(height_cm: int) -> void:
 	stack_settled.emit(run.count, best_height)
 	if best_height >= InfiniteTower.CAP_CM:
 		game_over = true
+		if is_instance_valid(diagnostics):
+			diagnostics.completed()
 		if flight_recorder:
 			flight_recorder.event("complete", current_stackable)
 		_refresh_solo_piece_name()
@@ -1240,9 +1679,37 @@ func _confirm_solo_height(height_cm: int) -> void:
 		current_stackable.set_input_enabled(false)
 		$GameHUD/ResultPanel/Content/Title.text = "9,999 m · Tower complete!"
 		$GameHUD/ResultPanel/Content/Message.text = "You reached the summit! Final height %.2f m" % (best_height / 100.0)
+		share_challenge.visible = not network_round and not run.piece_history.is_empty() and run.history_complete
+		_populate_recreate_choices()
 		replay.finish($GameHUD/ResultPanel/Content, true)
 		$GameHUD/ResultPanel.show()
 		$GameHUD/ResultPanel/Content/Restart.grab_focus()
+
+
+func _check_milestones() -> void:
+	var pieces := floori(run.count / 10.0)
+	var height := floori(best_height / 1000.0)
+	if pieces <= reward_piece_mark and height <= reward_height_mark:
+		return
+	var messages := PackedStringArray()
+	if pieces > reward_piece_mark:
+		messages.append("%d PIECES!" % (pieces * 10))
+	if height > reward_height_mark:
+		messages.append("%d METERS!" % (height * 10))
+	reward_piece_mark = maxi(reward_piece_mark, pieces)
+	reward_height_mark = maxi(reward_height_mark, height)
+	reward_label.text = " ✦ ".join(messages)
+	reward_confetti.burst()
+	if reward_tween and reward_tween.is_running():
+		reward_tween.kill()
+	reward_label.pivot_offset = reward_label.size / 2.0
+	reward_label.scale = Vector2(0.6, 0.6)
+	reward_label.modulate.a = 1.0
+	reward_tween = create_tween()
+	reward_tween.tween_property(reward_label, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	reward_tween.tween_interval(1.25)
+	reward_tween.tween_property(reward_label, "modulate:a", 0.0, 0.5)
+	sfx_requested.emit("milestone")
 
 
 func _apply_mode_camera_and_world() -> void:
@@ -1382,9 +1849,45 @@ func _race_contact(body: Node) -> void:
 
 
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
+	if infinite_together and piece.has_meta("glue_pending"):
+		return
 	if (multiplayer_active and not network_round) or game_over or campaign_completed or (not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped))):
 		return
 	_fail_local_game("A piece touched the platform." if _is_infinite() else "%s touched the platform." % piece.piece_name, piece)
+
+
+func _on_coop_glue_contact(other: Node, piece: RigidBody3D) -> void:
+	if not is_instance_valid(piece) or not piece.has_meta("glue_pending"):
+		return
+	if other == $Ground or (other is RigidBody3D and other.get("is_dropped") == true):
+		_finish_coop_glue.call_deferred(piece)
+
+
+func _finish_coop_glue(piece: RigidBody3D) -> void:
+	if not is_instance_valid(piece) or not piece.has_meta("glue_pending"):
+		return
+	piece.remove_meta("glue_pending")
+	_freeze_power_piece(piece)
+	sfx_requested.emit("power")
+	_show_toast("Stuck!", 2.0)
+
+
+func _populate_recreate_choices(piece = null) -> void:
+	recreate_choices.clear()
+	if not OS.has_feature("editor") or not OS.get_cmdline_user_args().has("--drop-diagnostics") or not is_instance_valid(diagnostics):
+		recreate_row.hide()
+		return
+	var selected := -1
+	for entry in diagnostics.entries:
+		recreate_choices.add_item("Piece %d · %s" % [entry.piece_number, entry.shape])
+		recreate_choices.set_item_metadata(recreate_choices.item_count - 1, entry.path)
+		if is_instance_valid(piece) and piece.get_meta("diagnostic_number", -1) == entry.piece_number:
+			selected = recreate_choices.item_count - 1
+	if recreate_choices.item_count > 0:
+		recreate_choices.select(selected if selected >= 0 else recreate_choices.item_count - 1)
+		recreate_row.show()
+	else:
+		recreate_row.hide()
 
 
 func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3D = null, contact_position = null) -> void:
@@ -1392,6 +1895,8 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 		return
 	game_over = true
 	if run.variant:
+		if is_instance_valid(diagnostics):
+			diagnostics.lost(piece, reason, collider, contact_position)
 		_refresh_solo_piece_name()
 		var details := {"version": run.variant, "reason": reason, "piece_count": run.count,
 			"current_asset": current_asset, "last_landed": last_landed_details,
@@ -1408,7 +1913,7 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 			details["contact_position"] = contact_position
 		if flight_recorder:
 			flight_recorder.event("loss", piece, details)
-		print("Infinite loss ", details)
+		print("\n========== STACK'EM | GAME OVER ==========\n  ", details, "\n==========================================\n")
 		awaiting_spawn = false
 	drop_hud_button.disabled = true
 	if current_stackable and is_instance_valid(current_stackable):
@@ -1419,13 +1924,25 @@ func _fail_local_game(reason: String, piece: RigidBody3D = null, collider: Node3
 	$GameHUD/ResultPanel/Content/Message.text = reason + "\n" + rule
 	if local_mode == "infinite":
 		$GameHUD/ResultPanel/Content/Message.text += "\nFinal height %.2f m" % (best_height / 100.0)
+		if not run.challenge_pieces.is_empty():
+			$GameHUD/ResultPanel/Content/Message.text += "\nTarget: %.2f m" % (run.challenge_height / 100.0)
+	share_challenge.visible = local_mode == "infinite" and run.variant != 0 and not network_round and not run.piece_history.is_empty() and run.history_complete
 	loss_piece = piece
+	_populate_recreate_choices(piece)
 	tower_lost.emit(reason)
 	if network_round:
 		return
 	replay.finish($GameHUD/ResultPanel/Content, false)
 	$GameHUD/ResultPanel.visible = true
 	_focus_result_restart.call_deferred()
+
+func _copy_challenge() -> void:
+	var code: String = preload("res://scripts/friend_challenge.gd").encode(run.piece_history, best_height, run.variant)
+	if code.is_empty():
+		share_challenge.text = "Could not create challenge"
+		return
+	challenge_friend_requested.emit(code)
+
 
 func _focus_result_restart() -> void:
 	if is_inside_tree() and $GameHUD/ResultPanel/Content/Restart.is_visible_in_tree():
@@ -1467,6 +1984,8 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 				_apply_infinite_defaults(placed)
 		placed.commit_drop()
 		if coop:
+			if body.get("power_locked", false):
+				_freeze_power_piece(placed)
 			placed.sleeping = true
 		elif active:
 			placed.linear_velocity = Vector3(body.pose.linear[0],body.pose.linear[1],body.pose.linear[2])
@@ -1487,7 +2006,11 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 		_refresh_infinite_score()
 	current_asset = next_piece
 	current_stackable = create_stackable_object()
+	settle_calm_s = 0.0
+	settle_supported_s = 0.0
 	_connect_current_stackable()
+	if coop:
+		current_stackable.body_entered.connect(_on_coop_glue_contact.bind(current_stackable))
 	_prepare_current_asset()
 	if infinite_together and OS.is_debug_build():
 		debug_piece("spawned",current_stackable,{"shared":true, "piece_number":run.count+1, "upcoming":_recipe_details(run.upcoming)})

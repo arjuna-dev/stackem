@@ -5,6 +5,7 @@ signal token_received(provider: String, token: String)
 signal failed(provider: String, message: String)
 
 const GOOGLE_PLUGIN_SINGLETONS = ["GoogleSignIn", "GodotGoogleSignIn"]
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 
 func begin_sign_in(_owner: Node) -> void:
@@ -19,6 +20,14 @@ func begin_sign_in(_owner: Node) -> void:
 		if plugin.has_method("sign_in"):
 			plugin.sign_in()
 			return
+
+	if not OS.has_feature("web") and not OS.has_feature("mobile") and not OnlineConfig.desktop_google_client_id().is_empty():
+		var flow = preload("res://frontend/auth/google_desktop.gd").new()
+		_owner.add_child(flow)
+		flow.token_received.connect(func(token): _on_id_token_received(token); flow.queue_free())
+		flow.failed.connect(func(message): _on_sign_in_failed(message); flow.queue_free())
+		flow.begin(_owner.auth.server_url, _owner.auth.server_key)
+		return
 
 	failed.emit(
 		"google",

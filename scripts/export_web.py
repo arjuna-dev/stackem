@@ -15,6 +15,7 @@ PUBLIC = {"index.html", "index.js", "index.wasm", "index.pck", "index.png",
           "index.audio.worklet.js", "index.audio.position.worklet.js"}
 PRIVATE = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\s+[A-Za-z0-9+/]{32}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_|"
                      rb"AKIA[A-Z0-9]{16}|NETLIFY_AUTH_TOKEN|/Users/[^/]+/|/\.env\b|\.godot/editor/")
+WEB_BACKEND = {"backend/client/nakama_auth.gd"}
 
 
 def require(ok, reason):
@@ -48,14 +49,15 @@ def stage(project, revision):
     seen = set()
     while pending:
         name = pending.pop()
-        if name in seen or name == "scripts/physics_flight_recorder.gd" or name.startswith("backend/client/"):
+        if name in seen or name == "scripts/physics_flight_recorder.gd" or (name.startswith("backend/client/") and name not in WEB_BACKEND):
             continue
         seen.add(name)
         src = ROOT / name
         require(src.resolve() == src and not Path(name).is_absolute() and ".." not in Path(name).parts
-                and not name.startswith(("backend/", "scripts/validate", "tests/", "."))
+                and (not name.startswith("backend/") or name in WEB_BACKEND)
+                and not name.startswith(("scripts/validate", "tests/", "."))
                 and (src.suffix in {".gd", ".tscn", ".tres", ".png", ".svg", ".ogg", ".ttf", ".obj"}
-                     or name in {"infinite_pieces.json","architecture_groups.json"}), "Unapproved dependency: " + name)
+                     or name in {"infinite_pieces.json","architecture_groups.json","piece_gaps.json","placement_samples.json"}), "Unapproved dependency: " + name)
         dest = project / name
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(src, dest)
@@ -113,7 +115,7 @@ def export(out):
         pack = (site / "index.pck").read_bytes()
         require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", b"runtime_transform_gizmo.gd", revision.encode())),
                 "Build identity or playtesting flag missing")
-        for marker in (b"backend/", b"scripts/validate", b"scripts/benchmark",
+        for marker in (b"backend/modules/", b"backend/client/nakama_leaderboards", b"scripts/validate", b"scripts/benchmark",
                        b"physics_flight_recorder.gdc", b"physics_flight_recorder.gd.remap",
                        b"quick_play.cfg.remap", b"export_presets.cfg"):
             require(marker not in pack, "Disallowed content in pack")

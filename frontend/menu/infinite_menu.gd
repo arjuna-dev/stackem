@@ -52,6 +52,8 @@ func _active_replay():
 func _scope() -> Node:
 	if visible:
 		return body
+	if is_instance_valid(app.contacts) and app.contacts.visible:
+		return app.contacts
 	var replay = _active_replay()
 	if replay:
 		return replay.viewer
@@ -71,7 +73,10 @@ func _scope() -> Node:
 
 
 func _available(control: Control, scope: Node) -> bool:
-	return is_instance_valid(control) and scope.is_ancestor_of(control) and control.is_visible_in_tree() \
+	if not is_instance_valid(control):
+		return false
+	var menu_leaderboard: bool = scope == app.menu.get_node("Backdrop/Panel") and control == app.get_node("LeaderboardPanel/OpenButton")
+	return (scope.is_ancestor_of(control) or menu_leaderboard) and control.is_visible_in_tree() \
 		and control.focus_mode == Control.FOCUS_ALL and (not control is BaseButton or not control.disabled)
 
 
@@ -301,6 +306,25 @@ func configure_generation(start: Callable, online := false, reset := false) -> v
 	_button("Back",close,true,actions)
 
 
+func enter_challenge() -> void:
+	_open("Friend challenge", "Paste the challenge code your friend sent you.")
+	cancel = close
+	var input := TextEdit.new()
+	input.custom_minimum_size = Vector2(500, 120)
+	input.placeholder_text = "Paste challenge code here"
+	body.add_child(input)
+	_button("Start challenge", func():
+		var data: Dictionary = preload("res://scripts/friend_challenge.gd").decode(input.text)
+		if data.is_empty():
+			message.text = "That challenge code is invalid or incomplete."
+			return
+		variant = data.variant
+		close()
+		app.start_friend_challenge(data)
+	)
+	_button("Back", close)
+
+
 func choose(version := 1) -> void:
 	variant = version
 	var data := Save.read(Save.slot(variant))
@@ -314,6 +338,22 @@ func choose(version := 1) -> void:
 	if not data.is_empty():
 		_button("Continue", _resume)
 	_button("New run", _confirm_new)
+	_button("Back", close)
+
+
+func choose_recreation(root_path := "user://diagnostics") -> void:
+	var recent := preload("res://scripts/infinite_diagnostics.gd").recent(root_path)
+	var entries: Array = recent.get("entries", [])
+	_open("Recreate a drop", "Choose a recent piece to practice its saved placement." if not entries.is_empty() else "No captured drops yet. Play Infinite to record them.")
+	cancel = close
+	if not entries.is_empty():
+		var choices := OptionButton.new()
+		for entry in entries:
+			choices.add_item("%s · Piece %d · %s" % [str(entry.get("started_at", "Run")).replace("T", " "), entry.piece_number, entry.shape])
+			choices.set_item_metadata(choices.item_count - 1, entry.path)
+		choices.select(choices.item_count - 1)
+		body.add_child(choices)
+		_button("Recreate", func(): app._recreate_drop(str(choices.get_item_metadata(choices.selected))))
 	_button("Back", close)
 
 
@@ -385,7 +425,7 @@ func pause_run(game) -> void:
 		_button("Level Select", confirm_exit.bind(game, false))
 		_button("Main Menu", confirm_exit.bind(game, true))
 		return
-	var can_save := Save.allowed(game)
+	var can_save: bool = Save.allowed(game) and not game.practice_run
 	_open("Infinite V%d paused" % variant, "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if can_save
 		else "Resume and wait for the piece to settle before saving.")
 	cancel = close

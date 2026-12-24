@@ -34,7 +34,11 @@ static func write(game, path := "") -> bool:
 	var data := {"version":VERSION, "released":game.dropped_count, "pending":game.current_stackable.is_dropped, "variant":run.variant, "floor":run.spawn_floor, "count":run.count, "archived":run.archived,
 		"bodies":bodies, "origin_y":run.origin_y, "best":game.best_height, "elite_at":run.elite_at,
 		"generation":run.settings,"current":run.current,"upcoming":run.upcoming,
+		"piece_history":run.piece_history, "history_complete":run.history_complete, "challenge_pieces":run.challenge_pieces, "challenge_height":run.challenge_height,
 		"next_piece":game.current_asset, "held":game.current_stackable.global_transform,
+		"undo_left":game.undo_left, "swaps_left":game.swaps_left,
+		"lock_left":game.lock_left, "glue_left":game.glue_left, "glue_armed":game.glue_armed,
+		"reward_piece_mark":game.reward_piece_mark, "reward_height_mark":game.reward_height_mark,
 		"seed":run.rng.seed, "state":run.rng.state, "settings":settings,
 		"yaw":game.camera.current_yaw, "pitch":game.camera.pitch,
 		"offset":game.camera.focus_offset, "zoom":game.camera.size}
@@ -90,12 +94,23 @@ static func consume(game, path := "") -> bool:
 	# resurrect a used checkpoint. The temporary name is never loaded.
 	if DirAccess.rename_absolute(path, path + ".used") != OK:
 		return false
+	game.undo_left = int(data.get("undo_left", 3))
+	game.swaps_left = int(data.get("swaps_left", 3))
+	game.lock_left = int(data.get("lock_left", 1))
+	game.glue_left = int(data.get("glue_left", 1))
+	game.glue_armed = bool(data.get("glue_armed", false))
+	game.reward_piece_mark = int(data.get("reward_piece_mark", floori(data.count / 10.0)))
+	game.reward_height_mark = int(data.get("reward_height_mark", floori(data.best / 1000.0)))
 	game.local_mode = "infinite"
 	game.dropped_count = data.get("released",data.count)
 	game.best_height = data.best
 	var run = game.run
 	run.archived = data.archived
 	run.settings = data.get("generation",run.settings)
+	run.piece_history = data.get("piece_history", [])
+	run.history_complete = bool(data.get("history_complete", data.has("piece_history") or int(data.get("released", data.count)) == 0))
+	run.challenge_pieces = data.get("challenge_pieces", [])
+	run.challenge_height = int(data.get("challenge_height", 0))
 	run.current = data.get("current",{})
 	run.upcoming = data.get("upcoming",{})
 	run.origin_y = data.origin_y
@@ -112,13 +127,17 @@ static func consume(game, path := "") -> bool:
 	if run.variant and data.version >= 4:
 		run.count = data.count
 		game.anchored_top = -float(run.origin_y)
+		var prefix := true
 		for piece in game.stackable_objects:
 			if piece.freeze:
-				game.anchored_count += 1
+				if prefix:
+					game.anchored_count += 1
 				game.anchored_top = maxf(game.anchored_top, piece.get_world_top_y())
-			elif piece.sleeping:
-				piece.load_pose = piece.global_transform
-				piece.restore_until = Engine.get_physics_frames() + 2
+			else:
+				prefix = false
+				if piece.sleeping:
+					piece.load_pose = piece.global_transform
+					piece.restore_until = Engine.get_physics_frames() + 2
 	else:
 		run.settle(game, data.count)
 		run.restore_sleep(game)

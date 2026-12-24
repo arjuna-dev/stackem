@@ -18,6 +18,33 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_account_menu(self):
+        self.run_validator("account_menu", "Account menu passed")
+
+    def test_friend_challenge(self):
+        self.run_validator("friend_challenge", "Friend challenge codec passed")
+
+    def test_challenge_invites(self):
+        self.run_validator("challenge_invite", "Challenge invite flow passed")
+
+    def test_infinite_diagnostics_and_recreation(self):
+        self.run_validator("infinite_diagnostics", "Infinite diagnostics passed", fps=120)
+
+    def test_infinite_powers_and_save(self):
+        self.run_validator("infinite_powers", "Infinite powers passed", fps=120)
+
+    def test_leaderboard_opens_from_click(self):
+        self.run_validator("leaderboard_click", "Leaderboard click passed")
+
+    def test_infinite_tools(self):
+        self.run_validator("infinite_tools", "Infinite tools passed")
+
+    def test_settle_credit(self):
+        self.run_validator("settle_credit", "Settle credit passed", fps=120)
+
+    def test_helix_probe(self):
+        self.run_validator("helix_probe", "Helix probe passed", fps=120)
+
     def test_round_faces_settle_on_floor(self):
         self.run_validator("spool", "Round faces settled")
 
@@ -40,7 +67,7 @@ class GodotTest(unittest.TestCase):
         self.run_validator("architecture", "Architecture generation passed")
 
     def test_game_start_and_quit(self):
-        output = self.run_validator("game_start", "Countdown and quit passed")
+        output = self.run_validator("game_start", "Immediate start and quit passed")
         self.assertIn("Infinite V1 | Pieces 7 | Height 12.34 m", output)
 
     def test_replay_capture(self):
@@ -70,8 +97,11 @@ class GodotTest(unittest.TestCase):
         engine = os.environ.get("GODOT", "godot")
         if not shutil.which(engine):
             self.skipTest("Godot unavailable")
+        args = [engine, "--headless", "--fixed-fps", str(fps), "--path", ".", "--script", "res://" + self.validator]
+        if name == "infinite_diagnostics":
+            args += ["--", "--drop-diagnostics"]
         result = subprocess.run(
-            [engine, "--headless", "--fixed-fps", str(fps), "--path", ".", "--script", "res://" + self.validator],
+            args,
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
         )
         self.observation = validate_output(result.returncode, result.stdout, marker)
