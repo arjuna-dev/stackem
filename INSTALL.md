@@ -76,6 +76,12 @@ external network for Caddy, so that connection is restored on recreation. Keep
 that declaration when updating Faceoff's Compose file, and check both public
 `/healthcheck` endpoints after proxy changes.
 
+The live server also uses the existing local, uncommitted versions of
+`backend/modules/arena.lua` and `backend/modules/leaderboards.lua`. Those
+changes are not included on the `google-auth-nakama` branch. Preserve them
+when updating the server; replacing them with this branch would remove those
+multiplayer and leaderboard changes.
+
 The server stores the Google desktop OAuth secret in `/opt/stackem/.env` and
 exchanges sign-in codes in Nakama. Do not copy that file into a build or Git.
 Google's OAuth app is in production. The public privacy policy is served at
