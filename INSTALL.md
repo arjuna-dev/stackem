@@ -99,5 +99,12 @@ Google's OAuth app is in production. The public privacy policy is served at
 `https://v2202609416975518577.goodsrv.de/privacy`; its source is
 `public/privacy.html`. Update the Stack'em route in the shared Caddyfile when
 changing that page, validate the Caddy configuration, and check both services.
+Daily PostgreSQL backups are enabled with `stackem-backup.timer`. The script
+`deploy/stackem/backup.sh` verifies each archive can be listed, keeps daily
+archives for at least 30 days, and stores them in `/opt/stackem/backups` with
+root-only access. Check `systemctl status stackem-backup.timer` and
+`systemctl status stackem-backup.service` on the server. These backups are on
+the same server and do not protect against loss of the server itself.
+
 The snapshot `/opt/stackem/backups/pre-nakama-3.43.dump` was made before the
 Nakama upgrade; it is not an automatic backup schedule.
