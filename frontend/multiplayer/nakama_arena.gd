@@ -5,6 +5,7 @@ signal offline
 
 const LOCAL := "http://127.0.0.1:7350"
 const CLIENT_KEY := "stackem-local-server-key"
+const OnlineConfig = preload("res://scripts/online_config.gd")
 var player_name := "Player"
 var account_token := ""
 var account_url := ""
@@ -69,7 +70,7 @@ func send(url: String, data: Dictionary) -> void:
 		return
 	var key := OS.get_environment("NAKAMA_SERVER_KEY")
 	if key.is_empty():
-		key = CLIENT_KEY
+		key = OnlineConfig.key_for(endpoint)
 	var headers := ["Content-Type: application/json", "Authorization: Basic " + Marshalls.raw_to_base64((key + ":").to_utf8_buffer())]
 	# Keep guest identities distinct across servers. Never send the saved local secret.
 	var identifier := (endpoint + ":" + device_id).sha256_text()

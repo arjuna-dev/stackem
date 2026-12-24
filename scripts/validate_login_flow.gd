@@ -1,6 +1,7 @@
 extends SceneTree
 
 const SteamAdapter = preload("res://frontend/auth/steam_auth_adapter.gd")
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 
 func _initialize() -> void:
@@ -8,6 +9,13 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_assert(OnlineConfig.desktop_google_client_id().ends_with(".apps.googleusercontent.com"), "Desktop builds need the Google client ID")
+	var desktop_flow = load("res://frontend/auth/google_desktop.gd").new()
+	root.add_child(desktop_flow)
+	desktop_flow.verifier = "verifier"
+	desktop_flow.redirect = "http://127.0.0.1:1234/"
+	_assert(desktop_flow.build_exchange_payload("code") == {"code":"code", "verifier":"verifier", "redirect":"http://127.0.0.1:1234/"}, "Desktop exchange must send the callback details")
+	desktop_flow.free()
 	var login_scene = load("res://frontend/auth/login.tscn")
 	_assert(login_scene != null, "Login scene must load")
 

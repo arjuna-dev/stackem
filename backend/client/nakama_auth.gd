@@ -7,6 +7,7 @@ signal session_cleared
 
 const SESSION_PATH = "user://nakama_session.json"
 const SUPPORTED_PROVIDERS = ["google", "steam"]
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 @export var server_url = "http://127.0.0.1:7350"
 @export var server_key = "stackem-local-server-key"
@@ -16,6 +17,20 @@ var _request: HTTPRequest
 
 
 func _ready() -> void:
+	server_url = OnlineConfig.default_url(OS.has_feature("editor"))
+	var config := ConfigFile.new()
+	config.load("user://arena.cfg")
+	if OnlineConfig.migrate_saved_server(config, OS.has_feature("editor")):
+		config.save("user://arena.cfg")
+	if config.has_section_key("user", "nakama_url"):
+		server_url = str(config.get_value("user", "nakama_url", server_url)).strip_edges().trim_suffix("/")
+	var configured_url := OS.get_environment("STACKEM_URL").strip_edges()
+	if not configured_url.is_empty():
+		server_url = configured_url.trim_suffix("/")
+	server_key = OnlineConfig.key_for(server_url)
+	var configured_key := OS.get_environment("NAKAMA_SERVER_KEY")
+	if not configured_key.is_empty():
+		server_key = configured_key
 	_request = HTTPRequest.new()
 	add_child(_request)
 	_request.request_completed.connect(_on_request_completed)
@@ -81,7 +96,12 @@ func get_authorization_header() -> String:
 func is_authenticated() -> bool:
 	if session.is_empty() or not session.has("token"):
 		return false
-	return _jwt_expiry(session.token) > Time.get_unix_time_from_system()
+	return session_matches_server(session) and _jwt_expiry(session.token) > Time.get_unix_time_from_system()
+
+
+func session_matches_server(saved: Dictionary) -> bool:
+	var issuer := str(saved.get("server_url", "")).strip_edges().trim_suffix("/")
+	return not issuer.is_empty() and issuer == server_url.strip_edges().trim_suffix("/")
 
 
 func clear_session() -> void:
@@ -140,6 +160,7 @@ func _on_request_completed(
 		return
 
 	session = response
+	session["server_url"] = server_url.trim_suffix("/")
 	_save_session()
 	authentication_succeeded.emit(session)
 

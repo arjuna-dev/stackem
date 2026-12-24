@@ -1,0 +1,19 @@
+name: stackem-prod
+
+logger:
+  level: INFO
+
+runtime:
+  path: /nakama/data/modules
+
+session:
+  token_expiry_sec: 7200
+  refresh_token_expiry_sec: 2592000
+
+socket:
+  max_message_size_bytes: 1048576
+
+google_auth:
+  client_ids:
+    - "211663738823-t7i9ov0ccickhi5qje41tio36btqq13l.apps.googleusercontent.com"
+    - "211663738823-e7huhnlcg7b7av9n3tbafe6e08r267gc.apps.googleusercontent.com"

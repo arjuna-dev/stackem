@@ -6,6 +6,7 @@ signal continue_requested(mode: String)
 const GoogleAdapter = preload("res://frontend/auth/google_auth_adapter.gd")
 const SteamAdapter = preload("res://frontend/auth/steam_auth_adapter.gd")
 const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 @onready var auth = $NakamaAuth
 @onready var google_button: Button = $Layout/Card/Content/GoogleButton
@@ -21,23 +22,34 @@ var google_available := false
 var steam_available := false
 var _google_adapter = GoogleAdapter.new()
 var _steam_adapter = SteamAdapter.new()
+var _web_adapter: Node
 var _continuing = false
 
 
 func _enter_tree() -> void:
-	if not OS.has_feature("web"):
-		$NakamaAuth.set_script(load("res://backend/client/nakama_auth.gd"))
+	$NakamaAuth.set_script(load("res://backend/client/nakama_auth.gd"))
 
 
 func _ready() -> void:
 	theme = StackTheme.create()
 	if OS.has_feature("web"):
 		$Layout/Card/Content/DeveloperToggle.hide()
-		google_button.hide()
 		steam_button.hide()
+		google_available = not OnlineConfig.GOOGLE_WEB_CLIENT_ID.is_empty()
+		google_button.visible = google_available
+		if google_available:
+			_web_adapter = preload("res://frontend/auth/google_web.gd").new()
+			add_child(_web_adapter)
+			_web_adapter.token_received.connect(func(token): submit_provider_token("google", token))
+			_web_adapter.failed.connect(func(message): show_provider_error("google", message))
+			_web_adapter.start(OnlineConfig.GOOGLE_WEB_CLIENT_ID, google_button)
+		auth.authentication_succeeded.connect(_on_authentication_succeeded)
+		auth.authentication_failed.connect(_on_authentication_failed)
 		guest_button.pressed.connect(_continue_as_guest)
 		guest_button.grab_focus.call_deferred()
-		_set_busy(false, "Play as a guest. Progress is stored in this browser when available.")
+		_set_busy(false, "Sign in to sync your account, or play as a guest." if google_available else "Play as a guest. Progress is stored in this browser when available.")
+		if auth.is_authenticated():
+			_continue.call_deferred("authenticated")
 		return
 	for plugin_name in GoogleAdapter.GOOGLE_PLUGIN_SINGLETONS:
 		if Engine.has_singleton(plugin_name):
@@ -45,6 +57,7 @@ func _ready() -> void:
 			google_available = plugin.has_method("sign_in") and plugin.has_signal("id_token_received")
 			if google_available:
 				break
+	google_available = google_available or (not OS.has_feature("mobile") and not OnlineConfig.desktop_google_client_id().is_empty() and (auth.server_url == OnlineConfig.PUBLIC_URL or not OS.get_environment("STACKEM_GOOGLE_DESKTOP_SECRET").is_empty()))
 	steam_available = Engine.has_singleton("Steam") and Engine.get_singleton("Steam").has_method("getAuthSessionTicket")
 	if not google_available:
 		google_button.text = "Google sign in unavailable"
@@ -79,8 +92,6 @@ func _ready() -> void:
 
 
 func submit_provider_token(provider: String, token: String) -> void:
-	if OS.has_feature("web"):
-		return
 	var clean_token = token.strip_edges()
 	if clean_token.is_empty():
 		_set_busy(false, "Paste a provider token before authenticating.")
@@ -117,6 +128,8 @@ func _on_authentication_failed(message: String) -> void:
 
 
 func _set_busy(busy: bool, message: String) -> void:
+	if is_instance_valid(_web_adapter):
+		_web_adapter.set_busy(busy)
 	google_button.disabled = busy or not google_available
 	steam_button.disabled = busy or not steam_available
 	guest_button.disabled = busy

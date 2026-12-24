@@ -7,6 +7,7 @@ const Style = preload("res://frontend/menu/stackem_theme.gd")
 const PROFILE = "user://arena.cfg"
 
 const Transport = preload("res://frontend/multiplayer/nakama_arena.gd")
+const OnlineConfig = preload("res://scripts/online_config.gd")
 
 var app
 var transport: Transport
@@ -90,7 +91,7 @@ func _ready() -> void:
 	nickname = _field(settings, "Player name", config.get_value("user", "name", "Player" + str(config.get_value("user","token")).left(4)))
 	nickname.max_length = 18
 	_label(settings, "Room and leaderboard server", 15)
-	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", Transport.LOCAL))
+	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", OnlineConfig.default_url(OS.has_feature("editor"))))
 	check_button = _button(settings, "Test connection", _check_connection)
 	probe = HTTPRequest.new()
 	probe.timeout = 5

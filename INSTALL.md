@@ -55,3 +55,32 @@ To stop both services entirely, run `docker compose stop`. To host again, repeat
 * If Safari works but the game fails, check the game address has no `/healthcheck` suffix. For developers, `STACKEM_URL` overrides Settings.
 * If automatic detection fails, find the host's IPv4 address in System Settings under WiFi and Details. Run `python3 scripts/wifi.py --ip 192.168.1.252` with your current private address.
 * If both tests pass but joining fails, confirm the same address and game version on both Macs and create a new room. The connection test checks HTTP. Joining a room also tests the live socket.
+
+### Google sign-in
+
+Exported desktop and web builds use the hosted Nakama server. Desktop sign-in opens a browser and returns through a local loopback connection. Mobile sign-in requires a separate integration.
+
+### Hosted Stack'em server
+
+The production stack is in `/opt/stackem` on the Netcup VPS. It has its own
+PostgreSQL volume and Nakama process, separate from Faceoff. The public API is
+`https://v2202609416975518577.goodsrv.de`; the desktop client uses this address
+by default in exported builds. Editor runs still default to the local server.
+The Nakama console and database are not published to the internet.
+
+The Faceoff Caddy proxy also serves Stack'em. Its container is connected to both
+the Faceoff network and `stackem-production_default`, and its routes use the
+full container names so that each Nakama instance resolves its own database.
+The server's Faceoff Compose configuration declares the Stack'em network as an
+external network for Caddy, so that connection is restored on recreation. Keep
+that declaration when updating Faceoff's Compose file, and check both public
+`/healthcheck` endpoints after proxy changes.
+
+The server stores the Google desktop OAuth secret in `/opt/stackem/.env` and
+exchanges sign-in codes in Nakama. Do not copy that file into a build or Git.
+Google's OAuth app is in production. The public privacy policy is served at
+`https://v2202609416975518577.goodsrv.de/privacy`; its source is
+`public/privacy.html`. Update the Stack'em route in the shared Caddyfile when
+changing that page, validate the Caddy configuration, and check both services.
+The snapshot `/opt/stackem/backups/pre-nakama-3.43.dump` was made before the
+Nakama upgrade; it is not an automatic backup schedule.
