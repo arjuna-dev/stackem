@@ -68,6 +68,17 @@ PostgreSQL volume and Nakama process, separate from Faceoff. The public API is
 by default in exported builds. Editor runs still default to the local server.
 The Nakama console and database are not published to the internet.
 
+When checking or updating this deployment, use its existing Compose project
+name and both configuration files. For example:
+
+```sh
+cd /opt/stackem
+docker compose -p stackem-production -f docker-compose.yml -f docker-compose.production.yml ps
+```
+
+Omitting `-p stackem-production` selects a different project and can create
+a second set of containers if used with `up`.
+
 The Faceoff Caddy proxy also serves Stack'em. Its container is connected to both
 the Faceoff network and `stackem-production_default`, and its routes use the
 full container names so that each Nakama instance resolves its own database.
