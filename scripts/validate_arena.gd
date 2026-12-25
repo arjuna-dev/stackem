@@ -121,7 +121,7 @@ func run() -> void:
 		var solo = a.app.get_node("Main")
 		assert(solo.run.count == 1 and solo.run.variant == version)
 		solo._fail_local_game("test")
-		assert(a.config.get_value("infinite_v%d" % version,"last_height_cm")==solo.best_height)
+		assert(a.config.get_value("infinite_rules2_v%d" % version,"last_height_cm")==solo.best_height)
 		assert(a.config.get_value("user","pending",0)==0)
 		a.app._exit_to_menu()
 		await process_frame

@@ -125,6 +125,8 @@ func focus_tower() -> void:
 
 func _control(piece, lift: bool) -> void:
 	game.current_stackable = piece
+	if not sky and not view.overview:
+		game.camera.set_focus_target(piece)
 	game.current_asset = game.piece_queue[piece.multiplayer_piece_index-1]
 	piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	piece.freeze = true

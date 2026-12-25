@@ -19,6 +19,7 @@ func stack(version: int, rapid: bool) -> bool:
 	var board = preload("res://main.tscn").instantiate()
 	root.add_child(board)
 	board.run.variant = version
+	board.run.auto_lock = version == 1
 	board.run.rng.seed = 1337
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1437

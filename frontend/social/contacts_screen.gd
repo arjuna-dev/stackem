@@ -96,7 +96,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func call_social(action: String, data: Dictionary = {}) -> Dictionary:
 	if token.is_empty() or server_url.is_empty():
-		return {"ok":false, "error":"Sign in to use contacts and invites."}
+		return {"ok":false, "error":"Sign in to use friends and invites."}
 	var request := HTTPRequest.new()
 	request.timeout = 15
 	add_child(request)
@@ -171,7 +171,7 @@ func _show_error(result: Dictionary) -> bool:
 func _require_sign_in() -> bool:
 	if not token.is_empty():
 		return false
-	message.text = "Sign in to use contacts and invites."
+	message.text = "Sign in to use friends and invites."
 	_button(body, "Sign in", func():
 		close()
 		sign_in_requested.emit()
@@ -181,7 +181,7 @@ func _require_sign_in() -> bool:
 
 func open_contacts(code := "") -> void:
 	challenge_code = code
-	var current := _page("contacts", "Choose a friend" if not code.is_empty() else "Contacts",
+	var current := _page("contacts", "Choose a friend" if not code.is_empty() else "Friends",
 		"Choose a friend or add them using their player name." if not code.is_empty() else "Add a friend by player name. Players you play with appear here too.")
 	if _require_sign_in():
 		return
@@ -203,7 +203,7 @@ func open_contacts(code := "") -> void:
 	var contacts_value = result.get("contacts", [])
 	var contacts: Array = contacts_value if contacts_value is Array else []
 	if contacts.is_empty():
-		message.text = "No contacts yet. Ask your friend for their player name, or finish a multiplayer match together."
+		message.text = "No friends yet. Ask your friend for their player name, or finish a multiplayer match together."
 	for item in contacts:
 		var row := _row(str(item.name))
 		if not code.is_empty():
@@ -236,7 +236,7 @@ func open_invites() -> void:
 	var current := _page("invites", "Invites", "Accept a challenge to play the same pieces.")
 	if _require_sign_in():
 		return
-	_button(body, "Contacts", open_contacts)
+	_button(body, "Friends", open_contacts)
 	var result := await call_social("inbox")
 	if current != revision or _show_error(result):
 		return
@@ -268,7 +268,7 @@ func _answer(id: String, accept: bool) -> void:
 
 
 func open_profile() -> void:
-	var current := _page("profile", "Player name", "Share your player name with a friend so they can add you in Contacts.")
+	var current := _page("profile", "Player name", "Share your player name with a friend so they can add you in Friends.")
 	if _require_sign_in():
 		return
 	var result := await call_social("profile")

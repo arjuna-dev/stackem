@@ -10,7 +10,7 @@ func _initialize():
 func run():
 	var game = Game.instantiate()
 	root.add_child(game)
-	game.run.variant = 1
+	game.run.variant = 2
 	game.start_local_game("infinite")
 	var current: Dictionary = game.run.current
 	var next: Dictionary = game.run.upcoming
@@ -69,7 +69,7 @@ func run():
 func overlapping_tower_piece() -> void:
 	var board = Game.instantiate()
 	root.add_child(board)
-	board.run.variant = 1
+	board.run.variant = 2
 	board.placement_checks_enabled = false
 	board.run.current = {"shape":"Cube", "size":1.0, "scale":Vector3.ONE, "angle":0.0, "basis":Basis.IDENTITY}
 	board.run.upcoming = {"shape":"Sphere", "size":0.5, "scale":Vector3.ONE*0.5, "angle":0.0, "basis":Basis.IDENTITY}

@@ -9,7 +9,7 @@ func _initialize() -> void:
 func run() -> void:
 	var board = Game.instantiate()
 	root.add_child(board)
-	board.run.variant = 1
+	board.run.variant = 2
 	board.placement_checks_enabled = false
 	board.run.current = {"shape":"Cube", "size":1.0, "scale":Vector3.ONE, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
 	board.run.upcoming = board.run.current.duplicate(true)
@@ -62,7 +62,7 @@ func run() -> void:
 	await process_frame
 	board = Game.instantiate()
 	root.add_child(board)
-	board.run.variant = 1
+	board.run.variant = 2
 	assert(Save.consume(board, file))
 	assert(board.lock_left == 0 and board.glue_left == 0 and board.reward_height_mark == 1)
 	assert(board.stackable_objects[0].freeze and not board.stackable_objects[1].freeze)
@@ -72,11 +72,10 @@ func run() -> void:
 	board.queue_free()
 	await process_frame
 	if "--only" in OS.get_cmdline_user_args():
-		await ground_glue(1)
+		await ground_glue(2)
 		print("Infinite powers passed")
 		quit()
 		return
-	await ground_glue(1)
 	await ground_glue(2)
 	await undo_powers()
 	print("Infinite powers passed")
@@ -150,7 +149,7 @@ func undo_powers() -> void:
 	app.get_node("AudioManager").lobby_music_path = ""
 	app.get_node("AudioManager").gameplay_music_path = ""
 	root.add_child(app)
-	app.infinite_menu.variant = 1
+	app.infinite_menu.variant = 2
 	var board = app._replace_game(false, "infinite")
 	board.placement_checks_enabled = false
 	board.undo_slot = "user://power-undo-test-%d.run" % OS.get_process_id()

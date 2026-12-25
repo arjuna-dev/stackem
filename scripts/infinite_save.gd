@@ -6,7 +6,7 @@ const Tower = preload("res://scripts/infinite_tower.gd")
 
 
 static func slot(variant: int) -> String:
-	var path := "user://infinite-v%d.run" % variant if variant else SLOT
+	var path := "user://infinite-rules2-v%d.run" % variant if variant else SLOT
 	return path + ".playtesting" if preload("res://scripts/playtest.gd").restricted() else path
 
 
@@ -45,7 +45,7 @@ static func write(game, path := "") -> bool:
 		settings[key] = panel.get_node(key).value
 	var data := {"version":VERSION, "released":game.dropped_count, "pending":game.current_stackable.is_dropped, "variant":run.variant, "floor":run.spawn_floor, "count":run.count, "archived":run.archived,
 		"bodies":bodies, "origin_y":run.origin_y, "best":game.best_height, "elite_at":run.elite_at,
-		"generation":run.settings,"current":run.current,"upcoming":run.upcoming,
+		"auto_lock":run.auto_lock, "generation":run.settings,"current":run.current,"upcoming":run.upcoming,
 		"piece_history":run.piece_history, "history_complete":run.history_complete, "challenge_pieces":run.challenge_pieces, "challenge_height":run.challenge_height,
 		"next_piece":game.current_asset, "held":game.current_stackable.global_transform,
 		"undo_left":game.undo_left, "swaps_left":game.swaps_left,
@@ -118,6 +118,7 @@ static func consume(game, path := "") -> bool:
 	game.best_height = data.best
 	var run = game.run
 	run.archived = data.archived
+	run.auto_lock = bool(data.get("auto_lock", data.get("variant", 0) == 1))
 	run.settings = data.get("generation",run.settings)
 	run.piece_history = data.get("piece_history", [])
 	run.history_complete = bool(data.get("history_complete", data.has("piece_history") or int(data.get("released", data.count)) == 0))

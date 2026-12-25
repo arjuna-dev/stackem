@@ -4,8 +4,8 @@ const PREFIX := "STACKEM1:"
 const MAX_CODE := 1000000
 const Groups = preload("res://architecture_groups.json")
 
-static func encode(pieces: Array, height: int, variant: int) -> String:
-	var data := {"pieces":pieces, "height":height, "variant":variant}
+static func encode(pieces: Array, height: int, variant: int, auto_lock := false) -> String:
+	var data := {"pieces":pieces, "height":height, "variant":variant, "auto_lock":auto_lock}
 	if not _valid(data):
 		return ""
 	var code := PREFIX + Marshalls.raw_to_base64(var_to_bytes(data))
@@ -22,6 +22,8 @@ static func decode(code: String) -> Dictionary:
 	return data if data is Dictionary and _valid(data) else {}
 
 static func _valid(data: Dictionary) -> bool:
+	if data.has("auto_lock") and not data.auto_lock is bool:
+		return false
 	if not data.get("pieces") is Array or data.pieces.is_empty() or data.pieces.size() > 2000:
 		return false
 	if not data.get("height") is int or data.height < 0 or data.height > 999900 or data.get("variant") not in [1, 2]:

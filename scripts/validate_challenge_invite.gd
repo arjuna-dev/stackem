@@ -80,7 +80,7 @@ func run() -> void:
 	fake.configure("https://example.test", "test")
 	fake.empty_contacts = true
 	fake.open_contacts("STACKEM1:YWJj")
-	assert(fake.message.text.contains("No contacts yet"), "Empty server object must display empty contacts")
+	assert(fake.message.text.contains("No friends yet"), "Empty server object must display empty contacts")
 	fake.empty_contacts = false
 	app._start_quick_play("infinite")
 	await process_frame

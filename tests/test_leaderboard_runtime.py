@@ -60,7 +60,7 @@ class LeaderboardRuntimeContractTest(unittest.TestCase):
         self.assertIn('default_scope = "campaign_global_v1"', client)
         self.assertIn("func list_leaderboard", client)
         self.assertIn('scope != "campaign_global_v1"', client)
-        self.assertIn('"infinite_v1"', panel_script)
+        self.assertIn('"infinite_rules2_v1"', panel_script)
         for view in ["Personal", "World", "Friends"]:
             self.assertIn(view, panel_script)
         self.assertIn('client.list_scores', panel_script)

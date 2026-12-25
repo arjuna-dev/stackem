@@ -10,6 +10,8 @@ func _initialize() -> void:
 func run() -> void:
 	var pieces := [{"shape":"Cube", "size":1.0, "scale":Vector3.ONE, "angle":0.0, "basis":Basis.IDENTITY, "band":2}, {"shape":"Cube", "size":0.8, "scale":Vector3(0.8,0.9,1.0), "angle":1.0, "basis":Basis.IDENTITY, "band":1}]
 	var code: String = Challenge.encode(pieces, 1234, 1)
+	var locked_code: String = Challenge.encode(pieces, 1234, 1, true)
+	assert(Challenge.decode(locked_code).get("auto_lock", false), "Challenge must preserve auto-lock")
 	var parsed: Dictionary = Challenge.decode(code)
 	assert(parsed.get("pieces") == pieces and parsed.get("height") == 1234 and parsed.get("variant") == 1)
 	assert(Challenge.decode("not a challenge").is_empty())

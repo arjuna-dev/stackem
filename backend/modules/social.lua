@@ -93,7 +93,7 @@ local function social_rpc(ctx, payload)
     nk.storage_delete({{collection="stackem_contacts",key=req.id,user_id=uid}})
     return result({})
   elseif req.action == "run" then
-    if (req.scope ~= "infinite_v1" and req.scope ~= "infinite_v2") or type(req.id) ~= "string" then
+    if (req.scope ~= "infinite_rules2_v1" and req.scope ~= "infinite_rules2_v2" and req.scope ~= "infinite_rules2_v1_auto" and req.scope ~= "infinite_rules2_v2_auto") or type(req.id) ~= "string" then
       return fail("Invalid leaderboard entry.")
     end
     local objects = nk.storage_read({{collection="stackem_runs",key=req.scope,user_id=req.id}})

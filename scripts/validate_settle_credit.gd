@@ -28,7 +28,7 @@ func trial(glue := false) -> void:
 	var board = Game.instantiate()
 	root.add_child(board)
 	board.placement_checks_enabled = false
-	board.run.variant = 1
+	board.run.variant = 2
 	board.run.rng.seed = 4242
 	board.run.current = recipe("Cube", 1.0)
 	board.run.upcoming = recipe("Cube", 0.5)

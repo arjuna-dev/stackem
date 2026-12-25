@@ -65,7 +65,7 @@ func run() -> void:
 	replay._request_drop()
 	assert(replay.current_stackable.is_dropped)
 	replay._fail_local_game("practice result")
-	assert(not app.arena.config.has_section_key("infinite_v1", "last_height_cm"))
+	assert(not app.arena.config.has_section_key("infinite_rules2_v1", "last_height_cm"))
 	app.infinite_menu.choose_recreation(board.diagnostic_root)
 	var choices: OptionButton
 	for child in app.infinite_menu.body.get_children():

@@ -59,7 +59,7 @@ func _ready() -> void:
 	main_content.move_child(account_row, 3)
 	var social_row := HBoxContainer.new()
 	var contacts_button := Button.new()
-	contacts_button.text = "Contacts"
+	contacts_button.text = "Friends"
 	contacts_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	contacts_button.theme_type_variation = &"QuietButton"
 	contacts_button.pressed.connect(func(): challenge_requested.emit())

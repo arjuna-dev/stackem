@@ -5,8 +5,10 @@ signal challenge_requested(scope: String, owner: String, code: String)
 
 const Style = preload("res://frontend/menu/stackem_theme.gd")
 const SCOPES = [
-	{"id":"infinite_v1", "label":"Infinite V1"},
-	{"id":"infinite_v2", "label":"Infinite V2"},
+	{"id":"infinite_rules2_v1", "label":"Infinite V1"},
+	{"id":"infinite_rules2_v1_auto", "label":"Infinite V1 · auto-lock"},
+	{"id":"infinite_rules2_v2", "label":"Infinite V2"},
+	{"id":"infinite_rules2_v2_auto", "label":"Infinite V2 · auto-lock"},
 	{"id":"campaign_global_v1", "label":"Campaign"},
 	{"id":"arena_coop", "label":"Co-op"},
 	{"id":"arena_survival", "label":"Survival"},

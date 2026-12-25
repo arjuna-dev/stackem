@@ -87,6 +87,8 @@ func toggle() -> void:
 	overview = not overview
 	if overview:
 		own_focus = camera.focus_position
+		if not game.terrain.sky:
+			camera.set_focus_target(null)
 		own_pitch = camera.pitch
 		own_zoom = camera.size
 		camera.focus_position = middle
@@ -94,6 +96,8 @@ func toggle() -> void:
 		camera.size = 110 if centers.size() > 2 else 80
 	else:
 		camera.focus_position = Vector3(0,2+game.terrain.height/100.0,0) if game.terrain.sky and game.terrain.fallen.is_empty() else own_focus
+		if not game.terrain.sky and is_instance_valid(game.current_stackable):
+			camera.set_focus_target(game.current_stackable)
 		camera.pitch = own_pitch
 		camera.size = own_zoom
 	camera._update_camera()

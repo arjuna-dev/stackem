@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_infinite_mode_rules(self):
+        self.run_validator("infinite_mode_rules", "Infinite mode rules passed")
+
     def test_shape_contacts_on_dynamic_foundation(self):
         self.run_validator("shape_contacts", "Shape contacts passed", fps=120)
 

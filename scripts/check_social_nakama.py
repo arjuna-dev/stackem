@@ -96,12 +96,12 @@ def main():
         assert len(invites) == 1
         assert rpc("stackem_social", {"action": "accept", "id": invites[0]["id"]}, b)["code"] == code
         assert not rpc("stackem_social", {"action": "inbox"}, b).get("invites")
-        assert rpc("write_score", {"scope": "infinite_v1", "score": 1234, "pieces": 4,
+        assert rpc("write_score", {"scope": "infinite_rules2_v1", "score": 1234, "pieces": 4,
                                    "elapsed_ms": 12000, "powers": {"swap": 1}, "code": code}, a)["ok"]
-        record = rpc("list_scores", {"scope": "infinite_v1", "view": "world"}, b)["records"][0]
+        record = rpc("list_scores", {"scope": "infinite_rules2_v1", "view": "world"}, b)["records"][0]
         assert int(record["score"]) == 1234 and record["metadata"]["pieces"] == 4
         assert record["username"] == alice
-        assert not rpc("stackem_social", {"action": "run", "scope": "infinite_v1",
+        assert not rpc("stackem_social", {"action": "run", "scope": "infinite_rules2_v1",
                                          "id": contact["id"]}, a)["ok"]
 
         with ThreadPoolExecutor(max_workers=8) as pool:

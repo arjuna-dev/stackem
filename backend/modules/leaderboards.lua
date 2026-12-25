@@ -42,7 +42,8 @@ local function list_campaign_leaderboard(context, payload)
   })
 end
 
-local boards = { infinite_v1 = true, infinite_v2 = true, campaign_global_v1 = true, arena_coop = true, arena_survival = true, arena_pieces = true, arena_height = true }
+local infinite_boards = {infinite_rules2_v1=true, infinite_rules2_v2=true, infinite_rules2_v1_auto=true, infinite_rules2_v2_auto=true}
+local boards = { infinite_rules2_v1=true, infinite_rules2_v2=true, infinite_rules2_v1_auto=true, infinite_rules2_v2_auto=true, campaign_global_v1 = true, arena_coop = true, arena_survival = true, arena_pieces = true, arena_height = true }
 
 local function list_scores(context, payload)
   if not context.user_id or context.user_id == "" then return fail("Sign in first.") end
@@ -64,7 +65,7 @@ end
 local function write_score(context, payload)
   if not context.user_id or context.user_id == "" then return fail("Sign in first.") end
   local ok, req = pcall(nk.json_decode, payload)
-  if not ok or type(req) ~= "table" or (req.scope ~= "infinite_v1" and req.scope ~= "infinite_v2") or
+  if not ok or type(req) ~= "table" or not infinite_boards[req.scope] or
       type(req.score) ~= "number" or req.score < 0 or req.score > 999900 or
       req.score ~= math.floor(req.score) then return fail("Invalid score.") end
   local _, existing = nk.leaderboard_records_list(req.scope,{context.user_id},1,"")
@@ -87,6 +88,11 @@ local function write_score(context, payload)
       value={code=code,score=req.score},permission_read=0,permission_write=0}})
   end
   return nk.json_encode({ok=true})
+end
+
+-- New rule sets need boards even when the original run_once has already run.
+for id in pairs(infinite_boards) do
+  pcall(nk.leaderboard_create,id,true,"desc","best",nil,{},true)
 end
 
 nk.register_rpc(list_scores, "list_scores")

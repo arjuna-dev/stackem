@@ -28,6 +28,7 @@ var history_complete := true
 var challenge_pieces := []
 var challenge_height := 0
 var variant := 0
+var auto_lock := false
 var spawn_floor := 0.0
 var count := 0
 # Zero means unseen. Retain the placement number after the badge disappears.
@@ -109,7 +110,7 @@ func settle(game, total: int) -> void:
 	var bodies = game.stackable_objects
 	if game.anchored_count == 0:
 		game.anchored_top = -float(origin_y)
-	if variant != 2 and bodies.size() > WINDOW:
+	if (variant == 0 or auto_lock) and bodies.size() > WINDOW:
 		var old = bodies.pop_front()
 		if not game.infinite_together:
 			archived.append(record(old))
@@ -117,15 +118,15 @@ func settle(game, total: int) -> void:
 		game.anchored_count -= 1
 	var top: float = game.get_tower_height_cm() / 100.0 - origin_y
 	# Moving the entire V2 tower would wake every sleeping contact.
-	var shift := SHIFT if variant != 2 and top >= SHIFT + 16 else 0
+	var shift := SHIFT if (variant == 0 or auto_lock) and top >= SHIFT + 16 else 0
 	if shift:
 		origin_y += shift
 		game.get_node("Ground").position.y = -origin_y
 		game.camera.focus_position.y -= shift
 		game.anchored_top -= shift
-	if variant == 2:
+	if variant != 0 and not auto_lock:
 		return
-	var fixed := maxi(0, bodies.size() - (18 if variant == 1 else ACTIVE))
+	var fixed := maxi(0, bodies.size() - (18 if variant != 0 else ACTIVE))
 	for i in bodies.size():
 		var piece = bodies[i]
 		if shift:
@@ -136,7 +137,7 @@ func settle(game, total: int) -> void:
 			continue
 		# Kinematic freeze reuses the last held target, launching the
 		# stack back toward the release pose. Retire in place instead.
-		if variant == 1 and i < fixed:
+		if variant != 0 and i < fixed:
 			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		piece.freeze = i < fixed or piece.has_meta("power_locked")
 		if piece.freeze:
@@ -153,7 +154,7 @@ func compact_live(game, supported: Dictionary) -> void:
 	if game.stackable_objects.any(func(piece): return piece.has_meta("glue_targets") and not piece.freeze):
 		return
 	var retirement: int = game.stackable_objects.size() - 1 - 18
-	if variant != 1 or retirement <= 0:
+	if not auto_lock or variant == 0 or retirement <= 0:
 		return
 	if retirement <= game.anchored_count and game.current_stackable.position.y < SHIFT + 16:
 		return
@@ -198,7 +199,7 @@ func restore_body(game, entry: Dictionary) -> void:
 	piece.commit_drop()
 	piece.sleeping = true
 	if variant:
-		if variant == 1 and entry.get("fixed", false):
+		if entry.get("fixed", false):
 			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 		piece.freeze = entry.get("fixed", false)
 		if entry.get("power_locked", false):

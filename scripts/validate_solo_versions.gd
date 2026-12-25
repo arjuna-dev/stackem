@@ -17,6 +17,7 @@ func board(version):
 	var g = Game.instantiate()
 	root.add_child(g)
 	g.run.variant = version
+	g.run.auto_lock = version == 1
 	g.run.rng.seed = 1337
 	return g
 

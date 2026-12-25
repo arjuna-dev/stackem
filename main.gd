@@ -552,7 +552,7 @@ func _clear_loaded_rest() -> void:
 func _save_undo() -> void:
 	if is_instance_valid(diagnostics):
 		diagnostics.capture_drop(current_stackable)
-	if undo_left > 0:
+	if run.variant == 2 and undo_left > 0:
 		undo_ready = UndoSave.write(self, undo_slot)
 
 
@@ -564,7 +564,7 @@ func _lock_tower() -> bool:
 		multiplayer_controller.request_coop_power("lock")
 		_update_tools()
 		return true
-	if not run.variant or network_round or game_over or lock_left <= 0 or local_mode != "infinite":
+	if run.variant != 2 or network_round or game_over or lock_left <= 0 or local_mode != "infinite":
 		return false
 	var locked := 0
 	for piece in stackable_objects:
@@ -637,7 +637,7 @@ func _toggle_glue() -> bool:
 		multiplayer_controller.request_coop_power("glue")
 		_update_tools()
 		return true
-	if not run.variant or network_round or game_over or glue_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped:
+	if run.variant != 2 or network_round or game_over or glue_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped:
 		return false
 	glue_armed = not glue_armed
 	if is_instance_valid(diagnostics):
@@ -654,7 +654,7 @@ func _toggle_glue() -> bool:
 func _swap_piece() -> void:
 	if not run.challenge_pieces.is_empty():
 		return
-	if not run.variant or network_round or game_over or swaps_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped or run.upcoming.is_empty():
+	if run.variant != 2 or network_round or game_over or swaps_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped or run.upcoming.is_empty():
 		return
 	var previous: Dictionary = run.current
 	run.current = run.upcoming
@@ -671,12 +671,12 @@ func _swap_piece() -> void:
 func _update_tools() -> void:
 	if not is_instance_valid(undo_button):
 		return
-	var solo: bool = run.variant != 0 and not network_round and local_mode == "infinite"
+	var solo: bool = run.variant == 2 and not network_round and local_mode == "infinite"
 	var coop: bool = infinite_together and network_round
 	undo_button.get_parent().visible = (solo or coop) and not game_over
 	undo_button.visible = solo
 	swap_button.visible = solo
-	result_undo.visible = run.variant != 0 and not network_round and local_mode == "infinite" and game_over and undo_ready and undo_left > 0 and best_height < InfiniteTower.CAP_CM
+	result_undo.visible = run.variant == 2 and not network_round and local_mode == "infinite" and game_over and undo_ready and undo_left > 0 and best_height < InfiniteTower.CAP_CM
 	undo_button.text = "↶  UNDO  %d" % undo_left
 	swap_button.text = "⇄  SWAP  %d" % swaps_left
 	lock_button.text = "Lock-in entire tower  %d" % lock_left
@@ -691,7 +691,7 @@ func _update_tools() -> void:
 
 
 func _connect_current_stackable() -> void:
-	if run.variant and not network_round:
+	if run.variant != 0 and not network_round:
 		current_stackable.before_drop.connect(_save_undo)
 	if _is_infinite():
 		current_stackable.dropped.connect(_clear_loaded_rest)

@@ -531,6 +531,15 @@ func settings(game = null) -> void:
 		_save_preferences()
 	)
 	display.add_child(setup)
+	_section("Infinite")
+	var auto_lock := CheckBox.new()
+	auto_lock.text = "Auto-lock below the latest 18 pieces (next run)"
+	auto_lock.button_pressed = Prefs.values.get("auto_lock", false)
+	auto_lock.toggled.connect(func(enabled):
+		Prefs.values.auto_lock = enabled
+		_save_preferences()
+	)
+	body.add_child(auto_lock)
 	if not game:
 		settings_options = app.menu.main_content.get_node("Options")
 		if not settings_options.has_meta("ordered"):
@@ -554,6 +563,7 @@ func settings(game = null) -> void:
 		body.add_child(physics)
 	_button("Restore Default Settings", func():
 		Prefs.values.show_generation = false
+		Prefs.values.auto_lock = false
 		Prefs.values.scroll = 0
 		for key in Prefs.LABELS:
 			Prefs.update(key, 100)

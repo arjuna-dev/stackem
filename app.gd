@@ -254,16 +254,18 @@ func _replace_game(
 		game.recreate_requested.connect(_recreate_drop)
 		game.run.settings = infinite_menu.generation.duplicate(true)
 		game.run.variant = infinite_menu.variant
+		game.run.auto_lock = Preferences.values.get("auto_lock", false)
 		if not pending_library_piece.is_empty():
 			game.library_first_shape = pending_library_piece
 			game.practice_run = true
 			pending_library_piece = ""
 		if not pending_friend_challenge.is_empty():
+			game.run.auto_lock = bool(pending_friend_challenge.get("auto_lock", false))
 			game.run.challenge_pieces = pending_friend_challenge.pieces.duplicate(true)
 			game.run.challenge_height = pending_friend_challenge.height
 			game.practice_run = true
 			pending_friend_challenge = {}
-		game.personal_best = arena.config.get_value("infinite_v%d" % game.run.variant, "best_height_cm", 0)
+		game.personal_best = arena.config.get_value(_infinite_scope(game), "best_height_cm", 0)
 		game.stack_settled.connect(func(_count, height):
 			if height >= game.run.CAP_CM:
 				_record_infinite_result(game)
@@ -303,7 +305,7 @@ func _replace_game(
 
 
 func _undo_infinite(game) -> void:
-	if get_node_or_null("Main") != game or not game.undo_ready or game.undo_left <= 0:
+	if get_node_or_null("Main") != game or game.run.variant != 2 or not game.undo_ready or game.undo_left <= 0:
 		return
 	var slot: String = game.undo_slot
 	var saved := preload("res://scripts/infinite_save.gd").read(slot)
@@ -366,14 +368,18 @@ func _recreate_drop(path: String) -> void:
 	audio_manager.play_gameplay_music()
 
 
+func _infinite_scope(game) -> String:
+	return "infinite_rules2_v%d%s" % [game.run.variant, "_auto" if game.run.auto_lock else ""]
+
+
 func _record_infinite_result(game) -> void:
 	if game.reported_result or game.practice_run:
 		return
 	game.reported_result = true
-	var scope := "infinite_v%d" % game.run.variant
+	var scope := _infinite_scope(game)
 	var code := ""
 	if game.run.history_complete:
-		code = preload("res://scripts/friend_challenge.gd").encode(game.run.piece_history, game.best_height, game.run.variant)
+		code = preload("res://scripts/friend_challenge.gd").encode(game.run.piece_history, game.best_height, game.run.variant, game.run.auto_lock)
 	var details := {"pieces":game.run.count, "elapsed_ms":Time.get_ticks_msec() - game.run_started_msec,
 		"powers":{"swap":3-game.swaps_left, "undo":3-game.undo_left, "lock":1-game.lock_left, "glue":1-game.glue_left},
 		"code":code}
@@ -387,7 +393,7 @@ func restart_attempt(game) -> void:
 	if get_node_or_null("Main") != game:
 		return
 	if not game.run.challenge_pieces.is_empty():
-		pending_friend_challenge = {"pieces":game.run.challenge_pieces.duplicate(true), "height":game.run.challenge_height, "variant":game.run.variant}
+		pending_friend_challenge = {"pieces":game.run.challenge_pieces.duplicate(true), "height":game.run.challenge_height, "variant":game.run.variant, "auto_lock":game.run.auto_lock}
 	if game.run.variant:
 		_record_infinite_result(game)
 	infinite_menu.close()

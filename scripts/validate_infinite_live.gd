@@ -27,6 +27,7 @@ func start(version: int):
 	var board = Board.instantiate()
 	root.add_child(board)
 	board.run.variant = version
+	board.run.auto_lock = version == 1
 	board.run.rng.seed = 1337
 	board.start_local_game("infinite", 0, 0, ["native:Cube"], "", true)
 	return board
@@ -87,6 +88,7 @@ func validate(version: int) -> void:
 	board = Board.instantiate()
 	root.add_child(board)
 	board.run.variant = version
+	board.run.auto_lock = version == 1
 	check(Save.consume(board,path) and not Save.consume(board,path), "Single use restore")
 	name_label = board.get_node("GameHUD/InfinitePieceName")
 	check(name_label.visible and name_label.text == data.next_piece.trim_prefix("native:"), "Restored catalog name")
@@ -129,6 +131,7 @@ func validate(version: int) -> void:
 	board = Board.instantiate()
 	root.add_child(board)
 	board.run.variant = version
+	board.run.auto_lock = version == 1
 	check(Save.consume(board,path) and board.current_stackable.is_dropped and board.dropped_count == 2, "Pending restore")
 	check(not board.get_node("GameHUD/InfinitePieceName").visible, "Pending restore showed a held name")
 	pose(board.current_stackable,Basis.IDENTITY,Vector3(31,40,0))
@@ -297,7 +300,7 @@ func controls(version: int) -> void:
 		await process_frame
 	var name_label: Label = board.get_node("GameHUD/InfinitePieceName")
 	check(name_label.visible and name_label.text == board.current_asset.trim_prefix("native:"), "Restart catalog name")
-	check(app.arena.config.get_value("infinite_v%d" % version,"last_height_cm")==6800,"Restart peak")
+	check(app.arena.config.get_value("infinite_rules2_v%d" % version,"last_height_cm")==6800,"Restart peak")
 	board._fail_local_game("test")
 	key(KEY_P)
 	check(not paused,"P after loss")
@@ -392,6 +395,7 @@ func diagnostics(version: int) -> void:
 	var board = Board.instantiate()
 	root.add_child(board)
 	board.run.variant = version
+	board.run.auto_lock = version == 1
 	board.run.rng.seed = 1337
 	board.start_local_game("infinite")
 	check(board.has_method("_piece_details"), "Missing piece detail logs")
