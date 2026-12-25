@@ -1,0 +1,76 @@
+{
+  "protocol": 2,
+  "rules_version": 1,
+  "modes": {
+    "high_rise": {
+      "name": "High Rise",
+      "online": false,
+      "seconds": 0,
+      "clock": "none",
+      "optional_retirement": true,
+      "powers": []
+    },
+    "stack_forge": {
+      "name": "Stack Forge",
+      "online": false,
+      "seconds": 0,
+      "clock": "none",
+      "optional_retirement": true,
+      "powers": [
+        "glue",
+        "lock"
+      ]
+    },
+    "campaign": {
+      "name": "Campaign",
+      "online": false,
+      "seconds": 0,
+      "clock": "none",
+      "optional_retirement": false,
+      "powers": []
+    },
+    "coop_high_rise": {
+      "name": "High Rise",
+      "online": true,
+      "seconds": 0,
+      "clock": "none",
+      "optional_retirement": true,
+      "powers": []
+    },
+    "coop_stack_forge": {
+      "name": "Stack Forge",
+      "online": true,
+      "seconds": 0,
+      "clock": "none",
+      "optional_retirement": true,
+      "powers": [
+        "glue",
+        "lock"
+      ]
+    },
+    "stack_sprint": {
+      "name": "Stack Sprint",
+      "online": true,
+      "seconds": 180,
+      "clock": "match",
+      "optional_retirement": false,
+      "powers": []
+    },
+    "sky_race": {
+      "name": "Sky Race",
+      "online": true,
+      "seconds": 60,
+      "clock": "match",
+      "optional_retirement": false,
+      "powers": []
+    },
+    "last_standing": {
+      "name": "Last Standing",
+      "online": true,
+      "seconds": 30,
+      "clock": "turn",
+      "optional_retirement": false,
+      "powers": []
+    }
+  }
+}
