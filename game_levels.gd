@@ -56,7 +56,7 @@ const LEVELS = [
 	 "pieces":["star prism"], "gap":13.0, "offset":Vector2(-2,1), "opening":"star", "points":5, "scale":1.32,
 	 "angles":Vector3(60,0,0)},
 	{"id":"drop_wind", "name":"Crosswind", "type":DROP, "difficulty":"Super Hard",
-	 "pieces":["hexagrammic prism"], "gap":16.0, "offset":Vector2(2,1), "opening":"star", "points":6, "scale":1.18,
+	 "pieces":["hexagrammic prism"], "gap":16.0, "offset":Vector2(2,1), "opening":"star", "points":6, "scale":1.25,
 	 "angles":Vector3(60,0,0), "wind":Vector3(0.8,0,0)},
 ]
 

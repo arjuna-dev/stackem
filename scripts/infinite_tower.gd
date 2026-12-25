@@ -38,21 +38,24 @@ var rng := RandomNumberGenerator.new()
 static var active_boards := 0
 static var original_rate := 0
 var prior_solver := {}
+var configured := false
 
 
 # A shorter step and more contact iterations prevent a heavy piece driving
 # through thin slabs. Each client owns its world, but the clock is shared.
 func configure(game) -> void:
-	if not prior_solver.is_empty():
+	if configured:
 		return
+	configured = true
 	if active_boards == 0:
 		original_rate = Engine.physics_ticks_per_second
 		Engine.physics_ticks_per_second = maxi(120, original_rate)
 	active_boards += 1
 	var space: RID = game.get_world_3d().space
-	for key in SOLVER:
-		prior_solver[key] = PhysicsServer3D.space_get_param(space, key)
-		PhysicsServer3D.space_set_param(space, key, SOLVER[key])
+	if ProjectSettings.get_setting("physics/3d/physics_engine", "GodotPhysics3D") != "Jolt Physics":
+		for key in SOLVER:
+			prior_solver[key] = PhysicsServer3D.space_get_param(space, key)
+			PhysicsServer3D.space_set_param(space, key, SOLVER[key])
 	game.tree_exiting.connect(_restore_solver.bind(space), CONNECT_ONE_SHOT)
 
 
@@ -60,6 +63,7 @@ func _restore_solver(space: RID) -> void:
 	for key in prior_solver:
 		PhysicsServer3D.space_set_param(space, key, prior_solver[key])
 	prior_solver.clear()
+	configured = false
 	active_boards -= 1
 	if active_boards == 0:
 		Engine.physics_ticks_per_second = original_rate

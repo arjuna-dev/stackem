@@ -134,18 +134,25 @@ func run() -> void:
 	assert(library_game.run.current.shape == "Cube", "Library uses the Infinite piece rules")
 	# Exercise side contact through the actual library launch path.
 	library_game.placement_checks_enabled = false
-	library_game.run.upcoming = library_game.run.current.duplicate(true)
-	await contact(library_game, Vector3(0, 2, 0))
+	var cube := {"shape":"Cube", "scale":Vector3.ONE, "size":1.0, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
+	library_game.run.current = cube.duplicate(true)
+	library_game.run.upcoming = cube.duplicate(true)
+	library_game.set_multiplayer_asset(0, 0)
+	await physics_frame
+	var first_piece = library_game.current_stackable
+	await contact(library_game, Vector3(0, -first_piece.bottom_offset(Basis.IDENTITY) + 1.0, 0))
 	var upper = library_game.current_stackable
 	library_game.run.upcoming = library_game.run.current.duplicate(true)
-	await contact(library_game, Vector3(0.7, 4.6, 0))
+	await contact(library_game, Vector3(0, library_game.get_tower_height_cm() / 100.0 - upper.bottom_offset(Basis.IDENTITY) + 1.0, 0))
 	for i in 120:
 		await physics_frame
 	var held = library_game.current_stackable
-	pose(held, Vector3(upper.position.x - 3, upper.position.y, upper.position.z))
+	var held_bounds: AABB = held.get_world_bounds(Transform3D(Basis.IDENTITY, Vector3.ZERO))
+	var upper_bounds: AABB = upper.get_world_bounds(upper.global_transform)
+	pose(held, Vector3(upper_bounds.position.x - held_bounds.end.x - 0.2, upper.position.y, upper.position.z))
 	var before: Vector3 = upper.position
 	var target: Vector3 = upper.position
-	for i in 12:
+	for i in 30:
 		held.apply_manual_transform(Transform3D(Basis.IDENTITY, target))
 		await physics_frame
 	assert(upper.position.distance_to(before) > 0.04, "Library play must push tower pieces from the side")

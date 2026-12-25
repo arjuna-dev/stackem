@@ -261,7 +261,7 @@ func create_stackable_object(focus_camera := true):
 		new_object.inset_stacking_contacts = competitive or local_mode == "campaign" and terrain and terrain.opening == null
 	new_object.solo_experiment = competitive or run.variant != 0 or local_mode == "campaign"
 	if new_object.solo_experiment:
-		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		new_object.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC if ProjectSettings.get_setting("physics/3d/physics_engine", "GodotPhysics3D") == "Jolt Physics" else RigidBody3D.FREEZE_MODE_KINEMATIC
 		new_object.continuous_cd = not run.variant and not competitive
 		new_object.max_contacts_reported = 24
 	new_object.mouse_controls = mouse_controls
@@ -2019,7 +2019,7 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 		preload("res://scripts/playtest.gd").apply_defaults(current_stackable, Solo.FRICTION)
 		# Reuse swept manipulation and impulse reporting for the held piece.
 		current_stackable.solo_experiment = true
-		current_stackable.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		current_stackable.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC if ProjectSettings.get_setting("physics/3d/physics_engine", "GodotPhysics3D") == "Jolt Physics" else RigidBody3D.FREEZE_MODE_KINEMATIC
 		current_stackable.dropped.connect(_clear_loaded_rest)
 	current_stackable.dropped.connect(func(): dropped_count += 1)
 

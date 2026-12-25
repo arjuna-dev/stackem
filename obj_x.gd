@@ -693,6 +693,7 @@ func commit_drop():
 	if plane_25d_enabled:
 		set_25d_constraints(true, gameplay_plane_depth)
 	set_physics_process(false)
+	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	freeze = false
 	emit_signal("dropped")
 

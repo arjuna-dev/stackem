@@ -18,6 +18,28 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_shape_contacts_on_dynamic_foundation(self):
+        self.run_validator("shape_contacts", "Shape contacts passed", fps=120)
+
+    def test_catalog_contacts_on_dynamic_foundation(self):
+        self.run_validator("shape_contacts", "Catalog contacts passed", fps=120,
+                           extra_args=["--catalog"])
+
+    def test_reported_drops_settle_with_shallow_contacts(self):
+        self.run_validator("reported_drops", "Reported drops settled with shallow contacts", fps=120)
+
+    def test_live_foundation_with_centered_drops(self):
+        self.run_validator("live_base", "V2: 5 centered mixed drops on a stable dynamic Round platform foundation", fps=120)
+
+    def test_release_velocity(self):
+        self.run_validator("jolt_release", "Release velocity passed", fps=120)
+
+    def test_shared_controlled_impact(self):
+        # The impact fixture uses an in-memory client and does not contact a server.
+        self.run_validator("arena", "Controlled collision passed", fps=120,
+                           extra_args=["--rooms", "--impact"],
+                           env_override={"STACKEM_URL": "http://127.0.0.1:1"})
+
     def test_account_menu(self):
         self.run_validator("account_menu", "Account menu passed")
 
@@ -91,7 +113,7 @@ class GodotTest(unittest.TestCase):
     def test_physical_drop_crosses_height_cap(self):
         self.run_validator("infinite_limits", "Score, ELITE, skip, repeat, exact cap and physical crossing passed at ")
 
-    def run_validator(self, name, marker, fps=60):
+    def run_validator(self, name, marker, fps=60, extra_args=None, env_override=None):
         self.fps = fps
         self.validator = f"scripts/validate_{name}.gd"
         engine = os.environ.get("GODOT", "godot")
@@ -100,9 +122,13 @@ class GodotTest(unittest.TestCase):
         args = [engine, "--headless", "--fixed-fps", str(fps), "--path", ".", "--script", "res://" + self.validator]
         if name == "infinite_diagnostics":
             args += ["--", "--drop-diagnostics"]
+        if extra_args:
+            args += ["--", *extra_args]
+        env = os.environ.copy()
+        env.update(env_override or {})
         result = subprocess.run(
             args,
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
+            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
         )
         self.observation = validate_output(result.returncode, result.stdout, marker)
         return result.stdout
