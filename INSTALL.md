@@ -83,6 +83,17 @@ PostgreSQL volume and Nakama process, separate from Faceoff. The public API is
 by default in exported builds. Editor runs still default to the local server.
 The Nakama console and database are not published to the internet.
 
+When checking or updating this deployment, use its existing Compose project
+name and both configuration files. For example:
+
+```sh
+cd /opt/stackem
+docker compose -p stackem-production -f docker-compose.yml -f docker-compose.production.yml ps
+```
+
+Omitting `-p stackem-production` selects a different project and can create
+a second set of containers if used with `up`.
+
 The Faceoff Caddy proxy also serves Stack'em. Its container is connected to both
 the Faceoff network and `stackem-production_default`, and its routes use the
 full container names so that each Nakama instance resolves its own database.
@@ -91,11 +102,23 @@ external network for Caddy, so that connection is restored on recreation. Keep
 that declaration when updating Faceoff's Compose file, and check both public
 `/healthcheck` endpoints after proxy changes.
 
+The live server previously used locally modified versions of
+`backend/modules/arena.lua` and `backend/modules/leaderboards.lua`. Compare
+the deployed modules with the intended versions before updating the server
+to avoid losing multiplayer or leaderboard changes.
+
 The server stores the Google desktop OAuth secret in `/opt/stackem/.env` and
 exchanges sign-in codes in Nakama. Do not copy that file into a build or Git.
 Google's OAuth app is in production. The public privacy policy is served at
 `https://v2202609416975518577.goodsrv.de/privacy`; its source is
 `public/privacy.html`. Update the Stack'em route in the shared Caddyfile when
 changing that page, validate the Caddy configuration, and check both services.
+Daily PostgreSQL backups are enabled with `stackem-backup.timer`. The script
+`deploy/stackem/backup.sh` verifies each archive can be listed, keeps daily
+archives for at least 30 days, and stores them in `/opt/stackem/backups` with
+root-only access. Check `systemctl status stackem-backup.timer` and
+`systemctl status stackem-backup.service` on the server. These backups are on
+the same server and do not protect against loss of the server itself.
+
 The snapshot `/opt/stackem/backups/pre-nakama-3.43.dump` was made before the
 Nakama upgrade; it is not an automatic backup schedule.
