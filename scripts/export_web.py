@@ -57,7 +57,7 @@ def stage(project, revision):
                 and (not name.startswith("backend/") or name in WEB_BACKEND)
                 and not name.startswith(("scripts/validate", "tests/", "."))
                 and (src.suffix in {".gd", ".tscn", ".tres", ".png", ".svg", ".ogg", ".ttf", ".obj"}
-                     or name in {"infinite_pieces.json","architecture_groups.json","piece_gaps.json","placement_samples.json"}), "Unapproved dependency: " + name)
+                     or name in {"mode_rules.json","infinite_pieces.json","architecture_groups.json","piece_gaps.json","placement_samples.json"}), "Unapproved dependency: " + name)
         dest = project / name
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(src, dest)

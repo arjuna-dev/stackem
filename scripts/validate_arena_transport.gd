@@ -25,7 +25,7 @@ func run() -> void:
 	client._dispatch({"action":"join","code":"ABCDEFGH"})
 	assert(client.sent[0].rpc.id == "stackem_arena")
 	assert(JSON.parse_string(client.sent[0].rpc.payload).code == "ABCDEFGH")
-	client._handle({"rpc":{"payload":JSON.stringify({"event":"room","match_id":"A"})}})
+	client._handle({"rpc":{"payload":JSON.stringify({"event":"room","protocol":2,"rules_version":1,"match_id":"A"})}})
 	assert(client.sent[1].match_join.match_id == "A")
 	var packet := {"match_id":"B","data":Marshalls.utf8_to_base64(JSON.stringify({"event":"joined"}))}
 	client._handle({"match_data":packet})
@@ -43,7 +43,7 @@ func run() -> void:
 	assert(not client.joining and events.back().event == "error")
 	client.joining = true
 	client._dispatch({"action":"public","mode":"coop"})
-	client._handle({"rpc":{"payload":JSON.stringify({"event":"room","match_id":"B"})}})
+	client._handle({"rpc":{"payload":JSON.stringify({"event":"room","protocol":2,"rules_version":1,"match_id":"B"})}})
 	var sent_before := client.sent.size()
 	client._handle({"error":{"message":"Room unavailable."}})
 	assert(client.joining and client.sent.size() == sent_before + 1, "Public joins retry when a room fills")

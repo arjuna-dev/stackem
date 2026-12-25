@@ -17,7 +17,7 @@ async function connect(token) {
   return ws;
 }
 async function rpc(token) {
-  const res=await fetch(BASE+"/v2/rpc/stackem_arena?unwrap=true",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({action:"public",mode:"coop"})});
+  const res=await fetch(BASE+"/v2/rpc/stackem_arena?unwrap=true",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({action:"public",protocol:2,rules_version:1,mode:"coop"})});
   if(!res.ok) throw Error("Public RPC failed: "+res.status);
   return res.json();
 }

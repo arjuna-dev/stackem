@@ -112,7 +112,14 @@ func _write(envelope: Dictionary) -> void:
 		_failed()
 
 
+const Contract = preload("res://mode_rules.json")
+
+
 func _dispatch(data: Dictionary) -> void:
+	if data.action in ["create","join","public","limits"]:
+		data = data.duplicate()
+		data.protocol = Contract.data.protocol
+		data.rules_version = Contract.data.rules_version
 	if data.action == "public":
 		public_mode = str(data.mode)
 	if data.action in ["create","join","public","score","scores","limits"]:
@@ -151,6 +158,9 @@ func _handle(packet: Dictionary) -> void:
 		event = {"event":"error","message":packet.error.get("message","Room unavailable.")}
 	elif packet.has("rpc"):
 		event = JSON.parse_string(packet.rpc.payload)
+		if event is Dictionary and event.get("event") in ["room", "limits"]:
+			if event.get("protocol", -1) != Contract.data.protocol or event.get("rules_version", -1) != Contract.data.rules_version:
+				event = {"event":"error","message":"Multiplayer version mismatch. Update the game and server."}
 		if event is Dictionary and event.get("event") == "room":
 			match_id = event.match_id
 			_write({"match_join":{"match_id":match_id,"metadata":{"name":player_name}}})
@@ -164,7 +174,7 @@ func _handle(packet: Dictionary) -> void:
 			if not match_id.is_empty() and not public_mode.is_empty() and public_retries < 6:
 				match_id = ""
 				public_retries += 1
-				_write({"rpc":{"id":"stackem_arena","payload":JSON.stringify({"action":"public","mode":public_mode})}})
+				_dispatch({"action":"public","mode":public_mode})
 				return
 			match_id = ""
 			joining = false

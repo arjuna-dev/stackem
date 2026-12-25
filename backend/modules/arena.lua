@@ -1,5 +1,7 @@
 local nk = require("nakama")
 local social = require("social")
+local contract = nk.json_decode(nk.file_read("mode_rules.json"))
+local rules = contract.modes
 local tiers = nk.json_decode(nk.file_read("infinite_pieces.json"))
 local catalog = {}
 for name in nk.file_read("catalog.txt"):gmatch('"name":%s*"([^"]+)"') do
@@ -52,8 +54,13 @@ end
 local function arena_rpc(ctx, payload)
   if not ctx.user_id or ctx.user_id == "" then return error_event("Sign in first.") end
   local req = nk.json_decode(payload)
+  if req.action == "limits" or req.action == "create" or req.action == "join" or req.action == "public" then
+    if req.protocol ~= contract.protocol or req.rules_version ~= contract.rules_version then
+      return error_event("Multiplayer version mismatch. Update the game and server.")
+    end
+  end
   if req.action == "limits" then
-    return nk.json_encode({event="limits",minimum=MIN,maximum=MAX})
+    return nk.json_encode({event="limits",protocol=contract.protocol,rules_version=contract.rules_version,minimum=MIN,maximum=MAX})
   elseif req.action == "scores" then
     local records = nk.leaderboard_records_list(board, nil, 10, "")
     return nk.json_encode({event="scores", records=records})
@@ -63,20 +70,20 @@ local function arena_rpc(ctx, payload)
   elseif req.action == "public" and modes[req.mode] then
     local id = public_room(req.mode,ctx.user_id)
     if not id then return error_event("Public lobby is busy. Please try again.") end
-    return nk.json_encode({event="room",match_id=id})
+    return nk.json_encode({event="room",protocol=contract.protocol,rules_version=contract.rules_version,match_id=id})
   elseif req.action == "create" and modes[req.mode] then
     local code = nk.uuid_v4():sub(1,8):upper()
     local capacity = req.capacity or MIN
     if not integer(capacity,MAX) or capacity < MIN then return error_event("Invalid room size.") end
     local id = nk.match_create("arena", {mode=req.mode,code=code,host=ctx.user_id,capacity=capacity})
     nk.storage_write({{collection="arena_codes",key=code,value={id=id},version="*",permission_read=0,permission_write=0}})
-    return nk.json_encode({event="room",match_id=id})
+    return nk.json_encode({event="room",protocol=contract.protocol,rules_version=contract.rules_version,match_id=id})
   elseif req.action == "join" and type(req.code) == "string" then
     local code = req.code:upper()
     if #code == 8 and code:match("^%x+$") then
       local matches = nk.storage_read({{collection="arena_codes",key=code}})
       if #matches > 0 then
-        return nk.json_encode({event="room",match_id=matches[1].value.id})
+        return nk.json_encode({event="room",protocol=contract.protocol,rules_version=contract.rules_version,match_id=matches[1].value.id})
       end
     end
     return error_event("Room not found or full.")
@@ -295,7 +302,7 @@ local function begin_play(s,d)
       s.boards[p.id] = {items={},frame=0,poses={},event=false}
       for i=1,p.issued do s.boards[p.id].items[i]="new" end
     end
-    s.seconds = sprint and 180 or 120
+    s.seconds = sprint and rules.stack_sprint.seconds or rules.sky_race.seconds
     s.deadline = nk.time()+1000*s.seconds
   else
     s.turn = s.starter

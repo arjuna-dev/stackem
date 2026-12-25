@@ -53,6 +53,7 @@ services:
     volumes:
       - ./backend/nakama.yml:/nakama/data/nakama.yml:ro
       - ./architecture_groups.json:/nakama/data/modules/architecture_groups.json:ro
+      - ./mode_rules.json:/nakama/data/modules/mode_rules.json:ro
       - ./infinite_pieces.json:/nakama/data/modules/infinite_pieces.json:ro
       - ./native_piece_catalog.gd:/nakama/data/modules/catalog.txt:ro
       - ./backend/modules/rooms.lua:/nakama/data/modules/rooms.lua:ro

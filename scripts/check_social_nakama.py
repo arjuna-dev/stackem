@@ -51,6 +51,7 @@ def main():
         mounts = [
             ("backend/nakama.yml", "/nakama/data/nakama.yml"),
             ("architecture_groups.json", "/nakama/data/modules/architecture_groups.json"),
+            ("mode_rules.json", "/nakama/data/modules/mode_rules.json"),
             ("infinite_pieces.json", "/nakama/data/modules/infinite_pieces.json"),
             ("native_piece_catalog.gd", "/nakama/data/modules/catalog.txt"),
         ]
@@ -106,10 +107,10 @@ def main():
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             rooms = list(pool.map(
-                lambda i: rpc("stackem_arena", {"action": "public", "mode": "survival"},
+                lambda i: rpc("stackem_arena", {"action": "public", "protocol":2, "rules_version":1, "mode": "survival"},
                               a if i % 2 else b)["match_id"], range(8)))
         assert len(set(rooms)) == 1, "Concurrent searches created separate rooms"
-        room = rpc("stackem_arena", {"action": "public", "mode": "coop"}, a)
+        room = rpc("stackem_arena", {"action": "public", "protocol":2, "rules_version":1, "mode": "coop"}, a)
         assert room["event"] == "room"
         subprocess.run(
             ["node", str(ROOT / "scripts/check_social_nakama_ws.mjs")], check=True,

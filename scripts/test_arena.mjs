@@ -26,7 +26,7 @@ async function connect(device=randomUUID()) {
     close:()=>ws.close(),
     rejoin(match_id) {ws.send(JSON.stringify({match_join:{match_id}}));},
     send(action,fields={}) {
-      const data=JSON.stringify({action,...fields});
+      const data=JSON.stringify({action,protocol:2,rules_version:1,...fields});
       const payload=["create","join","limits"].includes(action)?{rpc:{id:"stackem_arena",payload:data}}:
         {match_data_send:{match_id:player.room,op_code:1,data:Buffer.from(data).toString("base64"),reliable:true}};
       ws.send(JSON.stringify({...payload,cid:String(++cid)}));
@@ -124,7 +124,7 @@ function racer(ws) {
 async function timed(mode) {
   const {group:[a,b,c],state,close}=await room(mode,3,4);
   const sky=mode==="height";
-  assert.equal(state.seconds,sky?120:180);
+  assert.equal(state.seconds,sky?60:180);
   const r=racer(a), t=racer(b), u=racer(c);
   r.stack(1,1,200);
   t.stack(1,1,170);

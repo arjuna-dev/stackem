@@ -112,7 +112,7 @@ running. Enter asks whether to leave, with Cancel selected.
   count and height stay visible until the tower settles again or a piece falls.
   Stack all 20 to win immediately. Otherwise the highest valid peak wins.
 - **Sky Race** gives each player the same sequence at their own pace. The highest
-  current settled tower after two minutes wins. Recover every fallen piece before
+  current settled tower after 60 seconds wins. Recover every fallen piece before
   continuing the sequence.
 - **Last Standing** gives each player 30 seconds to place a piece on the shared
   tower. Timeout releases it. A collapse eliminates the player and restores the

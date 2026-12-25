@@ -36,7 +36,7 @@ async def connect(url, **options):
 async def send(ws, action, **fields):
     data = dict(action=action, **fields)
     if action in ("create", "join", "score", "scores"):
-        await ws.send(json.dumps({"cid":"1","rpc":{"id":"stackem_arena","payload":json.dumps(data)}}))
+        await ws.send(json.dumps({"cid":"1","rpc":{"id":"stackem_arena","payload":json.dumps(dict(data,protocol=2,rules_version=1))}}))
         response = await read(ws, "room" if action in ("create","join") else ("saved" if action=="score" else "scores"))
         if action in ("score","scores"):
             return response

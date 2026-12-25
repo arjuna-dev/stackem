@@ -1,6 +1,13 @@
 class_name StackEmGameModes
 extends RefCounted
 
+const RULES = preload("res://mode_rules.json")
+
+
+static func duration_seconds(id: String) -> int:
+	return int(RULES.data.modes[id].seconds)
+
+
 const INFINITE = "infinite"
 const FREE_STACK = "free_stack"
 const FREE_STACK_25D = "free_stack_25d"
@@ -39,7 +46,7 @@ const LOCAL_MODES = [
 const ONLINE_MODES = [
 	{"id":"coop","name":"Infinite Together","description":"Build together. Reach new heights.","category":"Cooperative · Unlimited stacking"},
 	{"id":"pieces","name":"Stack Sprint","description":"20 pieces. 3 minutes. One winner.","category":"Competitive · Speed and precision"},
-	{"id":"height","name":"Sky Race","description":"Two minutes to reach the sky.","category":"Competitive · Maximum height"},
+	{"id":"height","name":"Sky Race","description":"60 seconds to reach the sky.","category":"Competitive · Maximum height"},
 	{"id":"survival","name":"Last Standing","description":"One tower. One survivor.","category":"Competitive · Turn-based survival"},
 ]
 

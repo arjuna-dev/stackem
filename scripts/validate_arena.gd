@@ -279,7 +279,7 @@ func rooms():
 			await wait_until(func():return group.all(func(p):return p.heading.text=="Starting in %d"%n),"shared countdown")
 		await wait_until(func():return group.all(func(p):return p.phase=="playing"),"start")
 		if clocks:
-			var initial := {1:"3:00",2:"2:00",3:"0:30"}
+			var initial := {1:"3:00",2:"1:00",3:"0:30"}
 			assert(group.all(func(p):return p.hud.timer.text == initial[mode]))
 		await create_timer(0.4).timeout
 		var menu = a.app.infinite_menu
