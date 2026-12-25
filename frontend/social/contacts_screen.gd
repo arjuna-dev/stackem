@@ -129,9 +129,9 @@ func close() -> void:
 	hide()
 
 
-func _page(name: String, caption: String, description: String) -> int:
+func _page(page_name: String, caption: String, description: String) -> int:
 	revision += 1
-	page = name
+	page = page_name
 	title.text = caption
 	subtitle.text = description
 	message.text = ""
@@ -212,8 +212,8 @@ func open_contacts(code := "") -> void:
 			_button(row, "Remove", func(): _remove_contact(str(item.id)))
 
 
-func _add_contact(name: String) -> void:
-	var result := await call_social("add", {"username":name.strip_edges()})
+func _add_contact(contact_name: String) -> void:
+	var result := await call_social("add", {"username":contact_name.strip_edges()})
 	if not _show_error(result):
 		open_contacts(challenge_code)
 
@@ -224,11 +224,11 @@ func _remove_contact(id: String) -> void:
 		open_contacts()
 
 
-func _send_challenge(id: String, name: String) -> void:
+func _send_challenge(id: String, contact_name: String) -> void:
 	var result := await call_social("challenge", {"id":id, "code":challenge_code})
 	if not _show_error(result):
 		open_invites()
-		message.text = "Challenge sent to " + name + "."
+		message.text = "Challenge sent to " + contact_name + "."
 
 
 func open_invites() -> void:
@@ -287,8 +287,8 @@ func open_profile() -> void:
 	_button(body, "Save name", func(): _rename(input.text.strip_edges()))
 
 
-func _rename(name: String) -> void:
-	var result := await call_social("rename", {"name":name})
+func _rename(new_name: String) -> void:
+	var result := await call_social("rename", {"name":new_name})
 	if not _show_error(result):
 		player_name_changed.emit(str(result.name))
 		message.text = "Player name saved."

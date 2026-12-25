@@ -79,9 +79,9 @@ func physics(piece) -> Dictionary:
 		"linear": piece.linear_damp, "angular": piece.angular_damp}
 
 
-func apply_physics(piece, settings: Dictionary) -> void:
-	piece.apply_physics_settings(settings.bounce, settings.friction, settings.rough, false, settings.angular, settings.linear)
-	piece.mass = settings.mass
+func apply_physics(piece, physics_settings: Dictionary) -> void:
+	piece.apply_physics_settings(physics_settings.bounce, physics_settings.friction, physics_settings.rough, false, physics_settings.angular, physics_settings.linear)
+	piece.mass = physics_settings.mass
 
 
 func record(piece) -> Dictionary:
@@ -99,6 +99,7 @@ func record(piece) -> Dictionary:
 		entry.foundation = piece.foundation
 		entry.credited = piece.credited
 		entry.power_locked = piece.has_meta("power_locked")
+		entry.tower_gray = piece.has_meta("tower_gray")
 		entry.glue_pending = piece.has_meta("glue_pending")
 	return entry
 
@@ -148,6 +149,9 @@ func settle(game, total: int) -> void:
 # A burst of placements may temporarily leave more than 18 dynamic
 # bodies. Only retire old bodies after the active island rests naturally.
 func compact_live(game, supported: Dictionary) -> void:
+	# Keep glued bodies and their supports in the live physics world.
+	if game.stackable_objects.any(func(piece): return piece.has_meta("glue_targets") and not piece.freeze):
+		return
 	var retirement: int = game.stackable_objects.size() - 1 - 18
 	if variant != 1 or retirement <= 0:
 		return
@@ -201,6 +205,8 @@ func restore_body(game, entry: Dictionary) -> void:
 			piece.set_meta("power_locked", true)
 			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 			piece.freeze = true
+		if entry.get("tower_gray", false):
+			game._gray_power_piece(piece)
 		if entry.get("glue_pending", false):
 			piece.set_meta("glue_pending", true)
 		piece.foundation = entry.get("foundation", game.stackable_objects.size() == 1 and archived.is_empty())

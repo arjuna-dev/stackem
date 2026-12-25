@@ -26,7 +26,19 @@ static func write(game, path := "") -> bool:
 	var bodies := []
 	for body in game.stackable_objects:
 		if body.is_dropped:
-			bodies.append(run.record(body))
+			var entry: Dictionary = run.record(body)
+			if body.has_meta("glue_targets"):
+				entry.glue_targets = []
+				for target in body.get_meta("glue_targets"):
+					if not is_instance_valid(target):
+						continue
+					if target == game.get_node("Ground"):
+						entry.glue_targets.append(-1)
+					else:
+						var index: int = game.stackable_objects.find(target)
+						if index >= 0:
+							entry.glue_targets.append(index)
+			bodies.append(entry)
 	var panel = game.get_node("GameHUD/PhysicsPanel/Controls")
 	var settings := {"Density":game.density_select.selected,"Rough":panel.get_node("Rough").button_pressed}
 	for key in ["Friction","Bounce","LinearDamp","AngularDamp"]:
@@ -123,6 +135,15 @@ static func consume(game, path := "") -> bool:
 			entry.angular = Tower.ANGULAR
 			entry.linear = Tower.LINEAR
 		run.restore_body(game,entry)
+	for i in data.bodies.size():
+		var targets: Array = []
+		for index in data.bodies[i].get("glue_targets", []):
+			if index == -1:
+				targets.append(game.get_node("Ground"))
+			elif index >= 0 and index < game.stackable_objects.size():
+				targets.append(game.stackable_objects[index])
+		if not targets.is_empty():
+			game._attach_glue(game.stackable_objects[i], targets)
 	run.elite_at = data.get("elite_at", 0)
 	if run.variant and data.version >= 4:
 		run.count = data.count

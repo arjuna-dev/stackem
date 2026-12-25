@@ -214,13 +214,13 @@ func google_name_from_token(token: String) -> String:
 
 
 func account_identity() -> String:
-	var name := str(session.get("player_name", session.get("google_name", ""))).strip_edges()
-	return name if not name.is_empty() and not name.contains("@") else "Player"
+	var display_name := str(session.get("player_name", session.get("google_name", ""))).strip_edges()
+	return display_name if not display_name.is_empty() and not display_name.contains("@") else "Player"
 
 
-func cache_player_name(name: String) -> void:
-	if session.is_empty() or name.is_empty() or name.contains("@"):
+func cache_player_name(player_name: String) -> void:
+	if session.is_empty() or player_name.is_empty() or player_name.contains("@"):
 		return
-	if session.get("player_name", "") != name:
-		session["player_name"] = name
+	if session.get("player_name", "") != player_name:
+		session["player_name"] = player_name
 		_save_session()

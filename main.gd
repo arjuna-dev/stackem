@@ -151,8 +151,8 @@ func _ready():
 	tools.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	tools.offset_top = -145
 	tools.offset_bottom = -100
-	tools.offset_left = -302
-	tools.offset_right = 302
+	tools.offset_left = -365
+	tools.offset_right = 365
 	tools.add_child(undo_button)
 	tools.add_child(swap_button)
 	tools.add_child(lock_button)
@@ -165,6 +165,8 @@ func _ready():
 		button.custom_minimum_size = Vector2(145, 48)
 		button.add_theme_font_size_override("font_size", 16)
 		button.tooltip_text = "Use one of your three chances"
+	lock_button.custom_minimum_size.x = 230
+	lock_button.add_theme_font_size_override("font_size", 13)
 	undo_button.pressed.connect(func(): undo_requested.emit())
 	swap_button.pressed.connect(_swap_piece)
 	lock_button.pressed.connect(_lock_tower)
@@ -568,6 +570,7 @@ func _lock_tower() -> bool:
 	for piece in stackable_objects:
 		if piece.is_dropped:
 			_freeze_power_piece(piece)
+			_gray_power_piece(piece)
 			locked += 1
 	if locked == 0:
 		return false
@@ -580,6 +583,20 @@ func _lock_tower() -> bool:
 	return true
 
 
+func _gray_power_piece(piece: RigidBody3D) -> void:
+	piece.set_meta("tower_gray", true)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.5, 0.5, 0.5)
+	_apply_tower_material(piece.downloaded_model, material)
+
+
+func _apply_tower_material(node: Node, material: Material) -> void:
+	if node is MeshInstance3D:
+		node.material_override = material
+	for child in node.get_children():
+		_apply_tower_material(child, material)
+
+
 func _freeze_power_piece(piece: RigidBody3D) -> void:
 	piece.set_meta("power_locked", true)
 	piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
@@ -587,6 +604,29 @@ func _freeze_power_piece(piece: RigidBody3D) -> void:
 	piece.linear_velocity = Vector3.ZERO
 	piece.angular_velocity = Vector3.ZERO
 	piece.sleeping = true
+
+
+func _attach_glue(piece: RigidBody3D, contacts: Array) -> void:
+	if not is_instance_valid(piece):
+		return
+	var targets: Array = []
+	for other in contacts:
+		if not is_instance_valid(other) or other == piece or other in targets:
+			continue
+		if other != $Ground and (not other is RigidBody3D or not other.get("is_dropped")):
+			continue
+		targets.append(other)
+		var joint := Generic6DOFJoint3D.new()
+		joint.name = "GlueJoint"
+		joint.exclude_nodes_from_collision = false
+		piece.add_child(joint)
+		joint.global_transform = piece.global_transform
+		joint.node_a = joint.get_path_to(piece)
+		joint.node_b = joint.get_path_to(other)
+	if not targets.is_empty():
+		piece.set_meta("glue_targets", targets)
+		piece.remove_meta("glue_pending")
+		piece.sleeping = false
 
 
 func _toggle_glue() -> bool:
@@ -639,8 +679,8 @@ func _update_tools() -> void:
 	result_undo.visible = run.variant != 0 and not network_round and local_mode == "infinite" and game_over and undo_ready and undo_left > 0 and best_height < InfiniteTower.CAP_CM
 	undo_button.text = "↶  UNDO  %d" % undo_left
 	swap_button.text = "⇄  SWAP  %d" % swaps_left
-	lock_button.text = "LOCK  %d" % lock_left
-	glue_button.text = ("GLUE ON  %d" if glue_armed else "GLUE  %d") % glue_left
+	lock_button.text = "Lock-in entire tower  %d" % lock_left
+	glue_button.text = ("Glue Piece ON  %d" if glue_armed else "Glue Piece  %d") % glue_left
 	var held: bool = is_instance_valid(current_stackable) and not current_stackable.is_dropped
 	undo_button.disabled = not undo_ready or undo_left <= 0 or not held
 	swap_button.disabled = swaps_left <= 0 or not held or not run.challenge_pieces.is_empty()
@@ -1044,16 +1084,12 @@ func _physics_process(delta: float) -> void:
 	for piece in stackable_objects:
 		if not piece.is_dropped or piece.freeze:
 			continue
-		if piece.has_meta("glue_pending"):
-			for other in piece.get_colliding_bodies():
-				if other == ground or (other is RigidBody3D and other.get("is_dropped") == true):
-					piece.remove_meta("glue_pending")
-					_freeze_power_piece(piece)
-					sfx_requested.emit("power")
-					_show_toast("Stuck!", 2.0)
-					break
-			if piece.freeze:
-				continue
+		if not network_round and piece.has_meta("glue_pending"):
+			var contacts: Array = piece.get_colliding_bodies().filter(func(other): return other == ground or (other is RigidBody3D and other.get("is_dropped") == true))
+			if not contacts.is_empty():
+				_attach_glue(piece, contacts)
+				sfx_requested.emit("power")
+				_show_toast("Glued!", 2.0)
 		var fast: bool = piece.linear_velocity.length_squared() * delta * delta > SOLO_CCD_STEP * SOLO_CCD_STEP
 		var sweep: bool = fast and piece.get_colliding_bodies().is_empty()
 		if piece.continuous_cd != sweep:
@@ -1062,7 +1098,7 @@ func _physics_process(delta: float) -> void:
 		if pos.y + run.origin_y < FALL_CLEANUP_Y or maxf(absf(pos.x), absf(pos.z)) > 30.0:
 			_fail_local_game("A piece left the play area.", piece)
 			return
-		if piece.foundation or not piece.get_colliding_bodies().has(ground):
+		if piece.foundation or ground in piece.get_meta("glue_targets", []) or not piece.get_colliding_bodies().has(ground):
 			continue
 		# Confirm the monitor's candidate against the actual contact manifold.
 		# Foundation bodies, locked pieces and other static bodies have their own RID.
@@ -1150,9 +1186,9 @@ func _check_uncredited_stall(delta: float) -> bool:
 	print("[Stack'em] Released piece stalled ", {"piece":_piece_details(piece), "seconds":stalled_seconds,
 		"sleeping":piece.sleeping, "velocity":piece.linear_velocity, "contacts":piece.get_colliding_bodies().size(),
 		"freeze":piece.freeze, "gravity_scale":piece.gravity_scale, "ccd":piece.continuous_cd,
-		"server_origin":server_state.transform.origin if server_state else null,
-		"server_velocity":server_state.linear_velocity if server_state else null,
-		"server_sleeping":server_state.sleeping if server_state else null,
+		"server_origin":server_state.get("transform").origin if server_state else null,
+		"server_velocity":server_state.get("linear_velocity") if server_state else null,
+		"server_sleeping":server_state.get("sleeping") if server_state else null,
 		"in_space":server_state != null,
 		"probe_hit":probe_hit, "probe_count":probe_result.get_collision_count() if probe_hit else 0})
 	_fail_local_game("The released piece stopped without support. Undo to try again.", piece)
@@ -1171,6 +1207,19 @@ func _supported_solids(pads := []) -> Dictionary:
 				supported[piece] = true
 				queue.append(piece)
 			elif other != $Ground and other.get("is_dropped") == true:
+				if not neighbors.has(piece):
+					neighbors[piece] = []
+				if not neighbors.has(other):
+					neighbors[other] = []
+				neighbors[piece].append(other)
+				neighbors[other].append(piece)
+		for other in piece.get_meta("glue_targets", []):
+			if not is_instance_valid(other):
+				continue
+			if other == $Ground and pads.is_empty():
+				supported[piece] = true
+				queue.append(piece)
+			elif other in stackable_objects:
 				if not neighbors.has(piece):
 					neighbors[piece] = []
 				if not neighbors.has(other):

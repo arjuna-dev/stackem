@@ -168,17 +168,17 @@ func start_friend_challenge(data: Dictionary) -> void:
 	_start_quick_play("infinite")
 
 
-func _set_player_name(name: String) -> void:
+func _set_player_name(player_name: String) -> void:
 	if not account_signed_in:
 		return
-	login.auth.cache_player_name(name)
-	menu.set_account(name, true)
-	arena.set_player_name(name)
+	login.auth.cache_player_name(player_name)
+	menu.set_account(player_name, true)
+	arena.set_player_name(player_name)
 
 
-func _leaderboard_challenge(scope: String, owner: String, code: String) -> void:
+func _leaderboard_challenge(scope: String, owner_id: String, code: String) -> void:
 	if code.is_empty():
-		var result: Dictionary = await contacts.call_social("run", {"scope":scope, "id":owner})
+		var result: Dictionary = await contacts.call_social("run", {"scope":scope, "id":owner_id})
 		if not result.get("ok", false):
 			$LeaderboardPanel.status.text = str(result.get("error", "Could not open this challenge."))
 			return

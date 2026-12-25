@@ -77,7 +77,7 @@ static func base_model(shape: String) -> Node3D:
 			box(root,Vector3(3.2,0.4,2),Vector3(0,-0.6,0))
 			for side in [-1,1]:
 				var mesh := BoxMesh.new()
-				mesh.size = Vector3(0.44,1.6,2 if shape=="Cradle" else 1.1)
+				mesh.size = Vector3(0.44,1.6,2.0 if shape=="Cradle" else 1.1)
 				Factory._add_part(root,mesh,Transform3D(Basis(Vector3.BACK,-side*0.5),Vector3(side*1.06,0.23,0)),"side_"+str(side))
 			if shape=="Saddle":
 				for side in [-1,1]:

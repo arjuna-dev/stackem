@@ -172,10 +172,10 @@ func released(piece) -> void:
 	write_event("release_committed", _body(piece))
 
 
-func write_event(name: String, values: Dictionary) -> void:
+func write_event(event_name: String, values: Dictionary) -> void:
 	if not log_file:
 		return
-	log_file.store_line(JSON.stringify({"event":name, "time_s":snappedf(elapsed, 0.001),
+	log_file.store_line(JSON.stringify({"event":event_name, "time_s":snappedf(elapsed, 0.001),
 		"physics_frame":Engine.get_physics_frames(), "data":_json_value(values)}))
 	log_file.flush()
 

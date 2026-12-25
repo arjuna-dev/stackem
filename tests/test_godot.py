@@ -52,6 +52,9 @@ class GodotTest(unittest.TestCase):
     def test_infinite_diagnostics_and_recreation(self):
         self.run_validator("infinite_diagnostics", "Infinite diagnostics passed", fps=120)
 
+    def test_glue_physics(self):
+        self.run_validator("glue_physics", "Glue physics passed", fps=120)
+
     def test_infinite_powers_and_save(self):
         self.run_validator("infinite_powers", "Infinite powers passed", fps=120)
 

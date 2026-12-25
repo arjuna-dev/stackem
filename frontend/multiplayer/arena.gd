@@ -278,12 +278,12 @@ func send(data: Dictionary) -> void:
 	transport.send(_url(), data)
 
 
-func set_player_name(name: String) -> void:
-	player_name = name
+func set_player_name(new_name: String) -> void:
+	player_name = new_name
 	if is_instance_valid(nickname):
-		nickname.text = name
+		nickname.text = new_name
 	if is_instance_valid(lobby_name):
-		lobby_name.text = name
+		lobby_name.text = new_name
 
 
 func record_result(scope: String, count: int, height: int, details: Dictionary = {}) -> void:

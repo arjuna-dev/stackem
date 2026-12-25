@@ -65,13 +65,9 @@ func trial(glue := false) -> void:
 	var credit_s: float = credit_tick / float(FPS)
 	print("SettleCredit glue=",glue," support_s=",support_s," credit_s=",credit_s,
 		" credit_speed=",credit_speed)
-	if glue:
-		# Frozen pieces settle on contact and may be credited immediately.
-		assert(credit_s - support_s < 0.2, "Frozen piece should credit at once")
-	else:
-		assert(credit_s - support_s >= WINDOW_S - 0.05,
-			"Credited a moving piece %.2fs after support (needs %.2fs calm window)" % [credit_s - support_s, WINDOW_S])
-		assert(credit_speed < 0.55, "Credited while moving at %.2f m/s" % credit_speed)
+	assert(credit_s - support_s >= WINDOW_S - 0.05,
+		"Credited a moving piece %.2fs after support (needs %.2fs calm window)" % [credit_s - support_s, WINDOW_S])
+	assert(credit_speed < 0.55, "Credited while moving at %.2f m/s" % credit_speed)
 	board.queue_free()
 	await process_frame
 	await process_frame

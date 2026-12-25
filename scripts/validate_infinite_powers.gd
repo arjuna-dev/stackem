@@ -15,6 +15,9 @@ func run() -> void:
 	board.run.upcoming = board.run.current.duplicate(true)
 	board.start_local_game("infinite", 0, 0, ["native:Cube"], "", true)
 	assert(board.lock_left == 1 and board.glue_left == 1)
+	board._update_tools()
+	assert(board.lock_button.text.contains("Lock-in entire tower"))
+	assert(board.glue_button.text.contains("Glue Piece"))
 	assert(not board._lock_tower())
 	var foundation = board.current_stackable
 	foundation.global_position = Vector3(0,2,0)
@@ -25,6 +28,8 @@ func run() -> void:
 		if board.run.count == 1: break
 	assert(board.run.count == 1)
 	assert(board._lock_tower() and foundation.freeze and board.lock_left == 0)
+	assert(foundation.has_meta("tower_gray"), "Locked tower must turn gray")
+	assert(gray_meshes(foundation.downloaded_model) > 0, "Locked tower needs a gray visible material")
 	assert(not board._lock_tower())
 	assert(board._toggle_glue() and board.glue_armed)
 	var glued = board.current_stackable
@@ -34,12 +39,8 @@ func run() -> void:
 	for i in 480:
 		await physics_frame
 		if board.run.count >= 2: break
-	assert(board.run.count == 2 and glued.freeze and glued.has_meta("power_locked"))
+	assert(board.run.count == 2 and not glued.freeze and foundation in glued.get_meta("glue_targets", []))
 	assert(board.glue_left == 0 and not board.glue_armed)
-	var position: Vector3 = glued.global_position
-	glued.apply_central_impulse(Vector3(1e6,1e6,1e6))
-	for i in 20: await physics_frame
-	assert(glued.global_position.distance_to(position) < 0.01)
 	board.run.count = 10
 	var sounds: Array[String] = []
 	board.sfx_requested.connect(func(sound: String): sounds.append(sound))
@@ -50,13 +51,13 @@ func run() -> void:
 	board._confirm_solo_height(1001)
 	assert(sounds == ["milestone"])
 	board.run.settle(board, 2)
-	assert(foundation.freeze and glued.freeze)
+	assert(foundation.freeze and not glued.freeze)
 	board.run.count = 2
 	var file := "user://powers-validation.run"
 	assert(Save.write(board, file))
 	var data := Save.read(file)
 	assert(data.lock_left == 0 and data.glue_left == 0 and data.reward_piece_mark == 1)
-	assert(data.bodies[0].power_locked and data.bodies[1].power_locked)
+	assert(data.bodies[0].power_locked and data.bodies[0].tower_gray and data.bodies[1].glue_targets == [0])
 	board.queue_free()
 	await process_frame
 	board = Game.instantiate()
@@ -64,7 +65,10 @@ func run() -> void:
 	board.run.variant = 1
 	assert(Save.consume(board, file))
 	assert(board.lock_left == 0 and board.glue_left == 0 and board.reward_height_mark == 1)
-	assert(board.stackable_objects[0].freeze and board.stackable_objects[1].freeze)
+	assert(board.stackable_objects[0].freeze and not board.stackable_objects[1].freeze)
+	assert(board.stackable_objects[0] in board.stackable_objects[1].get_meta("glue_targets", []))
+	assert(board.stackable_objects[0].has_meta("tower_gray"))
+	assert(gray_meshes(board.stackable_objects[0].downloaded_model) > 0)
 	board.queue_free()
 	await process_frame
 	if "--only" in OS.get_cmdline_user_args():
@@ -121,7 +125,7 @@ func ground_glue(version: int) -> void:
 	for i in 360:
 		await physics_frame
 		if board.run.count == 1: break
-	assert(board.run.count == 1 and piece.freeze and piece.has_meta("power_locked"))
+	assert(board.run.count == 1 and not piece.freeze and board.get_node("Ground") in piece.get_meta("glue_targets", []))
 	assert(not board.game_over)
 	# The tower lock also freezes a subsequent, still-dynamic piece in V1 and V2.
 	board.placement_checks_enabled = false
@@ -185,3 +189,14 @@ func undo_powers() -> void:
 	app.queue_free()
 	await process_frame
 	await process_frame
+
+
+func gray_meshes(node: Node) -> int:
+	var count := 0
+	if node is MeshInstance3D:
+		var material = node.material_override
+		assert(material is StandardMaterial3D and material.albedo_color.is_equal_approx(Color(0.5, 0.5, 0.5)))
+		count += 1
+	for child in node.get_children():
+		count += gray_meshes(child)
+	return count

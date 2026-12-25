@@ -56,7 +56,7 @@ func populate(settings: Dictionary) -> void:
 				if not sizes and i == 0:
 					caption(grid,"0")
 				else:
-					number(grid,row,j,0.2 if sizes else 0,3 if sizes else 45,0.01 if sizes else 1)
+					number(grid,row,j,0.2 if sizes else 0.0,3.0 if sizes else 45.0,0.01 if sizes else 1.0)
 
 
 func problem() -> String:

@@ -6,6 +6,7 @@ signal local_game_requested(version: int)
 signal campaign_level_requested(level_index: int, piece_order: Array)
 signal online_mode_requested(mode_index: int)
 signal ui_sfx_requested(name: String)
+@warning_ignore("unused_signal")
 signal recreate_history_requested
 signal challenge_requested
 signal invites_requested
