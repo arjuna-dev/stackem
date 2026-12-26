@@ -27,3 +27,7 @@ No delegation tools. Preserve untracked glue UID. Use scripts/dev_console.py as 
 - Nakama generates room previews, carries recipes across settlement and lock. Client validates IDs and shapes and rebuilds from packets. Shared spawn offset stays zero for baseline handoff. Next compare server generation against solo custom ranges and add Forge offsets once placement fixtures are isolated.
 - Offline 114 passed. Isolated protocol, rendered rooms and 13 coop handoffs passed including preview identity. See .console/gameplay/stackemteste8ba7e72320a. These fixtures supplement normal input journeys.
 - Legacy rules2 saves and challenge tags added. Future challenge rejection reproduced first, then offline checks passed. New competitive scopes and legacy routing still pending. No production rollout.
+
+### Agent activity and fresh-session handoff
+No agents spawned. ChatGPT desktop bundled CLI 0.180.0-alpha.5.1 now reads stable multi_agent_v2 enabled. Current session lacks spawn, send, wait and close agent tools. No actual model assignments. First smoke task: read-only trace coop draw handoff and identify one parity risk. Release after review.
+Resume santi-foundational-update at b0c6a07 plus this tracker checkpoint. Phase A next: compare custom ranges and offsets, connect capabilities and persistence. Continue B–G above per original authorization. Keep validator UID intact.
