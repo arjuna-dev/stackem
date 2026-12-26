@@ -11,3 +11,14 @@ Clock and handshake checkpoint (git log -1 -- mode_rules.json identifies registr
 Sky Race 60s and Sprint 180s use shared data in Lua. Transport checks protocol 2 and rules 1 in both directions for room RPCs.
 Offline console passed 113 checks after providing temporary uv under /private/tmp/stackem-foundation.K31WQ4/bin. No live backend actions.
 Next: complete capability wiring, canonical draws and persistence. Multiplayer time expiry and real input journeys still pending.
+
+## Active task list after e683407
+- [x] A: draw JSON round trip using live generator across 200 draws, all five bands, wrong IDs and negative scales. Offline console passed 114 checks. Codec has no live consumers yet.
+- [ ] A: bind capabilities and immutable rules to clients and Lua, version saves/challenges and boards. Next connect draw packets to shared placement and previews with server validation.
+- [ ] B: port d144f92 picker, geometry, controls, scoring and optional retirement under Jolt. Combine Forge generator with physical bonds and lock. Preserve Campaign and cinematics.
+- [ ] C: shared owner snapshots, stable IDs and bonds, races and survival rollback, timeout attribution and sizes.
+- [ ] D: persistent parties, invitations, exact seats, cancellation, reconnect, loading barrier and GO.
+- [ ] E: responsive lobby, cosmetic profiles, presence and avatars.
+- [ ] F: compatibility, historical reads, OAuth, native/browser exports and isolated backend rollout review.
+- [ ] G: rendered input journeys in eight modes, 2–4 clients, full validation and manual handoff. No deployment.
+No delegation tools. Preserve untracked glue UID. Use scripts/dev_console.py as present in checkout.

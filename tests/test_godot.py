@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_draw_contract(self):
+        self.run_validator("draw_contract", "Draw contract passed")
+
     def test_infinite_mode_rules(self):
         self.run_validator("infinite_mode_rules", "Infinite mode rules passed")
 

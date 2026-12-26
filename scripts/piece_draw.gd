@@ -105,3 +105,49 @@ static func shared(asset: String, match_seed: int, index: int, settings: Diction
 	var rng := RandomNumberGenerator.new()
 	rng.seed = match_seed + index*104729
 	return roll(asset.trim_prefix("native:"),rng,settings,index==0,previous_band)
+
+
+# Columns are explicit so Lua and browser clients need no Godot Variant decoder.
+static func _xyz(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
+
+
+static func to_wire(spec: Dictionary, id: int, offset: Vector3) -> Dictionary:
+	var b: Basis = spec.basis
+	return {"id":id, "shape":spec.shape, "size":spec.size, "band":spec.band,
+		"scale":_xyz(spec.scale), "angle":spec.angle, "offset":_xyz(offset),
+		"basis":[_xyz(b.x), _xyz(b.y), _xyz(b.z)]}
+
+
+static func _triple(value: Variant) -> bool:
+	return value is Array and value.size() == 3 and value.all(func(n):
+		return (n is float or n is int) and is_finite(n) and absf(n) < 10000)
+
+
+static func from_wire(packet: Variant, expected_id: int) -> Dictionary:
+	if not packet is Dictionary or expected_id < 1 or packet.get("id") != expected_id:
+		return {}
+	if not _triple(packet.get("scale")) or not _triple(packet.get("offset")):
+		return {}
+	if not packet.get("basis") is Array or packet.basis.size() != 3 or not packet.basis.all(_triple):
+		return {}
+	if not _triple([packet.get("size"), packet.get("angle"), packet.get("band")]):
+		return {}
+	if packet.size <= 0 or packet.size > 10 or absf(packet.angle) > 360 or packet.band != floorf(packet.band) or packet.band < TINY or packet.band > VERY_LARGE:
+		return {}
+	if not packet.scale.all(func(n): return n > 0 and n <= 10):
+		return {}
+	var shape = packet.get("shape")
+	if not shape is String or not Groups.data.values().any(func(group): return shape in group):
+		return {}
+	var axes := []
+	for row in packet.basis:
+		axes.append(Vector3(row[0], row[1], row[2]))
+	var rotation := Basis(axes[0], axes[1], axes[2])
+	if rotation.determinant() < 0 or not rotation.is_equal_approx(rotation.orthonormalized()):
+		return {}
+	var scale: Array = packet.scale
+	var offset: Array = packet.offset
+	return {"id":expected_id, "shape":shape, "size":float(packet.size), "angle":float(packet.angle),
+		"band":int(packet.band), "scale":Vector3(scale[0],scale[1],scale[2]), "basis":rotation,
+		"offset":Vector3(offset[0],offset[1],offset[2])}
