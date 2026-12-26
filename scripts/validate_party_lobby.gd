@@ -1,5 +1,11 @@
 extends SceneTree
 
+class LobbyTransport extends "res://frontend/multiplayer/nakama_arena.gd":
+	var request := {}
+	func send(_url: String, payload: Dictionary) -> void:
+		request = payload
+
+
 func _initialize():
 	run.call_deferred()
 
@@ -29,7 +35,17 @@ func run():
 	arena.apply_shared_rules({"rules_id":"coop_stack_forge"}, tower)
 	assert(tower.variant == 2)
 	assert(not arena.decode_shared_draws(tower, ["native:Cube"], [packet], 0))
-	arena.panel.show()
+	# Enter from the player-facing menu without contacting a real server.
+	arena.transport.set_process(false)
+	arena.transport = LobbyTransport.new()
+	arena.add_child(arena.transport)
+	app._enter_game("guest")
+	app.menu.main_content.get_node("Multiplayer").pressed.emit()
+	await process_frame
+	assert(arena.panel.is_visible_in_tree() and stage.is_visible_in_tree(), "Multiplayer should open the party lobby immediately")
+	assert(not app.menu.visible and arena.selector.item_count == 5)
+	assert(arena.transport.request.action == "limits")
+
 	arena.pid = "a"
 	arena.mode = "coop"
 	arena._receive({"event":"limits","minimum":2,"maximum":4})

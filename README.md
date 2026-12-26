@@ -220,6 +220,14 @@ directory. The longest match clock runs for three minutes.
 
 ## Run the game
 
+For the macOS Jolt checkout, open the party directly against a local Nakama server with:
+
+```bash
+cd "$HOME/Developer/Stackem-Jolt-Physics" && STACKEM_URL=http://127.0.0.1:7350 /Applications/Godot.app/Contents/MacOS/Godot --path . --windowed --resolution 1440x900 -- --party-lobby
+```
+
+The lobby shows your avatar, three open seats, and the mode selector. Use Back to reach the solo modes and Campaign. Multiplayer returns to the party screen. Online modes opens the quick mode list. For normal sign-in, omit `-- --party-lobby`. The local URL applies only to this process. See INSTALL.md for local server setup.
+
 From the project folder, run the default scene to start with login and music.
 Continue to reach the main menu.
 

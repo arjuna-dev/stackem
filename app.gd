@@ -110,6 +110,18 @@ func _ready() -> void:
 	$LeaderboardPanel.ui_sfx_requested.connect(_play_ui_sfx)
 	_load_campaign_progress()
 	audio_manager.play_lobby_music()
+	if "--party-lobby" in OS.get_cmdline_user_args():
+		_launch_party.call_deferred()
+
+
+func _launch_party() -> void:
+	# Use the usual account restoration flow when a signed-in player exists.
+	if login.visible:
+		if login.auth.is_authenticated():
+			return
+		login._continue_as_guest()
+	if menu.visible:
+		_open_online_mode(0)
 
 
 func _enter_game(mode: String) -> void:

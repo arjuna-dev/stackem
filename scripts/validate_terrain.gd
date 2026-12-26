@@ -49,7 +49,7 @@ func navigation():
 	key(KEY_ENTER)
 	check(root.gui_get_focus_owner() is HSlider, "Settings focus")
 	key(KEY_ESCAPE)
-	var multiplayer = main.get_node("Multiplayer")
+	var multiplayer = main.get_node("QuickPlay/OnlineModes")
 	multiplayer.grab_focus()
 	key(KEY_ENTER)
 	check(root.gui_get_focus_owner() == app.menu.mode_list.get_child(0), "Multiplayer grid focus")

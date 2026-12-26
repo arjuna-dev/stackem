@@ -92,7 +92,16 @@ func _ready() -> void:
 			ui_sfx_requested.emit("select")
 			local_game_requested.emit(2)
 	)
-	main_content.get_node("Multiplayer").pressed.connect(func():
+	# Open the four-seat party first. The selector there can change modes
+	# without disbanding the group. Keep the quick mode grid keyboard accessible.
+	var party := main_content.get_node("Multiplayer") as Button
+	party.pressed.connect(_request_online_mode.bind(0))
+	var choices := Button.new()
+	choices.name = "OnlineModes"
+	choices.text = "Online modes"
+	choices.theme_type_variation = &"ModeButton"
+	main_content.get_node("QuickPlay").add_child(choices)
+	choices.pressed.connect(func():
 		main_content.get_node("Options").hide()
 		_set_modes(not mode_list.get_parent().visible)
 		if mode_list.get_parent().visible:
@@ -130,7 +139,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		main_content.get_node("Options").hide()
 	elif mode_list.get_parent().visible and main_content.visible:
 		_set_modes(false)
-		main_content.get_node("Multiplayer").grab_focus()
+		main_content.get_node("QuickPlay/OnlineModes").grab_focus()
 	elif level_content.visible:
 		ui_sfx_requested.emit("back")
 		show_main_menu()
@@ -147,7 +156,7 @@ func _request_online_mode(index: int) -> void:
 func _set_modes(open: bool) -> void:
 	for item in ["Infinite","Campaign","QuickPlay","Subtitle"]:
 		main_content.get_node(item).visible = not open
-	main_content.get_node("Multiplayer").text = "Back to main menu" if open else "Multiplayer   ·   Play with friends"
+	main_content.get_node("Multiplayer").text = "Multiplayer   ·   Party lobby"
 	main_content.get_node("Title").text = "Multiplayer" if open else "Stack 'em higher."
 	mode_list.get_parent().visible = open
 

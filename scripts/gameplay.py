@@ -44,7 +44,21 @@ def failure_reason(code, output, markers):
     return ""
 
 
-def run_full():
+def set_profile(project, name):
+    (project / "override.cfg").write_text(
+        f'[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="{name}"\n')
+
+
+def clock_project(project, env, count):
+    # Godot resolves user://shader_cache from the project override at startup.
+    # Copy the imported project so parallel renderers never rewrite one override.
+    profile = f"{env['STACKEM_TEST_PROFILE']}-clock{count}"
+    isolated = shutil.copytree(project, project.parent / f"clock{count}")
+    set_profile(isolated, profile)
+    return isolated, dict(env, STACKEM_TEST_PROFILE=profile, STACKEM_CAPTURE="")
+
+
+def run_full(*, clocks=False):
     OUT.mkdir(parents=True, exist_ok=True)
     name = "stackemtest" + secrets.token_hex(6)
     folder = OUT / name
@@ -63,8 +77,7 @@ def run_full():
                 dst = project / path
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
-        (project / "override.cfg").write_text(
-            f'[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="{name}"\n')
+        set_profile(project, name)
         env = dict(os.environ, STACKEM_CAPTURE="", STACKEM_TEST_PROFILE=name)
         compose = ["docker", "compose", "-p", name, "--env-file", ".env.example",
                    "-f", "docker-compose.yml", "-f", str(Path(tmp) / "test.yml")]
@@ -74,14 +87,14 @@ def run_full():
             if value:
                 env[key] = secrets.token_hex(32) if value.startswith("replace-") else value
 
-        def check(label, cmd, markers=(), cwd=ROOT, timeout=180):
+        def check(label, cmd, markers=(), cwd=ROOT, timeout=180, process_env=None):
             print("Testing", label, flush=True)
             started = time.monotonic()
             row = dict(test="gameplay." + label, status="Failed", detail="Process failed")
             rows.append(row)
             row["directory"] = name
             try:
-                result = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                result = subprocess.run(cmd, cwd=cwd, env=process_env or env, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True, timeout=timeout)
                 (folder / (label + ".log")).write_text(result.stdout)
                 failure = failure_reason(result.returncode, result.stdout, markers)
@@ -115,6 +128,21 @@ def run_full():
                 with client.open(env["STACKEM_URL"] + "/healthcheck", timeout=5) as response:
                     if response.status != 200:
                         raise ValueError("Server health check failed")
+                if clocks:
+                    with ThreadPoolExecutor(max_workers=3) as workers:
+                        runs = []
+                        for count in (2, 3, 4):
+                            isolated, profile_env = clock_project(project, env, count)
+                            markers = [f"PASS Godot {mode} with {count} clients"
+                                       for mode in ("pieces", "height", "survival")]
+                            cmd = [engine, "--windowed", "--resolution", "960x540",
+                                   "--audio-driver", "Dummy", "-s", "scripts/validate_arena.gd",
+                                   "--", "--rooms", "--clocks", str(count)]
+                            runs.append(workers.submit(check, f"clock{count}", cmd,
+                                                       [*markers, "Room scenarios passed"],
+                                                       isolated, 420, profile_env))
+                        for run in runs:
+                            run.result()
                 # Let real match clocks run while other clients play in separate rooms.
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     timers = pool.submit(check, "timers", ["node", "scripts/test_arena.mjs", "--expiry"],
@@ -131,6 +159,10 @@ def run_full():
         finally:
             check("cleanup", compose + ["down", "-v"])
             base = Path.home() / "Library/Application Support" if sys.platform == "darwin" else Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-            if (base / name).is_dir():
-                shutil.rmtree(base / name)
+            profiles = [name]
+            if clocks:
+                profiles.extend(f"{name}-clock{count}" for count in (2, 3, 4))
+            for profile in profiles:
+                if (base / profile).is_dir():
+                    shutil.rmtree(base / profile)
     return rows
