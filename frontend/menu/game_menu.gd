@@ -11,6 +11,7 @@ signal recreate_history_requested
 signal challenge_requested
 signal invites_requested
 signal account_action_requested
+signal name_submitted(value: String)
 signal profile_requested
 
 const Levels = preload("res://game_levels.gd")
@@ -30,6 +31,10 @@ var completed_levels := {}
 var account_label: Label
 var account_button: Button
 var name_button: Button
+var name_input: LineEdit
+var name_error: Label
+var save_name: Button
+var cancel_name: Button
 var invites_button: Button
 
 
@@ -48,15 +53,41 @@ func _ready() -> void:
 	name_button.add_theme_font_override("font", bold)
 	name_button.add_theme_font_size_override("font_size", 24)
 	name_button.add_theme_color_override("font_disabled_color", StackTheme.PAPER)
-	name_button.pressed.connect(func(): profile_requested.emit())
+	name_button.pressed.connect(_edit_name)
+	name_input = LineEdit.new()
+	name_input.name = "PlayerName"
+	name_input.placeholder_text = "Player name"
+	name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_input.text_submitted.connect(_submit_name)
+	name_input.gui_input.connect(func(event):
+		if event.is_action_pressed("ui_cancel"):
+			name_input.accept_event()
+			_cancel_name()
+	)
+	save_name = Button.new()
+	save_name.text = "Save"
+	save_name.theme_type_variation = &"PrimaryButton"
+	save_name.pressed.connect(func(): _submit_name(name_input.text))
+	cancel_name = Button.new()
+	cancel_name.text = "Cancel"
+	cancel_name.theme_type_variation = &"QuietButton"
+	cancel_name.pressed.connect(_cancel_name)
+	name_error = Label.new()
+	name_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_error.add_theme_color_override("font_color",StackTheme.ERROR)
 	account_button = Button.new()
 	account_button.theme_type_variation = &"QuietButton"
 	account_button.pressed.connect(func(): account_action_requested.emit())
 	account_row.add_child(account_label)
 	account_row.add_child(name_button)
+	account_row.add_child(name_input)
+	account_row.add_child(save_name)
+	account_row.add_child(cancel_name)
 	account_row.add_child(account_button)
 	main_content.add_child(account_row)
 	main_content.move_child(account_row, 3)
+	main_content.add_child(name_error)
+	main_content.move_child(name_error,4)
 	var social_row := HBoxContainer.new()
 	var contacts_button := Button.new()
 	contacts_button.text = "Friends"
@@ -71,7 +102,7 @@ func _ready() -> void:
 	invites_button.pressed.connect(func(): invites_requested.emit())
 	social_row.add_child(invites_button)
 	main_content.add_child(social_row)
-	main_content.move_child(social_row, 4)
+	main_content.move_child(social_row, 5)
 	set_account("", false)
 	var config = ConfigFile.new()
 	config.load(SETTINGS)
@@ -133,7 +164,9 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or not event.is_action_pressed("ui_cancel"):
 		return
-	if is_instance_valid(library):
+	if name_input.is_visible_in_tree():
+		_cancel_name()
+	elif is_instance_valid(library):
 		close_library()
 	elif main_content.get_node("Options").visible and main_content.visible:
 		main_content.get_node("Options").hide()
@@ -253,7 +286,64 @@ func close_library() -> void:
 	$Backdrop/Panel/Content/QuickPlay/Library.grab_focus.call_deferred()
 
 
+func _edit_name() -> void:
+	name_input.text = name_button.text
+	_show_editor(true)
+	name_input.grab_focus()
+	name_input.select_all()
+
+
+func _show_editor(open: bool) -> void:
+	for item in [name_input,save_name,cancel_name]:
+		item.visible = open
+	name_button.visible = not open
+	account_button.visible = not open
+	name_error.hide()
+	name_error.text = ""
+
+
+func _cancel_name() -> void:
+	if not save_name.disabled:
+		_show_editor(false)
+		name_button.grab_focus()
+
+
+func _submit_name(value: String) -> void:
+	if save_name.disabled or name_button.disabled or not name_input.visible:
+		return
+	var candidate := value.strip_edges()
+	if candidate.is_empty():
+		name_save_result("Enter a player name.")
+		return
+	if candidate == name_button.text:
+		_cancel_name()
+		return
+	name_input.editable = false
+	save_name.disabled = true
+	cancel_name.disabled = true
+	save_name.text = "Saving…"
+	name_submitted.emit(candidate)
+
+
+func name_save_result(error := "") -> void:
+	name_input.editable = true
+	save_name.text = "Save"
+	save_name.disabled = false
+	cancel_name.disabled = false
+	if error.is_empty():
+		var editing := name_input.visible
+		_show_editor(false)
+		if editing:
+			name_button.grab_focus()
+	else:
+		name_error.text = error
+		name_error.show()
+		name_input.grab_focus()
+
+
 func set_account(identity: String, signed_in: bool) -> void:
+	if not signed_in or not name_input.visible:
+		name_save_result()
 	account_label.text = "Playing as"
 	name_button.text = identity if signed_in and not identity.is_empty() else "Guest"
 	name_button.disabled = not signed_in

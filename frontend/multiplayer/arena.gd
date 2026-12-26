@@ -4,6 +4,11 @@ signal scores_received(result: Dictionary)
 signal unavailable(message: String)
 const Modes = preload("res://game_modes.gd")
 const Style = preload("res://frontend/menu/stackem_theme.gd")
+const Portrait = preload("res://frontend/multiplayer/avatar_art.gd")
+const AvatarPicker = preload("res://frontend/multiplayer/avatar_picker.gd")
+const ModePicker = preload("res://frontend/multiplayer/mode_picker.gd")
+const PartyCapacity = preload("res://frontend/multiplayer/party_capacity.gd")
+const JoinDialog = preload("res://frontend/multiplayer/room_join.gd")
 const PROFILE = "user://arena.cfg"
 
 const Transport = preload("res://frontend/multiplayer/nakama_arena.gd")
@@ -19,11 +24,20 @@ var nickname: LineEdit
 var player_name := "Guest"
 var code: LineEdit
 var stage
-var selector: OptionButton
-var actions: HFlowContainer
+var selector: ModePicker.Card
+var mode_picker: ModePicker
+var join_dialog: JoinDialog
+var join_room_button: Button
+var actions: VBoxContainer
 var navigation: HFlowContainer
 var party_state := {}
 var avatar := "orange"
+var avatar_picker
+var next_invite := ""
+var avatar_revision := 0
+var invite_epoch := 0
+var invite_hint := ""
+var is_creating := false
 var panel: PanelContainer
 var lobby: Label
 var lobby_name: Label
@@ -33,7 +47,7 @@ var public_button: Button
 var join_button: Button
 var start_button: Button
 var ready_button: Button
-var capacity: OptionButton
+var capacity: PartyCapacity
 var hud
 var preview_elapsed := 0.0
 var preview_pose := Transform3D.IDENTITY
@@ -72,8 +86,8 @@ func _start_match() -> void:
 func _ready() -> void:
 	app = get_parent()
 	navigation = HFlowContainer.new()
-	actions = HFlowContainer.new()
-	selector = OptionButton.new()
+	actions = VBoxContainer.new()
+	selector = ModePicker.Card.new()
 	stage = preload("res://frontend/multiplayer/party_stage.gd").new()
 	layer = 45
 	transport = Transport.new()
@@ -81,32 +95,37 @@ func _ready() -> void:
 	transport.received.connect(_receive)
 	transport.offline.connect(_offline)
 	config.load(PROFILE)
-	avatar = config.get_value("user","avatar","orange")
+	avatar = Portrait.normalize(config.get_value("user","avatar","orange"))
 	app.contacts.avatar_changed.connect(set_avatar)
 	if not config.has_section_key("user", "token"):
 		config.set_value("user", "token", Crypto.new().generate_random_bytes(24).hex_encode())
 		config.save(PROFILE)
 	transport.device_id = config.get_value("user", "token")
-	background = ColorRect.new()
-	background.color = Color("091d24")
+	background = preload("res://frontend/menu/stacked_backdrop.gd").new()
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 	background.hide()
 	panel = PanelContainer.new()
 	panel.theme = Style.create()
+	var outer = Style._box(Color(Style.INK_DEEP,0.56), Color.TRANSPARENT,0,0,46,32)
+	panel.add_theme_stylebox_override("panel",outer)
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 16)
 	panel.add_child(body)
+	body.add_theme_constant_override("separation",21)
+	navigation.add_theme_constant_override("h_separation",14)
+	navigation.add_theme_constant_override("v_separation",10)
 	body.add_child(navigation)
-	_label(navigation, "STACK'EM", 38).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var wordmark = _label(navigation, "STACK'EM", 38)
+	wordmark.theme_type_variation = &"Eyebrow"
+	wordmark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lobby_name = _label(navigation, player_name, 24)
 	var bold := FontVariation.new()
 	bold.base_font = Style.FONT
 	bold.variation_embolden = 0.8
 	lobby_name.add_theme_font_override("font", bold)
-	_button(navigation,"Avatar",_cycle_avatar)
+	_button(navigation,"Avatar",open_avatar_picker)
 	_button(navigation,"Friends",app.contacts.open_contacts)
 	_button(navigation,"Settings",app.infinite_menu.settings)
 	_button(navigation,"Back",leave)
@@ -115,7 +134,12 @@ func _ready() -> void:
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.populate([{"id":"","name":player_name,"avatar":avatar,"ready":true}], "")
 	stage.invite.connect(_invite)
-	stage.customize.connect(_cycle_avatar)
+	stage.customize.connect(open_avatar_picker)
+	avatar_picker = AvatarPicker.new()
+	add_child(avatar_picker)
+	avatar_picker.chosen.connect(_choose_avatar)
+	heading.theme_type_variation = &"H2"
+	lobby_name.add_theme_color_override("font_color",Style.PAPER_MUTED)
 	panel.visibility_changed.connect(func():
 		background.visible = panel.visible and phase != "finished"
 		for item in [navigation,stage,actions]:
@@ -136,7 +160,8 @@ func _ready() -> void:
 	panel.visibility_changed.connect(func(): home.visible = panel.visible and phase == "finished")
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lobby = _label(body, "", 18)
-	lobby.custom_minimum_size.y = 48
+	lobby.theme_type_variation = &"MutedLabel"
+	lobby.custom_minimum_size.y = 52
 	lobby.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var settings = app.menu.main_content.get_node("Options")
 	_label(settings, "Player name is set in your profile.", 15)
@@ -159,28 +184,55 @@ func _ready() -> void:
 	nickname.text_changed.connect(_save)
 	endpoint.text_changed.connect(_save)
 	body.add_child(actions)
-	actions.add_theme_constant_override("h_separation",12)
-	actions.add_theme_constant_override("v_separation",12)
-	actions.add_child(selector)
-	for index in Modes.online_mode_ids().size():
-		selector.add_item(Modes.online_mode_name(index))
-	selector.item_selected.connect(_configure_party)
-	capacity = OptionButton.new()
-	actions.add_child(capacity)
-	capacity.item_selected.connect(_configure_party)
-	host_button = _button(actions, "Create room", func(): send({"action":"create", "mode":mode, "capacity":capacity.get_selected_id()}))
-	public_button = _button(actions, "PLAY", _public_search)
-	public_button.theme_type_variation = &"PrimaryButton"
+	actions.add_theme_constant_override("separation",18)
+	var options := HBoxContainer.new()
+	options.add_theme_constant_override("separation",18)
+	actions.add_child(options)
+	selector.name = "PartyMode"
+	options.add_child(selector)
+	selector.size_flags_stretch_ratio = 1.62
+	selector.select(0)
+	mode_picker = ModePicker.new()
+	add_child(mode_picker)
+	selector.pressed.connect(func():
+		if not selector.disabled:
+			mode_picker.present(selector.selected)
+	)
+	mode_picker.picked.connect(func(index: int):
+		if not selector.disabled and index!=selector.selected:
+			selector.select(index)
+			_configure_party(index)
+	)
+	capacity = PartyCapacity.new()
+	capacity.name = "PartySize"
+	capacity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.add_child(capacity)
+	capacity.capacity_changed.connect(func(): _configure_party(selector.selected))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",18)
+	actions.add_child(row)
+	host_button = _button(row,"Create Room",func(): send({"action":"create","mode":mode,"capacity":capacity.get_selected_id()}))
+	join_dialog = JoinDialog.new()
+	add_child(join_dialog)
+	code = join_dialog.code
+	join_button = join_dialog.join
+	join_room_button = _button(row,"Join Room",join_dialog.present)
+	join_dialog.submit.connect(func(value):
+		if room.is_empty():
+			send({"action":"join","code":value})
+	)
+	public_button = _button(row, "PLAY", _public_search)
 	public_button.tooltip_text = "Find a public game"
-	public_button.custom_minimum_size.x = 210
-	code = _field(actions, "Room code", "")
-	code.max_length = 8
-	code.custom_minimum_size.x = 175
-	join_button = _button(actions, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
-	ready_button = _button(actions, "Ready", func(): send({"action":"ready","ready":ready_button.text=="Ready"}))
-	start_button = _button(actions, "PLAY", _start_match)
-	start_button.theme_type_variation = &"PrimaryButton"
-	start_button.custom_minimum_size.x = 210
+	ready_button = _button(row, "Ready", func(): send({"action":"ready","ready":ready_button.text=="Ready"}))
+	start_button = _button(row, "PLAY", _start_match)
+	for button in [host_button,join_room_button,public_button,ready_button,start_button]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if button in [start_button,public_button]:
+			button.theme_type_variation = &"PrimaryButton"
+			button.size_flags_stretch_ratio = 1.62
+		else:
+			button.theme_type_variation = &"ModeButton"
 	panel.resized.connect(_layout_lobby)
 	_layout_lobby()
 	panel.hide()
@@ -270,17 +322,18 @@ func open(index: int) -> void:
 	selector.select(index)
 	_reset_party()
 	heading.text = Modes.online_mode_name(index)
-	lobby.text = Modes.ONLINE_MODES[index].description + "\nFind a public game or create a private room."
+	lobby.text = Modes.ONLINE_MODES[index].description
 	panel.show()
 	code.text = ""
-	code.show()
-	join_button.show()
+	join_room_button.show()
+	join_room_button.disabled = false
 	host_button.show()
 	public_button.show()
 	start_button.hide()
 	ready_button.hide()
 	capacity.show()
-	capacity.clear()
+	# Local selection is available while room creation waits for server limits.
+	capacity.disabled = false
 	host_button.disabled = true
 	public_button.disabled = true
 	send({"action":"limits"})
@@ -295,6 +348,8 @@ func _clear_recording() -> void:
 
 
 func leave() -> void:
+	_cancel_invite()
+	avatar_picker.close()
 	app.infinite_menu.close()
 	_clear_recording()
 	transport.reset()
@@ -315,7 +370,7 @@ func send(data: Dictionary) -> void:
 
 func set_player_name(new_name: String) -> void:
 	player_name = new_name
-	if new_name == "Guest":
+	if app.contacts.token.is_empty():
 		set_avatar(config.get_value("user","avatar","orange"))
 	if is_instance_valid(nickname):
 		nickname.text = new_name
@@ -354,7 +409,15 @@ func _retry_score() -> void:
 	retry_at = Time.get_ticks_msec() + 30000
 
 
+func _cancel_invite() -> void:
+	invite_epoch += 1
+	next_invite = ""
+	invite_hint = ""
+	is_creating = false
+
+
 func _offline() -> void:
+	_cancel_invite()
 	var message = "Server unavailable. Check the address in Settings. Unsaved scores will retry."
 	unavailable.emit(message)
 	if room != "":
@@ -371,8 +434,8 @@ func _offline() -> void:
 		capacity.show()
 		host_button.show()
 		public_button.show()
-		code.show()
-		join_button.show()
+		join_room_button.show()
+		join_room_button.disabled = false
 		start_button.hide()
 	_reset_party()
 	lobby.text = message
@@ -397,13 +460,13 @@ func _process(delta: float) -> void:
 func _receive(data: Dictionary) -> void:
 	match data.get("event",""):
 		"limits":
-			capacity.clear()
-			for n in range(int(data.minimum),int(data.maximum)+1):
-				capacity.add_item("Capacity · %d players" % n,n)
-			if capacity.item_count > 0:
-				capacity.select(0)
-			host_button.disabled = false
-			public_button.disabled = false
+			capacity.set_limits(int(data.minimum),int(data.maximum))
+			if room.is_empty():
+				capacity.disabled = capacity.minimum > capacity.maximum
+				host_button.disabled = capacity.disabled
+				public_button.disabled = capacity.disabled
+				if not next_invite.is_empty() and not capacity.disabled:
+					_create_for_invite()
 		"motion":
 			if phase == "playing" and is_instance_valid(game) and game.competitive and data.owner != pid:
 				game.terrain.view.receive(data)
@@ -420,17 +483,28 @@ func _receive(data: Dictionary) -> void:
 				config.set_value("user","pending",0)
 				config.save(PROFILE)
 		"error":
+			next_invite = ""
+			if is_creating:
+				host_button.disabled = false
+				join_room_button.disabled = false
+				public_button.disabled = false
+			is_creating = false
+			if not party_state.is_empty():
+				render_party(party_state)
 			lobby.text = data.message
 		"joined":
 			pid = data.id
 			room = data.code
 			mode = data.mode
 			phase = "lobby"
+			is_creating = false
+			if not next_invite.is_empty():
+				_send_invite.call_deferred()
 			host_button.hide()
 			public_button.hide()
 			capacity.hide()
-			join_button.hide()
-			code.hide()
+			join_room_button.hide()
+			join_dialog.close()
 			heading.text = Modes.online_mode_name(Modes.online_mode_ids().find(mode)) + "   /   " + room
 		"state":
 			if not room.is_empty():
@@ -486,6 +560,12 @@ func _state(data: Dictionary) -> void:
 			get_tree().create_timer(0.65).timeout.connect(countdown_label.queue_free)
 	var began_play: bool = phase == "loading" and data.phase == "playing"
 	phase = data.phase
+	if phase!="lobby":
+		mode_picker.close()
+		join_dialog.close()
+		avatar_picker.close()
+		if app.contacts.visible:
+			app.contacts.close()
 	if began_play and is_instance_valid(game) and game.competitive:
 		game.terrain.start_play()
 	var names = PackedStringArray()
@@ -656,6 +736,8 @@ func _state(data: Dictionary) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if avatar_picker.visible or mode_picker.visible or join_dialog.visible or app.contacts.visible:
+		return
 	if panel.visible and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		leave()
@@ -831,8 +913,7 @@ func _reset_party():
 	party_state.clear()
 	selector.disabled = false
 	capacity.disabled = false
-	for index in capacity.item_count:
-		capacity.set_item_disabled(index,false)
+	capacity.occupied = 1
 	public_button.text = "PLAY"
 	stage.populate([{"name":player_name,"id":"","ready":true,"avatar":avatar}], "")
 
@@ -841,9 +922,13 @@ func _configure_party(_index: int):
 	var selected_mode = Modes.online_mode_id(selector.selected)
 	if room.is_empty():
 		mode = selected_mode
-		heading.text = Modes.online_mode_name(selector.selected)
-		lobby.text = Modes.ONLINE_MODES[selector.selected].description
+		heading.text = selector.title.text
+		if not host_button.disabled:
+			lobby.text = "Find a public game or create a private room."
 	else:
+		if selector.disabled or capacity.disabled:
+			return
+		heading.text = selector.title.text
 		send({"action":"configure","mode":selected_mode,"capacity":capacity.get_selected_id()})
 
 
@@ -856,36 +941,118 @@ func _public_search():
 
 
 func _invite():
-	if room.is_empty():
-		if not host_button.disabled:
-			host_button.pressed.emit()
-	else:
-		DisplayServer.clipboard_set(room)
-		lobby.text = "Room code copied. Share " + room + " with a friend."
+	app.contacts.open_invite_picker()
 
 
-func _cycle_avatar():
-	var choices = stage.COLORS.keys()
-	var next = choices[(choices.find(avatar)+1) % choices.size()]
+func invite_contact(friend_id: String) -> void:
+	if friend_id.is_empty() or not next_invite.is_empty():
+		return
 	if app.contacts.token.is_empty():
-		config.set_value("user","avatar",next)
-		config.save(PROFILE)
-		set_avatar(next)
+		lobby.text = "Sign in to invite a friend."
+		return
+	if party_state.get("queued",false) or party_state.get("public",false):
+		lobby.text = "Invites are available in private parties."
+		return
+	next_invite = friend_id
+	invite_hint = ""
+	if not room.is_empty():
+		_send_invite()
+	elif not host_button.disabled:
+		_create_for_invite()
 	else:
-		var result = await app.contacts.call_social("avatar",{"avatar":next})
-		if result.get("ok",false):
-			set_avatar(next)
-		else:
-			lobby.text = result.get("error","Could not save avatar.")
+		lobby.text = "Waiting for the server…"
+
+
+func _create_for_invite():
+	if is_creating or next_invite.is_empty() or not room.is_empty():
+		return
+	is_creating = true
+	lobby.text = "Creating your party…"
+	host_button.disabled = true
+	public_button.disabled = true
+	join_room_button.disabled = true
+	send({"action":"create","mode":mode,"capacity":capacity.get_selected_id()})
+
+
+func _send_invite():
+	if next_invite.is_empty() or phase!="lobby":
+		return
+	var epoch := invite_epoch
+	var session: String = app.contacts.token
+	var code_at_send := room
+	var response: Dictionary = await app.contacts.call_social("invite_party",{"id":next_invite,"room":room})
+	if epoch != invite_epoch:
+		return
+	next_invite = ""
+	if session != app.contacts.token or room != code_at_send or phase != "lobby":
+		return
+	invite_hint = "Invite sent." if response.get("ok",false) else str(response.get("error","Could not send invitation."))
+	lobby.text = "Room code  ·  " + room + "    /    " + invite_hint
+
+
+func join_invited_room(room_code: String) -> void:
+	if not room.is_empty() or room_code.is_empty():
+		return
+	if not panel.visible:
+		app._open_online_mode(0)
+	code.text = room_code
+	send({"action":"join","code":room_code})
+
+
+func open_avatar_picker() -> void:
+	if panel.visible and phase in ["","lobby"]:
+		avatar_picker.present(avatar)
+
+
+func _choose_avatar(choice: String):
+	if choice == avatar:
+		avatar_picker.close()
+		return
+	if choice not in Portrait.IDS:
+		return
+	var session: String = app.contacts.token
+	if session.is_empty():
+		config.set_value("user","avatar",choice)
+		if config.save(PROFILE) != OK:
+			config.set_value("user","avatar",avatar)
+			avatar_picker.set_pending(false,"Could not save this avatar on this device.")
+			return
+	else:
+		var original := avatar
+		avatar_revision += 1
+		var saving := avatar_revision
+		avatar_picker.set_pending(true)
+		_preview_avatar(choice)
+		var result: Dictionary = await app.contacts.call_social("avatar",{"avatar":choice})
+		if session != app.contacts.token or avatar_revision != saving:
+			return
+		if not result.get("ok",false) or result.get("avatar","") != choice:
+			_preview_avatar(original)
+			avatar_picker.set_pending(false,str(result.get("error","Could not save avatar.")))
+			return
+	set_avatar(choice)
+	avatar_picker.close()
+
+
+func _preview_avatar(value: String):
+	var local_seat = stage.seats.get_child(0)
+	for seat in stage.seats.get_children():
+		if seat.occupant == pid:
+			local_seat = seat
+			break
+	local_seat.avatar = value
+	local_seat.portrait.avatar = value
 
 
 func set_avatar(value: String):
-	avatar = value if preload("res://frontend/multiplayer/party_stage.gd").COLORS.has(value) else "orange"
+	avatar_revision += 1
+	avatar = Portrait.normalize(value)
 	if not is_instance_valid(stage) or not stage.is_node_ready():
 		return
 	if room.is_empty():
 		_reset_party()
 	elif phase == "lobby":
+		_preview_avatar(avatar)
 		send({"action":"avatar"})
 
 
@@ -897,14 +1064,15 @@ func render_party(data: Dictionary):
 	var queued = data.get("queued",false)
 	var locked = not leader or queued or data.get("public",false) or data.get("countdown",0) > 0
 	selector.disabled = locked
+	if locked:
+		mode_picker.close()
 	capacity.disabled = locked
 	var selected_id = "coop_high_rise" if data.get("mode_id") == "coop_high_rise" else mode
 	selector.select(Modes.online_mode_ids().find(selected_id))
 	if not data.get("countdown",0):
-		heading.text = Modes.online_mode_name(selector.selected)
+		heading.text = selector.title.text
+	capacity.occupied = data.players.size()
 	capacity.select(capacity.get_item_index(int(data.capacity)))
-	for index in capacity.item_count:
-		capacity.set_item_disabled(index,capacity.get_item_id(index) < data.players.size())
 	public_button.visible = leader and not data.get("public",false) and not data.get("countdown",0)
 	public_button.text = "Cancel search" if queued else "Find public game"
 	if data.get("public",false):
@@ -912,17 +1080,21 @@ func render_party(data: Dictionary):
 	elif queued:
 		lobby.text = "Searching for a public game..."
 	else:
-		lobby.text = "Room code  ·  " + room + "     /     Share this code with friends."
+		lobby.text = "Room code  ·  " + room + "     /     " + (invite_hint if not invite_hint.is_empty() else "Share this code with friends.")
 
 
 func _layout_lobby():
 	var portrait = panel.size.y > panel.size.x
-	for row in [navigation,actions]:
+	for row in [navigation]:
 		for control in row.get_children():
 			if control is BaseButton or control is LineEdit:
-				control.add_theme_font_size_override("font_size",46 if portrait else 22)
+				control.add_theme_font_size_override("font_size",39 if portrait else 21)
 			elif control is Label:
-				control.add_theme_font_size_override("font_size",54 if portrait else 30)
-	heading.add_theme_font_size_override("font_size",54 if portrait else 30)
-	lobby.add_theme_font_size_override("font_size",42 if portrait else 20)
-	code.custom_minimum_size.x = 380 if portrait else 175
+				control.add_theme_font_size_override("font_size",48 if portrait else 29)
+	heading.add_theme_font_size_override("font_size",48 if portrait else 29)
+	lobby.add_theme_font_size_override("font_size",36 if portrait else 20)
+	selector.layout_card(portrait)
+	capacity.adapt(portrait)
+	for button in [host_button,join_room_button,public_button,ready_button,start_button]:
+		button.custom_minimum_size.y = 135 if portrait else 88
+		button.add_theme_font_size_override("font_size",(42 if portrait else 28) if button in [public_button,start_button] else (35 if portrait else 22))

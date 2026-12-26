@@ -92,6 +92,7 @@ func _ready() -> void:
 	menu.challenge_requested.connect(contacts.open_contacts)
 	menu.invites_requested.connect(contacts.open_invites)
 	menu.profile_requested.connect(contacts.open_profile)
+	menu.name_submitted.connect(_rename_player)
 	var version := Label.new()
 	version.text = "v" + str(ProjectSettings.get_setting("application/config/version"))
 	version.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -178,6 +179,20 @@ func start_friend_challenge(data: Dictionary) -> void:
 	pending_friend_challenge = data.duplicate(true)
 	infinite_menu.variant = int(data.variant)
 	_start_quick_play("infinite")
+
+
+func _rename_player(value: String) -> void:
+	if not account_signed_in:
+		return
+	var active_session: String = contacts.token
+	var response: Dictionary = await contacts.call_social("rename", {"name":value})
+	if not account_signed_in or active_session != contacts.token:
+		return
+	if not response.get("ok",false):
+		menu.name_save_result(str(response.get("error","Could not save player name.")))
+		return
+	contacts.player_name_changed.emit(str(response.name))
+	menu.name_save_result()
 
 
 func _set_player_name(player_name: String) -> void:

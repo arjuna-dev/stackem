@@ -48,7 +48,22 @@ local function names(ids)
   return out
 end
 
-local avatars = {orange=true, blue=true, mint=true, pink=true}
+-- Keep the original profile IDs readable on existing accounts.
+local avatars = {orange=true, blue=true, mint=true, pink=true, green=true, purple=true, gold=true}
+local function open_party(code, sender)
+  if type(code) ~= "string" or #code ~= 8 or not code:match("^%x+$") then return false end
+  local entry = nk.storage_read({{collection="arena_codes",key=code}})[1]
+  if not entry then return false end
+  local ok, confirmed = pcall(nk.match_signal,entry.value.id,"invite:"..sender)
+  return ok and confirmed==code
+end
+
+local function notification_data(n)
+  if type(n.content)=="table" then return n.content end
+  local ok, data = pcall(nk.json_decode, n.content)
+  if ok and type(data)=="table" then return data end
+  return {}
+end
 function M.avatar(uid)
   local profile = nk.storage_read({{collection="stackem_profiles",key="avatar",user_id=uid}})[1]
   return profile and avatars[profile.value.avatar] and profile.value.avatar or "orange"
@@ -116,6 +131,11 @@ local function social_rpc(ctx, payload)
       return fail("This entry has no saved piece sequence.")
     end
     return result({code=objects[1].value.code})
+  elseif req.action == "invite_party" then
+    if type(req.id) ~= "string" or not is_contact(uid,req.id) then return fail("Select a friend first.") end
+    if not open_party(req.room,uid) then return fail("This party is not accepting invitations.") end
+    nk.notification_send(req.id,"Party invite",{kind="party",room=req.room},101,uid,true)
+    return result({})
   elseif req.action == "challenge" then
     if type(req.id) ~= "string" or not is_contact(uid,req.id) then return fail("Select a contact first.") end
     if type(req.code) ~= "string" or #req.code > 1000000 or not req.code:match("^STACKEM1:[%w%+/%=]+$") then
@@ -131,9 +151,9 @@ local function social_rpc(ctx, payload)
     repeat
       local notifications, next_cursor = nk.notifications_list(uid,100,cursor)
       for _, n in ipairs(notifications or {}) do
-        local content = type(n.content) == "string" and nk.json_decode(n.content) or n.content
-        if n.code == 100 and content and content.kind == "challenge" then
-          table.insert(entries,{id=n.id,sender=n.senderId,created=n.createTime})
+        local content = notification_data(n)
+        if (n.code == 100 and content.kind == "challenge") or (n.code == 101 and content.kind == "party") then
+          table.insert(entries,{id=n.id,sender=n.senderId,created=n.createTime,kind=content.kind})
         end
       end
       if not notifications or #notifications < 100 or next_cursor == cursor then break end
@@ -148,8 +168,17 @@ local function social_rpc(ctx, payload)
     if type(req.id) ~= "string" then return fail("Invalid invite.") end
     local notifications = nk.notifications_get_id({req.id},uid) or {}
     local n = notifications[1]
-    if not n or n.code ~= 100 or not n.content or n.content.kind ~= "challenge" then return fail("Invite not found.") end
-    local key = n.content.key
+    if not n then return fail("Invite not found.") end
+    local content = notification_data(n)
+    if n.code == 101 and content.kind == "party" then
+      if req.action == "accept" and not open_party(content.room,n.senderId) then
+        return fail("The party is full or unavailable. You can dismiss this invite.")
+      end
+      nk.notifications_delete_id({req.id},uid)
+      return result({room=req.action == "accept" and content.room or nil})
+    end
+    if n.code ~= 100 or content.kind ~= "challenge" then return fail("Invite not found.") end
+    local key = content.key
     local code = nil
     if req.action == "accept" then
       local objects = nk.storage_read({{collection="stackem_challenges",key=key,user_id=uid}})

@@ -63,6 +63,10 @@ func _scope() -> Node:
 		if result.visible:
 			return result
 	if is_instance_valid(app.arena.panel) and app.arena.panel.visible:
+		# Keep focus inside the active dialog throughout a mouse press.
+		for dialog in [app.arena.avatar_picker, app.arena.mode_picker, app.arena.join_dialog]:
+			if is_instance_valid(dialog) and dialog.visible:
+				return dialog
 		return app.arena.panel
 	var leaderboard = app.get_node("LeaderboardPanel")
 	if leaderboard.visible and leaderboard.drawer.visible:

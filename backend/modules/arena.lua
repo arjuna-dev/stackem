@@ -1010,6 +1010,13 @@ end
 
 function arena.match_terminate(_,d,t,s) clear_code(s) return s end
 function arena.match_signal(_,d,t,s,data)
+  -- Only the server's social RPC can request an invitation check.
+  if s.phase=="lobby" and not s.public and not s.queued and not s.starts_at
+      and #s.players < s.capacity and type(data)=="string" and data:sub(1,7)=="invite:" then
+    for _,member in ipairs(s.players) do
+      if member.id==data:sub(8) then return s,s.code end
+    end
+  end
   if data == "discard_empty" and not next(s.sessions) and not next(s.joining) then
     clear_code(s)
     return nil,""

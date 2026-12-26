@@ -21,6 +21,12 @@ class GodotTest(unittest.TestCase):
     def test_shared_hud(self):
         self.run_validator("infinite_shared_hud", "Shared HUD and release passed")
 
+    def test_party_controls(self):
+        self.run_validator("party_controls", "Party controls passed")
+
+    def test_social_popup(self):
+        self.run_validator("social_popup", "Social popup passed")
+
     def test_party_lobby(self):
         self.run_validator("party_lobby", "Party lobby passed")
 
