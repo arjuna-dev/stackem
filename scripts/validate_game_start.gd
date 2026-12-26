@@ -20,6 +20,10 @@ func run():
 	assert("GAME START" in board.debug_run_header("infinite", false))
 	assert("PIECE 5" in board.debug_event_line("released", {"piece_number":5, "shape":"cone"}))
 	assert(not board.has_node("Countdown") and board.can_process())
+	board.run.count = 1
+	app.infinite_menu.pause_run(board)
+	assert(app.infinite_menu.message.text.begins_with("1 piece ·"), "A one-piece pause must use the singular count")
+	app.infinite_menu.close()
 	app.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	var prompt = app.get_node_or_null("QuitPrompt")
 	if not prompt or not prompt.visible:

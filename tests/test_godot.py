@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 from scripts.dev_console import ROOT
@@ -161,11 +162,14 @@ class GodotTest(unittest.TestCase):
         if extra_args:
             args += ["--", *extra_args]
         env = os.environ.copy()
-        env.update(env_override or {})
-        result = subprocess.run(
-            args,
-            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
-        )
+        with tempfile.TemporaryDirectory(prefix="stackem-offline-") as profile:
+            env.update(HOME=profile, XDG_DATA_HOME=profile, APPDATA=profile,
+                       STACKEM_URL="http://127.0.0.1:1")
+            env.update(env_override or {})
+            result = subprocess.run(
+                args,
+                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
+            )
         self.observation = validate_output(result.returncode, result.stdout, marker)
         return result.stdout
 

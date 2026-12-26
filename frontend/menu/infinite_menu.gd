@@ -340,7 +340,7 @@ func choose(version := 1) -> void:
 		app._start_local_game()
 		return
 	_open(["High Rise","Stack Forge"][variant-1], "Saved run unavailable." if data.is_empty() else
-		"%d pieces · Best %.2f m\nContinue uses this save. Save & Quit again before leaving." % [data.count, data.best/100.0])
+		_run_summary(data.count, data.best) + "\nContinue uses this save. Save & Quit again before leaving.")
 	cancel = close
 	if not data.is_empty():
 		_button("Continue", _resume)
@@ -411,6 +411,11 @@ func match_menu() -> void:
 	_button("Leave match", confirm_leave)
 
 
+func _run_summary(count: int, height_cm: int) -> String:
+	var pieces := "1 piece" if count == 1 else "%d pieces" % count
+	return "%s · Best %.2f m" % [pieces, height_cm / 100.0]
+
+
 func pause_run(game) -> void:
 	if game.network_round or game.multiplayer_active:
 		match_menu()
@@ -435,7 +440,7 @@ func pause_run(game) -> void:
 		_button("Main Menu", confirm_exit.bind(game, true))
 		return
 	var can_save: bool = Save.allowed(game) and not game.practice_run
-	_open(["High Rise paused","Stack Forge paused"][variant-1], "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if can_save
+	_open(["High Rise paused","Stack Forge paused"][variant-1], _run_summary(game.run.count, game.best_height) if can_save
 		else "Resume and wait for the piece to settle before saving.")
 	cancel = close
 	_button("Resume", close)

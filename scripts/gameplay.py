@@ -154,6 +154,8 @@ def run_full(*, clocks=False):
                     check("protocol", ["node", "scripts/test_arena.mjs"], ["Sprint recovery", "Sky sequence", "Survival 4 passed"])
                     check("challenge_invites", [sys.executable, "scripts/test_challenges.py"], ["Challenge invites passed"])
                     game("rooms", "arena", ROOM_MARKERS, "--", "--rooms", rendered=True)
+                    game("quick_restart", "quick_restart", ["Party invitations and repeated Quick Restart passed"],
+                         rendered=True, resolution="1280x720", separate_capture=True)
                     game("save_resume_and_coop", "arena", ["Both solo buttons", "13 alternating", "Cooperative undo restored both boards", "PASS held-piece tower collapse shown to both players", "Arena integration passed"])
                     timers.result()
             check("cosmetics", [sys.executable, "scripts/test_cosmetics.py"],
