@@ -1,0 +1,10 @@
+# Optional operator-only override. The base and production stacks run with redemption closed.
+services:
+  nakama:
+    volumes:
+      - type: bind
+        source: ${STACKEM_COSMETICS_FILE:?absolute path to private server file required}
+        target: /nakama/data/modules/cosmetics.private.json
+        read_only: true
+        bind:
+          create_host_path: false

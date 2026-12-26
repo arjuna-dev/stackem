@@ -10,11 +10,16 @@ local catalogue = {
 }
 local defaults = {avatar="orange", theme="default", blocks="default"}
 local starter_ids = {"orange", "blue", "green", "purple", "gold", "default"}
-local restricted_ids = {
-  "cosmic_obsidian", "crimson_dodecahedron", "cyber_black_icosahedron", "obsidian_spectrum",
+local eligibility = {
+  cosmic_obsidian = {"santiago", "alejandro"},
+  crimson_dodecahedron = {"santiago"},
+  cyber_black_icosahedron = {"alejandro"},
+  obsidian_spectrum = {"santiago", "alejandro"},
 }
 local rate_limit = 8
 local rate_window_ms = 60000
+local invalid_code = "Invalid redemption code."
+local already_redeemed = "Code already redeemed."
 
 local function contains(list, value)
   for _, member in ipairs(list) do
@@ -23,10 +28,21 @@ local function contains(list, value)
   return false
 end
 
-local function read(uid)
-  local record = nk.storage_read({{collection=collection, key="inventory", user_id=uid}})[1]
-  if record then return record.value, record.version end
+-- These objects belong to the server. A player-owned object created before
+-- this module was installed can never be mistaken for an authoritative grant.
+local function object(key)
+  return nk.storage_read({{collection=collection, key=key}})[1]
+end
 
+local function write_object(key, value, version)
+  return {collection=collection, key=key, value=value, version=version,
+    permission_read=0, permission_write=0}
+end
+
+local function read(uid)
+  local record = object("inventory:" .. uid)
+  if record then return record.value, record.version end
+  -- Read the old profile lazily. Only starter selections are transferable.
   local old = nk.storage_read({{collection="stackem_profiles", key="avatar", user_id=uid}})[1]
   local avatar = old and old.value.avatar
   if avatar == "mint" then avatar = "green" end
@@ -38,35 +54,37 @@ end
 local function snapshot(uid, inventory)
   local owned = {}
   for _, id in ipairs(starter_ids) do owned[#owned+1] = id end
-  for _, id in ipairs(restricted_ids) do
+  for id in pairs(eligibility) do
     if inventory.grants[id] then owned[#owned+1] = id end
   end
   return {ok=true, user_id=uid, owned=owned, equipped=inventory.equipped}
 end
 
--- A compare-and-swap serializes equip, grants and redemption rate limits even
--- when requests reach different Nakama workers. Re-read on a version conflict.
+local function account_tag(uid)
+  return nk.sha256_hash(uid):sub(1, 16)
+end
+
+-- Nakama writes all objects in one transaction. A conflict on either the
+-- inventory or the shared limits retries the entire decision against fresh data.
 local function update(uid, mutate)
   for _=1,8 do
     local inventory, version = read(uid)
-    local write, message, audit = mutate(inventory)
+    local write, message, ledger = mutate(inventory)
     if not write then return nil, message end
-    local ok, err = pcall(nk.storage_write, {{
-      collection=collection, key="inventory", user_id=uid, value=inventory,
-      version=version, permission_read=0, permission_write=0,
-    }})
+    local rows = {write_object("inventory:" .. uid, inventory, version)}
+    if ledger then rows[2] = ledger end
+    local ok, err = pcall(nk.storage_write, rows)
     if ok then
-      if audit == "granted" then
-        nk.logger_info("Cosmetic entitlement granted to account " .. uid)
-      elseif audit == "rate" then
-        nk.logger_warn("Cosmetics redemption attempt limit reached for account " .. uid)
+      if ledger then nk.logger_info("Cosmetic entitlement granted to account " .. account_tag(uid)) end
+      if (message or ledger) and inventory.redemption_rate.attempts == rate_limit then
+        nk.logger_warn("Cosmetics redemption attempt limit reached for account " .. account_tag(uid))
       end
       if message then return nil, message end
       return snapshot(uid, inventory)
     end
     if not tostring(err):find("version", 1, true) then break end
   end
-  nk.logger_warn("Cosmetics inventory write failed for account " .. uid)
+  nk.logger_warn("Cosmetics inventory write failed for account " .. account_tag(uid))
   return nil, "Inventory unavailable. Try again."
 end
 
@@ -87,55 +105,85 @@ function M.equip(uid, category, id)
   end)
 end
 
--- Production configuration is private. Explicitly allowlisted account UUIDs
--- must match the authenticated session even when someone else knows the code.
-local function redemption_config(ctx)
-  local raw = ctx.env and ctx.env.STACKEM_COSMETICS_REDEMPTIONS
-  if not raw or raw == "" then return nil end
-  local ok, config = pcall(nk.json_decode, raw)
-  if not ok or type(config) ~= "table" or next(config) == nil then return nil end
+-- Only operators can mount the read-only configuration. Its absence closes
+-- redemption without affecting permanent grants or the other account RPCs.
+local function load_config()
+  local ok, raw = pcall(nk.file_read, "cosmetics.private.json")
+  if not ok then return nil end
+  local decoded, config = pcall(nk.json_decode, raw)
+  if not decoded or type(config) ~= "table" or type(config.accounts) ~= "table"
+    or type(config.rules) ~= "table" then return nil end
+  local s, a = config.accounts.santiago, config.accounts.alejandro
+  if type(s) ~= "string" or type(a) ~= "string" or s == a then return nil end
   return config
 end
+local config = load_config()
 
-local function redemption_items(rule, uid)
-  if type(rule) ~= "table" or type(rule.accounts) ~= "table" or
-    type(rule.items) ~= "table" or #rule.items == 0 or not contains(rule.accounts, uid) then
-    return nil
+local function positive_integer(n)
+  return type(n) == "number" and n >= 1 and n == math.floor(n)
+end
+
+local function rule_for(uid, code)
+  if type(code) ~= "string" or #code < 1 or #code > 128 or code:find("[^ -~]") then return nil end
+  local rule = config.rules[nk.sha256_hash(code:upper())]
+  if type(rule) ~= "table" or rule.enabled ~= true or type(rule.id) ~= "string"
+    or not rule.id:match("^[%w_-]+$") or type(rule.items) ~= "table" or #rule.items == 0
+    or not positive_integer(rule.account_limit) or not positive_integer(rule.global_limit)
+    or (rule.expires_at ~= nil and not positive_integer(rule.expires_at)) then return nil end
+  local role = uid == config.accounts.santiago and "santiago"
+    or uid == config.accounts.alejandro and "alejandro"
+  local seen = {}
+  for _, id in ipairs(rule.items) do
+    if not eligibility[id] or not contains(eligibility[id], role) or seen[id] then return nil end
+    seen[id] = true
   end
-  for _, id in pairs(rule.items) do
-    if not contains(restricted_ids, id) then return nil end
+  return rule
+end
+
+local function grant(uid, inventory, rule)
+  local record = object("redemptions")
+  local ledger = record and record.value or {campaigns={}, owners={}}
+  local counts = ledger.campaigns[rule.id] or {total=0, accounts={}}
+  local used = counts.accounts[uid] or 0
+  if used >= rule.account_limit then return true, already_redeemed end
+  if counts.total >= rule.global_limit then return true, invalid_code end
+  -- Caps also apply across bundles, replacement codes and operator edits.
+  -- Validate the entire bundle before mutating the account.
+  local added = {}
+  for _, id in ipairs(rule.items) do
+    if not inventory.grants[id] then
+      local owners = ledger.owners[id] or {}
+      if contains(owners, uid) or #owners >= #eligibility[id] then return true, invalid_code end
+      added[#added+1] = id
+    end
   end
-  return rule.items
+  if #added == 0 then return true, already_redeemed end
+  for _, id in ipairs(added) do
+    inventory.grants[id] = true
+    local owners = ledger.owners[id] or {}
+    owners[#owners+1] = uid
+    ledger.owners[id] = owners
+  end
+  counts.total, counts.accounts[uid] = counts.total + 1, used + 1
+  ledger.campaigns[rule.id] = counts
+  return true, nil, write_object("redemptions", ledger, record and record.version or "*")
 end
 
 local function redeem(ctx, code)
-  local config = redemption_config(ctx)
   if not config then return nil, "Redemption unavailable." end
   local uid = ctx.user_id
-  local valid_code = type(code) == "string" and #code >= 1 and #code <= 128 and not code:match("%c")
-  local items = valid_code and redemption_items(config[nk.sha256_hash(code)], uid)
-  local now = nk.time()
+  local rule = rule_for(uid, code)
   return update(uid, function(inventory)
+    local now = nk.time()
     local rate = inventory.redemption_rate
     if not rate or now >= rate.ends then
       rate = {ends=now+rate_window_ms, attempts=0}
       inventory.redemption_rate = rate
     end
-    if rate.attempts >= rate_limit then
-      return false, "Too many attempts. Try again later."
-    end
+    if rate.attempts >= rate_limit then return false, "Too many attempts. Try again later." end
     rate.attempts = rate.attempts + 1
-    local audit = rate.attempts == rate_limit and "rate" or nil
-    if not items then return true, "Invalid redemption code.", audit end
-    local granted = false
-    for _, id in ipairs(items) do
-      if not inventory.grants[id] then
-        inventory.grants[id] = true
-        granted = true
-      end
-    end
-    if not granted then return true, "Code already redeemed.", audit end
-    return true, nil, "granted"
+    if not rule or (rule.expires_at and now >= rule.expires_at * 1000) then return true, invalid_code end
+    return grant(uid, inventory, rule)
   end)
 end
 
@@ -158,11 +206,9 @@ nk.register_rpc(request(function(ctx) return snapshot(ctx.user_id, read(ctx.user
 nk.register_rpc(request(function(ctx, data) return M.equip(ctx.user_id, data.category, data.id) end), "cosmetics_equip")
 nk.register_rpc(request(function(ctx, data) return redeem(ctx, data.code) end), "cosmetics_redeem")
 
--- Deny client writes even before the first authoritative record is created.
--- Nakama storage permissions then also protect existing records and reads.
 nk.register_req_before(function(_, payload)
-  for _, object in ipairs(payload.objects or {}) do
-    if object.collection == collection then return nil end
+  for _, obj in ipairs(payload.objects or {}) do
+    if obj.collection == collection then return nil end
   end
   return payload
 end, "WriteStorageObjects")
