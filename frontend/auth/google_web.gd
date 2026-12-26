@@ -15,7 +15,15 @@ func start(client_id: String, target: Control) -> void:
 	var window = JavaScriptBridge.get_interface("window")
 	window.stackemGoogleToken = _token_callback
 	window.stackemGoogleError = _error_callback
-	JavaScriptBridge.eval("""
+	JavaScriptBridge.eval(bootstrap_script(client_id))
+	button.modulate.a = 0.0
+	button.item_rect_changed.connect(_place)
+	get_viewport().size_changed.connect(_place)
+	_place.call_deferred()
+
+
+static func bootstrap_script(client_id: String) -> String:
+	return """
 	(() => {
 	  const id = %s;
 	  const holder = document.createElement('div');
@@ -32,7 +40,7 @@ func start(client_id: String, target: Control) -> void:
 	      left:(r.left+(x+w/2)*r.width/vw)+'px',
 	      top:(r.top+(y+h/2)*r.height/vh)+'px',
 	      width:'310px',height:'44px',transformOrigin:'center',
-	      transform:'translate(-50%,-50%) scale('+scale+')'
+	      transform:'translate(-50%%,-50%%) scale('+scale+')'
 	    });
 	  };
 	  const ready = () => {
@@ -43,12 +51,7 @@ func start(client_id: String, target: Control) -> void:
 	  if (window.google && window.google.accounts) ready();
 	  else { const s=document.createElement('script'); s.src='https://accounts.google.com/gsi/client'; s.onload=ready; s.onerror=() => window.stackemGoogleError('Google sign-in could not load.'); document.head.appendChild(s); }
 	})();
-	""" % JSON.stringify(client_id))
-	button.modulate.a = 0.0
-	button.item_rect_changed.connect(_place)
-	get_viewport().size_changed.connect(_place)
-	_place.call_deferred()
-
+	""" % JSON.stringify(client_id)
 
 func _place() -> void:
 	if not is_instance_valid(button):

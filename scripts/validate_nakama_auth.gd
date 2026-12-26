@@ -14,6 +14,9 @@ func _run() -> void:
 	var scores = preload("res://backend/client/nakama_leaderboards.gd").new()
 	_assert(scores.server_url == online.gameplay_url(), "Leaderboard and gameplay must target the same environment")
 	scores.free()
+	var google_script := preload("res://frontend/auth/google_web.gd").bootstrap_script("synthetic-client")
+	_assert(google_script.contains('const id = "synthetic-client";'), "Insert the Google client ID as a JSON string")
+	_assert(google_script.contains("translate(-50%,-50%)"), "Keep CSS percentages literal in the Google bootstrap script")
 	var auth_service = AuthServiceScript.new()
 
 	_assert(
