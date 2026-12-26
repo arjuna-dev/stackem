@@ -12,8 +12,11 @@ class ResultArena extends "res://frontend/multiplayer/arena.gd":
 
 class ResultTransport extends "res://frontend/multiplayer/nakama_arena.gd":
 	var returns := 0
+	var votes := []
 
 	func send(_url: String, payload: Dictionary) -> void:
+		if payload.action == "rematch":
+			votes.append([payload.epoch, payload.ready])
 		if payload.action == "return":
 			returns += 1
 
@@ -44,12 +47,23 @@ func run() -> void:
 		{"id":"guest", "name":"Guest", "avatar":"orange", "count":2, "height":100, "peak":105, "best_count":2, "ready":true},
 	]
 	var finish := {"event":"state", "phase":"finished", "mode":"height", "rules_id":"sky_race", "players":players,
-		"result":"Winner: Host"}
+		"result":"Winner: Host", "quick_restart":true, "epoch":1}
 	arena._receive(finish)
 	assert(arena.play_again.is_visible_in_tree() and not arena.actions.is_visible_in_tree())
 	arena._receive(finish)
 	arena.play_again.pressed.emit()
 	arena.play_again.pressed.emit()
+	assert(transport.votes == [[1,true]] and transport.returns == 0, "Play Again must request one vote")
+	players[0].rematch = true
+	arena._receive(finish)
+	assert(not arena.play_again.disabled and "Cancel" in arena.play_again.text and "1 / 2" in arena.lobby.text)
+	arena.play_again.pressed.emit()
+	assert(transport.votes == [[1,true],[1,false]])
+	players[0].rematch = false
+	arena._receive(finish)
+	assert(arena.result_home.text == "Return to Lobby")
+	arena.result_home.pressed.emit()
+	arena.result_home.pressed.emit()
 	for player in players:
 		player.ready = false
 	arena._receive({"event":"state", "phase":"lobby", "mode":"height", "players":players,

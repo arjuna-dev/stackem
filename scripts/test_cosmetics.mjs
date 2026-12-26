@@ -91,6 +91,9 @@ if (operation === "--provision") {
   const anonymous = await request("/v2/rpc/cosmetics_get?unwrap=true", "", {});
   assert.ok(anonymous.status >= 400 || anonymous.result.ok === false, "anonymous inventory denied");
   assertInventory(await get(player), player, starterIds, initial);
+  assertInventory(await get(player, {initial_avatar: crimson}), player, starterIds, initial);
+  assertInventory(await get(player, {initial_avatar: "gold"}), player, starterIds, {...initial, avatar: "gold"});
+  assertInventory(await get(await account(player.device), {initial_avatar: "blue"}), player, starterIds, {...initial, avatar: "gold"});
   assert.equal((await redeem(player, randomUUID())).error, "Redemption unavailable.");
   assert.equal((await equip(player, "theme", blocks)).ok, false);
   assert.equal((await equip(player, "avatar", crimson, {owned: exclusiveIds})).ok, false);
@@ -136,7 +139,7 @@ if (operation === "--provision") {
   assert.notEqual(signedIn.id, a.id);
   const authorized = [[s, crimson], [a, cyber]];
   if (operation === "--configured") {
-    assertInventory(await get(s), s, starterIds, {...initial, avatar: "green"});
+    assertInventory(await get(s, {initial_avatar: "gold"}), s, starterIds, {...initial, avatar: "green"});
     assertInventory(await get(a), a, starterIds, {...initial, avatar: "purple"});
     assertInventory(await get(other, {user_id: s.id}), other, starterIds, initial);
     console.log("PASS legacy avatar migration and rejection of forged legacy grants");

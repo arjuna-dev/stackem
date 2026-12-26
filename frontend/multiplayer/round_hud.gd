@@ -66,6 +66,10 @@ func _lives(count: int) -> String:
 	return "1 life" if count == 1 else "%d lives" % count
 
 
+func _pieces(count: int) -> String:
+	return "1 piece" if count == 1 else "%d pieces" % count
+
+
 func refresh(data: Dictionary, me: Dictionary) -> void:
 	var title = Modes.online_mode_name(Modes.online_mode_ids().find(display_mode(game.shared_mode_id)))
 	if game.competitive:
@@ -95,11 +99,12 @@ func refresh(data: Dictionary, me: Dictionary) -> void:
 			if value > own or (value == own and count > (me.best_count if sprint else me.count)):
 				rank += 1
 			if player.id != pid:
-				labels.append("%s   %.2f m   ·   %d pcs   ·   %s" % [player.name,value/100.0,player.count,_lives(player.lives)])
+				labels.append("%s   %s%.2f m   ·   %s   ·   %s" % [player.name,"Peak " if sprint else "",value/100.0,_pieces(count),_lives(player.lives)])
 	standings.text = "\n".join(labels)
 	if game.competitive:
 		game.stats_label.text = "HEIGHT  %.2f m" % (me.height/100.0)
-		detail.text = "%d%s stacked   ·   %s   ·   %d fallen   ·   Peak %.2f m" % [me.count," / 20" if sprint else "",_lives(me.lives),me.fallen,me.peak/100.0]
+		var stacked := "%d / 20 stacked" % me.count if sprint else _pieces(me.count)
+		detail.text = "%s   ·   %s   ·   %d fallen   ·   Peak %.2f m" % [stacked,_lives(me.lives),me.fallen,me.peak/100.0]
 		var objective := "Stack all 20 first" if sprint else "Finish with the tallest tower"
 		status.text = "%s   ·   Rank %d / %d" % [objective,rank,data.players.size()]
 		if me.fallen > 0:
@@ -109,11 +114,13 @@ func refresh(data: Dictionary, me: Dictionary) -> void:
 	else:
 		var turn = "YOUR TURN" if data.turn == pid else active + "’s turn"
 		status.text = ("Build together" if mode == "coop" else "Keep the tower standing") + "   ·   " + turn
+		if mode == "survival" and me.lives == 0:
+			status.text = "Eliminated   ·   " + turn
 		if data.get("pending",false):
 			timer.text = "Settling…"
 		elif warning:
 			timer.text = "Auto-drop in " + timer.text
 		game.stats_label.text = "HEIGHT  %.2f m" % (data.best/100.0)
-		detail.text = "1 piece" if data.settled_count == 1 else "%d pieces" % data.settled_count
+		detail.text = _pieces(data.settled_count)
 		if mode == "survival":
 			detail.text += "   ·   %d remaining" % remaining

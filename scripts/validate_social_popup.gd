@@ -17,10 +17,14 @@ class MockContacts extends "res://frontend/social/contacts_screen.gd":
 			"contacts":
 				return {"ok":true,"contacts":[{"id":"peer-7","name":"Alex"}]}
 			"inbox":
-				return {"ok":true,"invites":[{"kind":"party","id":"abc","name":"Alex"}] if party_pending else []}
+				return {"ok":true,"invites":[{"kind":"party","id":"abc","name":"Alex","avatar":"blue","mode":"height","size":1,"capacity":3,"created":10}] if party_pending else []}
 			"accept":
+				party_pending = false
 				accepts += 1
 				return {"ok":true,"room":"CODE"}
+			"dismiss":
+				party_pending = false
+				return {"ok":true}
 			"profile":
 				return {"ok":true,"username":"Alex","name":"Alex"}
 		return {"ok":false,"error":"Unexpected request"}
@@ -83,14 +87,55 @@ func run():
 	cancel.pressed = true
 	viewport.push_input(cancel)
 	assert(not popup.visible and origin.has_focus())
+	var navigation := HBoxContainer.new()
+	app.add_child(navigation)
+	assert(popup.has_method("bind_invites"), "Lobby must expose the invitation envelope")
+	popup.bind_invites(navigation)
+	var envelope := navigation.get_child(0)
+	var badge := envelope.get_node("Count")
+	assert(envelope.visible and not badge.visible)
+	popup.party_pending = true
+	popup.refresh_invites()
+	assert(badge.visible and badge.text == "1")
+	assert(popup.notice.is_visible_in_tree() and origin.has_focus())
+	assert(popup.notice.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(popup.notice_until - Time.get_ticks_msec() > 7800)
+	popup.notice_until = Time.get_ticks_msec()
+	await process_frame
+	await process_frame
+	assert(not popup.notice.visible and badge.visible)
+	await tap(viewport,envelope)
+	assert(popup.visible and popup.back.text == "×")
+	assert(popup.body.find_children("*","Label",true,false).any(func(label): return label.text.contains("Sky Race") and label.text.contains("1 / 3")))
+	assert(popup.body.find_child("SenderAvatar",true,false).avatar == "blue")
+	await tap(viewport,popup.back)
+	assert(not popup.visible)
+	popup.open_invites()
+	var outside := InputEventMouseButton.new()
+	outside.position = Vector2(4,4)
+	outside.button_index = MOUSE_BUTTON_LEFT
+	outside.pressed = true
+	viewport.push_input(outside,true)
+	assert(not popup.visible)
+	outside.pressed = false
+	viewport.push_input(outside,true)
+	popup.open_invites()
+	var decline = popup.body.find_children("*","Button",true,false).filter(func(b): return b.text == "Decline")[0]
+	await tap(viewport, decline)
+	assert(not badge.visible and popup.message.text == "No pending invites.")
 	popup.party_pending = true
 	popup.open_invites()
-	var join = popup.body.find_children("*","Button",true,false).filter(func(b): return b.text == "Join")[0]
+	var join = popup.body.find_children("*","Button",true,false).filter(func(b): return b.text == "Accept")[0]
 	app.room = "BUSY"
 	await tap(viewport, join)
 	assert(popup.accepts == 0 and popup.message.text.contains("Leave your current party"))
 	app.room = ""
 	await tap(viewport, join)
 	assert(app.room == "CODE" and popup.accepts == 1 and not popup.visible)
+	assert(not badge.visible)
+	popup.party_pending = true
+	popup.refresh_invites()
+	popup.configure("","")
+	assert(not badge.visible and not popup.notice.visible)
 	print("Social popup passed")
 	quit()

@@ -2,6 +2,7 @@ extends RefCounted
 
 # Never replay rigid bodies. Keep mesh resources and a rolling history of
 # transforms in absolute tower coordinates, even across a V1 origin shift.
+const TowerStyle = preload("res://scripts/tower_style.gd")
 const FPS := 24
 const HISTORY := 6.0
 const TAIL := 1.6
@@ -56,14 +57,18 @@ func sample() -> void:
 		var id = board.run.archived.size()+i if board.run.variant else piece.get_instance_id()
 		if trigger >= 0 and board.run.variant:
 			id = loss_ids.get(piece.get_instance_id(), id)
-		if not tracks.has(id):
+		var locked: bool = piece.has_meta("tower_gray")
+		if not tracks.has(id) or tracks[id].locked != locked:
 			var visuals := []
 			for mesh in piece.downloaded_model.find_children("*", "MeshInstance3D", true, false):
 				if mesh.visible and mesh.mesh and not mesh.name.ends_with("-convcolonly"):
 					visuals.append(_visual(mesh, piece.global_transform.affine_inverse() * mesh.global_transform))
 			if visuals.is_empty():
 				continue
-			tracks[id] = {"visuals":visuals, "times":[], "poses":[], "born":clock, "rest":false}
+			if not tracks.has(id):
+				tracks[id] = {"times":[], "poses":[], "born":clock, "rest":false}
+			tracks[id].visuals = visuals
+			tracks[id].locked = locked
 		var track = tracks[id]
 		var pose: Transform3D = piece.global_transform
 		pose.origin.y += board.run.origin_y
@@ -108,6 +113,10 @@ func mark() -> bool:
 		var pose: Transform3D = entry.transform
 		pose.origin.y += entry.origin_y
 		var model = preload("res://scripts/architecture_parts.gd").build(entry.recipe) if entry.has("recipe") else preload("res://native_piece_factory.gd").create_infinite(entry.piece.trim_prefix("native:"))
+		if entry.get("tower_gray", false) or entry.get("power_locked", false):
+			TowerStyle.locked(model)
+		else:
+			TowerStyle.finish(model, board.spectrum_blocks)
 		var visuals := []
 		for mesh in model.find_children("*", "MeshInstance3D", true, false):
 			if mesh.visible and mesh.mesh and not mesh.name.ends_with("-convcolonly"):

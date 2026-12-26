@@ -9,6 +9,45 @@ signal sign_in_requested
 
 const Style = preload("res://frontend/menu/stackem_theme.gd")
 const Codec = preload("res://scripts/friend_challenge.gd")
+const Portrait = preload("res://frontend/multiplayer/avatar_art.gd")
+const Modes = preload("res://game_modes.gd")
+const POLL_MSEC := 3000
+
+class Envelope extends Button:
+	var count := Label.new()
+
+	func _init():
+		name = "Invitations"
+		tooltip_text = "Invitations"
+		custom_minimum_size = Vector2(58, 46)
+		count.name = "Count"
+		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		count.add_theme_font_size_override("font_size",14)
+		count.add_theme_color_override("font_color", Style.INK_DEEP)
+		count.add_theme_stylebox_override("normal", Style._box(Style.ORANGE,Color.TRANSPARENT,0,13,7,2))
+		add_child(count)
+		count.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		count.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		count.position.y = -4
+
+	func update_count(value: int):
+		count.visible = value > 0
+		count.text = str(value)
+		tooltip_text = "Invitations (%d)" % value if value else "Invitations"
+
+	func _draw():
+		var top_left := size * 0.5 - Vector2(12,8)
+		draw_rect(Rect2(top_left, Vector2(24,16)), Style.PAPER, false, 2.0, true)
+		draw_polyline(PackedVector2Array([top_left,top_left+Vector2(12,9),top_left+Vector2(24,0)]),Style.PAPER,2.0,true)
+
+
+var inbox: Array = []
+var inbox_revision := 0
+var sent_invites: Dictionary = {}
+@onready var notice := Label.new()
+var notice_until := 0
+var notice_id := ""
 var token := ""
 var server_url := ""
 var title: Label
@@ -29,11 +68,27 @@ var picking := false
 
 func _ready() -> void:
 	layer = 90
+	var alerts := CanvasLayer.new()
+	alerts.layer = 49
+	add_child(alerts)
+	alerts.add_child(notice)
+	notice.theme = Style.create()
+	notice.add_theme_stylebox_override("normal",Style._box(Style.INK,Style.ORANGE,2,14,20,12))
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	notice.position.y = 98
+	notice.hide()
 	var background := ColorRect.new()
 	background.color = Color(Style.INK_DEEP, 0.76)
 	background.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			close()
+	)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.name = "FriendsCard"
 	card.theme = Style.create()
 	card.theme_type_variation = &"ResultPanel"
@@ -81,7 +136,8 @@ func _ready() -> void:
 
 func _resize_popup() -> void:
 	var area: Vector2 = card.get_parent().size
-	card.size = Vector2(minf(810, area.x - 32), minf(660, area.y - 40))
+	var preferred := Vector2(620,460) if page == "invites" else Vector2(810,660)
+	card.size = preferred.min(area - Vector2(32,40))
 	card.position = (area - card.size) * 0.5
 	if is_instance_valid(title):
 		title.add_theme_font_size_override("font_size",24 if area.x < 530 else 32)
@@ -92,27 +148,72 @@ func _guard_focus(control: Control) -> void:
 		back.grab_focus()
 
 
+func bind_invites(navigation: Container) -> void:
+	var envelope := Envelope.new()
+	navigation.add_child(envelope)
+	envelope.update_count(inbox.size())
+	envelope.pressed.connect(open_invites)
+	invite_count_changed.connect(envelope.update_count)
+
+
 func configure(url: String, session_token: String) -> void:
+	if token != session_token or server_url != url.trim_suffix("/"):
+		if visible and is_node_ready():
+			close()
+		inbox_revision += 1
+		refreshing = false
+		inbox.clear()
+		sent_invites.clear()
+		if is_instance_valid(notice):
+			notice.hide()
+		invite_count_changed.emit(0)
 	server_url = url.trim_suffix("/")
 	token = session_token
-	next_refresh = Time.get_ticks_msec() + 30000
+	next_refresh = Time.get_ticks_msec() + POLL_MSEC
 
 
 func _process(_delta: float) -> void:
-	if not token.is_empty() and Time.get_ticks_msec() >= next_refresh:
+	var now := Time.get_ticks_msec()
+	if notice.visible and (now >= notice_until or get_parent().has_node("Main")):
+		notice.hide()
+	if not token.is_empty() and now >= next_refresh and not get_parent().has_node("Main"):
 		refresh_invites()
 
 
-func refresh_invites() -> void:
-	if token.is_empty() or refreshing:
+func refresh_invites(force := false) -> void:
+	if token.is_empty() or (refreshing and not force):
 		return
 	refreshing = true
-	next_refresh = Time.get_ticks_msec() + 30000
-	var current_token := token
+	inbox_revision += 1
+	var check := inbox_revision
 	var result := await call_social("inbox")
+	if check != inbox_revision:
+		return
 	refreshing = false
-	if current_token == token and result.get("ok", false):
-		invite_count_changed.emit(result.get("invites", []).size())
+	next_refresh = Time.get_ticks_msec() + POLL_MSEC
+	var viewing := visible and page == "invites"
+	if not result.get("ok",false):
+		if viewing:
+			_show_error(result)
+		return
+	var value = result.get("invites", [])
+	var updated: Array = value if value is Array else []
+	if updated == inbox and not force:
+		return
+	if not visible and not get_parent().has_node("Main"):
+		for item in updated:
+			if item.get("kind") == "party" and not inbox.any(func(old): return old.id == item.id):
+				notice_id = item.id
+				notice.text = "%s invited you to play %s" % [item.name, _mode_name(item)]
+				notice_until = Time.get_ticks_msec() + 8000
+				notice.show()
+				break
+	inbox = updated
+	if not inbox.any(func(item): return item.id == notice_id):
+		notice.hide()
+	invite_count_changed.emit(inbox.size())
+	if viewing:
+		_render_inbox()
 
 
 func _input(event: InputEvent) -> void:
@@ -137,10 +238,10 @@ func call_social(action: String, data: Dictionary = {}) -> Dictionary:
 		return {"ok":false, "error":"Could not connect to the server."}
 	var response: Array = await request.request_completed
 	request.queue_free()
-	var parsed = JSON.parse_string(response[3].get_string_from_utf8())
-	if response[0] != HTTPRequest.RESULT_SUCCESS or response[1] != 200 or not parsed is Dictionary:
+	var parsed := JSON.new()
+	if response[0] != HTTPRequest.RESULT_SUCCESS or response[1] != 200 or parsed.parse(response[3].get_string_from_utf8()) != OK or not parsed.data is Dictionary:
 		return {"ok":false, "error":"The server could not complete the request."}
-	return parsed
+	return parsed.data
 
 
 func load_profile() -> void:
@@ -165,7 +266,9 @@ func _page(page_name: String, caption: String, description: String) -> int:
 	revision += 1
 	if not visible:
 		previous_focus = get_viewport().gui_get_focus_owner()
+	notice.hide()
 	page = page_name
+	back.text = "×" if page == "invites" else "Close"
 	title.text = caption
 	subtitle.text = description
 	message.text = ""
@@ -182,7 +285,7 @@ func _page(page_name: String, caption: String, description: String) -> int:
 func _button(parent: Node, caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	if caption in ["Add friend", "Invite", "Challenge", "Play", "Join", "Save name", "Sign in"]:
+	if caption in ["Add friend", "Invite", "Challenge", "Play", "Accept", "Save name", "Sign in"]:
 		button.theme_type_variation = &"PrimaryButton"
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -256,11 +359,27 @@ func _contacts(code: String, invite: bool) -> void:
 	for item in contacts:
 		var row := _row(str(item.name))
 		if invite:
+			var pending: Dictionary = sent_invites.get(item.id, {})
+			if pending.get("room") == get_parent().arena.room and pending.get("until",0) > Time.get_ticks_msec():
+				_button(row, "Cancel", _cancel_invite.bind(item.id,pending.room))
 			_button(row, "Invite", _invite.bind(str(item.id)))
 		elif not code.is_empty():
 			_button(row, "Challenge", _send_challenge.bind(str(item.id), str(item.name)))
 		else:
 			_button(row, "Remove", _remove_contact.bind(str(item.id)))
+
+
+func note_sent(friend_id: String, room: String) -> void:
+	sent_invites[friend_id] = {"room":room,"until":Time.get_ticks_msec()+300000}
+
+
+func _cancel_invite(friend_id: String, room: String) -> void:
+	var current := revision
+	var result := await call_social("cancel_invite", {"id":friend_id,"room":room})
+	if current == revision and not _show_error(result):
+		sent_invites.erase(friend_id)
+		open_invite_picker()
+		message.text = "Invitation canceled."
 
 
 func _add_friend_form() -> void:
@@ -305,23 +424,40 @@ func _send_challenge(id: String, contact_name: String) -> void:
 func open_invites() -> void:
 	picking = false
 	challenge_code = ""
-	var current := _page("invites", "Invites", "Join a party or play a friend’s challenge.")
-	if _require_sign_in():
-		return
-	_button(body, "Friends", open_contacts)
-	var result := await call_social("inbox")
-	if current != revision or _show_error(result):
-		return
-	var invites_value = result.get("invites", [])
-	var invites: Array = invites_value if invites_value is Array else []
-	invite_count_changed.emit(invites.size())
-	if invites.is_empty():
-		message.text = "No pending invites."
-	for item in invites:
+	_page("invites", "Invitations", "Join a party or play a friend’s challenge.")
+	if not _require_sign_in():
+		refresh_invites(true)
+
+
+func _mode_name(item: Dictionary) -> String:
+	var index := Modes.online_mode_ids().find(str(item.get("mode","")))
+	return Modes.online_mode_name(index) if index >= 0 else "Multiplayer"
+
+
+func _render_inbox() -> void:
+	for child in body.get_children():
+		body.remove_child(child)
+		child.queue_free()
+	message.text = "No pending invites." if inbox.is_empty() else ""
+	for item in inbox:
 		var party := str(item.get("kind","")) == "party"
-		var row := _row(str(item.name) + (" invited you to their party" if party else " challenged you"))
-		_button(row, "Join" if party else "Play", func(): _answer(str(item.id), true, party))
-		_button(row, "Dismiss", func(): _answer(str(item.id), false))
+		var caption := str(item.name) + (" invited you" if party else " challenged you")
+		if party:
+			caption += "\n%s   ·   %d / %d players" % [_mode_name(item),item.get("size",1),item.get("capacity",2)]
+		var row := _row(caption)
+		if party:
+			var portrait := Portrait.new()
+			portrait.name = "SenderAvatar"
+			portrait.avatar = Portrait.normalize(str(item.get("avatar","orange")))
+			portrait.custom_minimum_size = Vector2(60,68)
+			portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(portrait)
+			row.move_child(portrait,0)
+		var actions := HBoxContainer.new()
+		body.add_child(actions)
+		_button(actions, "Accept" if party else "Play", _answer.bind(str(item.id),true,party))
+		_button(actions, "Decline" if party else "Dismiss", _answer.bind(str(item.id),false))
+	_button(body, "Friends", open_contacts)
 
 
 func _answer(id: String, accept: bool, party := false) -> void:
@@ -330,9 +466,12 @@ func _answer(id: String, accept: bool, party := false) -> void:
 		return
 	var current := revision
 	var result := await call_social("accept" if accept else "dismiss", {"id":id})
-	if current != revision or _show_error(result):
+	if current != revision:
 		return
-	refresh_invites()
+	if _show_error(result):
+		refresh_invites()
+		return
+	refresh_invites(true)
 	if accept and party:
 		var room := str(result.get("room", ""))
 		if room.is_empty():
@@ -348,8 +487,6 @@ func _answer(id: String, accept: bool, party := false) -> void:
 			return
 		close()
 		challenge_received.emit(data)
-	else:
-		open_invites()
 
 
 func open_profile() -> void:

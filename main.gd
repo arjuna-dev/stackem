@@ -71,6 +71,7 @@ const MaterialCatalog = preload("res://physics_material_catalog.gd")
 const GameModes = preload("res://game_modes.gd")
 const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
 const TowerStyle = preload("res://scripts/tower_style.gd")
+const AvatarArt = preload("res://frontend/multiplayer/avatar_art.gd")
 var cosmic_platform := false
 var spectrum_blocks := false
 const PRELOAD_AHEAD = 4
@@ -147,13 +148,13 @@ func _ready():
 		cosmic_platform = inventory.get_equipped("theme") == "cosmic_obsidian"
 		spectrum_blocks = inventory.get_equipped("blocks") == "obsidian_spectrum"
 	$WorldEnvironment.environment = TowerStyle.environment(cosmic_platform)
-	$Ground/MeshInstance3D.material_override = TowerStyle.surface(TowerStyle.platform_body(cosmic_platform), 0.88, 0.08)
+	TowerStyle.ground_visuals($Ground/MeshInstance3D, cosmic_platform, TowerStyle.platform_rim(cosmic_platform))
 	$DirectionalLight3D.light_color = TowerStyle.WHITE
-	$DirectionalLight3D.light_energy = 1.65
-	$FillLight.light_color = TowerStyle.TITANIUM.lerp(TowerStyle.WHITE, 0.43)
-	$FillLight.light_energy = 0.58
+	$DirectionalLight3D.light_energy = 1.18
+	$FillLight.light_color = TowerStyle.TEAL.lerp(TowerStyle.WHITE, 0.63) if cosmic_platform else TowerStyle.TITANIUM.lerp(TowerStyle.WHITE, 0.43)
+	$FillLight.light_energy = 0.36
 	$RimLight.light_color = TowerStyle.platform_rim(cosmic_platform).lerp(TowerStyle.WHITE, 0.43)
-	$RimLight.light_energy = 0.62
+	$RimLight.light_energy = 0.46
 	undo_button = Button.new()
 	lock_button = Button.new()
 	glue_button = Button.new()
@@ -1415,6 +1416,15 @@ func _prepare_current_asset(screen_next := false) -> void:
 	piece_name_label.text = "" if _is_infinite() else _display_name_for_asset(current_asset)
 	if current_asset.begins_with("native:"):
 		current_stackable.set_downloaded_model(_native_model())
+		# Infinite and shared modes detect losses by ground RID and absolute Y.
+		# Paint the landing area on that same plane with room for the starting
+		# offset on each side. Use local bounds so a tilted tower restores cleanly.
+		var ground_material = $Ground/MeshInstance3D.material_override
+		if ground_material.get_shader_parameter("inner_size") == Vector2.ZERO:
+			var first := stackable_objects.front() as RigidBody3D
+			var extent: Vector3 = first.get_world_bounds(Transform3D.IDENTITY).size
+			var side := maxf(maxf(extent.x, extent.z), extent.y) + 2.0 * Solo.MAX_SPAWN_OFFSET
+			ground_material.set_shader_parameter("inner_size", Vector2.ONE * side)
 		var spawn = current_stackable.global_transform
 		if _is_infinite():
 			if not run.current.is_empty():
@@ -2026,6 +2036,10 @@ func _copy_challenge() -> void:
 func _focus_result_restart() -> void:
 	if is_inside_tree() and $GameHUD/ResultPanel/Content/Restart.is_visible_in_tree():
 		$GameHUD/ResultPanel/Content/Restart.grab_focus()
+
+
+func set_ground_avatar(avatar: String) -> void:
+	$Ground/MeshInstance3D.material_override.set_shader_parameter("accent", AvatarArt.accent(AvatarArt.normalize(avatar)))
 
 
 func begin_shared(tower: Array, next_piece: String, active: bool, controller, coop := false, total := -1, origin := 0, confirmed_cm := 0, elite_at := 0) -> void:

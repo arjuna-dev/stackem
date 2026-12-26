@@ -6,6 +6,13 @@ class LobbyTransport extends "res://frontend/multiplayer/nakama_arena.gd":
 		request = payload
 
 
+class GuestInventory extends "res://scripts/cosmetics.gd":
+	var payload := {}
+	func _request(_action: String, data: Dictionary) -> Dictionary:
+		payload = data
+		return {"ok":true}
+
+
 func _initialize():
 	run.call_deferred()
 
@@ -15,6 +22,16 @@ func run():
 	root.add_child(app)
 	await process_frame
 	var inventory = root.get_node("Cosmetics")
+	app.contacts.avatar_changed.emit("gold")
+	assert(inventory.get_equipped("avatar") == "gold" and app.arena.avatar == "gold",
+		"A legacy social profile must populate the same starter in Profile and the lobby")
+	var probe = GuestInventory.new()
+	probe.guest("https://example.invalid", "local-device", "gold")
+	await probe.refresh()
+	assert(probe.payload.get("initial_avatar") == "gold", "Migrate the existing guest starter on the first inventory request")
+	await probe.configure("https://example.invalid", "synthetic")
+	assert(not probe.payload.has("initial_avatar"), "Never transfer the guest starter into another account")
+	probe.free()
 	inventory.guest("https://example.invalid","local-device","blue")
 	assert(inventory.get_equipped("avatar") == "blue")
 	await inventory.restore_guest("https://other.invalid","local-device","unrelated")
@@ -28,11 +45,13 @@ func run():
 	assert(not inventory.apply_snapshot(forged).ok)
 	items.append(premium)
 	assert(inventory.apply_snapshot(forged).ok)
+	app.contacts.avatar_changed.emit("blue")
 	assert(app.arena.avatar == premium, "An owned profile selection must populate the lobby")
 	app.arena.avatar_picker.present(premium)
 	assert(app.arena.avatar_picker.cards.size() == 6)
 	app.arena.avatar_picker.close()
 	inventory.configure("","")
+	app.contacts.avatar_changed.emit(premium)
 	assert(app.arena.avatar == "orange")
 	app.arena.avatar_picker.present("orange")
 	assert(app.arena.avatar_picker.cards.size() == 5, "Signing out must hide private avatars")

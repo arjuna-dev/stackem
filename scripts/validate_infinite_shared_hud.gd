@@ -99,6 +99,28 @@ func run() -> void:
 	packet.settled_count = 2
 	round_display.refresh(packet,packet.players[0])
 	assert(round_display.detail.text == "2 pieces")
+	round_display.mode = "survival"
+	packet.pending = false
+	packet.seconds = 3
+	packet.turn = "b"
+	packet.players[0].lives = 0
+	round_display.refresh(packet,packet.players[0])
+	assert("Eliminated" in round_display.status.text and "Sam" in round_display.status.text)
+	assert(round_display.timer.text == "Auto-drop in 0:03")
+	packet.seconds = 90
+	packet.players = [
+		{"id":"a","name":"Alex","count":1,"height":112,"peak":120,"best_count":2,"lives":1,"fallen":0},
+		{"id":"b","name":"Sam","count":1,"height":125,"peak":125,"best_count":2,"lives":2,"fallen":0}]
+	round_display.mode = "height"
+	game.competitive = true
+	round_display.refresh(packet,packet.players[0])
+	assert("1 piece" in round_display.detail.text and "1 life" in round_display.detail.text)
+	assert("1 piece" in round_display.standings.text and "2 lives" in round_display.standings.text)
+	assert("Rank 2 / 2" in round_display.status.text and round_display.timer.text == "1:30")
+	round_display.mode = "pieces"
+	round_display.refresh(packet,packet.players[0])
+	assert("2 pieces" in round_display.standings.text and "1 / 20" in round_display.detail.text)
+	game.competitive = false
 	controller.free()
 	var opening = game.current_stackable
 	assert(is_equal_approx(opening.position.x,0.65) and is_equal_approx(opening.position.z,-0.25), "Canonical shared displacement required")

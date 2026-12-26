@@ -3,6 +3,7 @@ extends Node
 signal received(data: Dictionary)
 signal guest_authenticated(url: String, device: String, token: String)
 signal offline
+signal invitations_changed
 
 const LOCAL := "http://127.0.0.1:7350"
 const CLIENT_KEY := "stackem-local-server-key"
@@ -25,6 +26,7 @@ var public_retries := 0
 var deadline := 0
 var cid := 0
 var authenticating := false
+var auth_revision := 0
 
 
 func _ready() -> void:
@@ -35,6 +37,7 @@ func _ready() -> void:
 
 
 func reset() -> void:
+	auth_revision += 1
 	auth.cancel_request()
 	authenticating = false
 	peer.close()
@@ -77,6 +80,17 @@ func send(url: String, data: Dictionary) -> void:
 	if not (endpoint.begins_with("http://") or endpoint.begins_with("https://")):
 		_failed()
 		return
+	var inventory = get_node_or_null("/root/Cosmetics")
+	if inventory:
+		authenticating = true
+		var revision := auth_revision
+		var token: String = await inventory.guest_session(endpoint, device_id)
+		if revision != auth_revision:
+			return
+		if not token.is_empty():
+			authenticating = false
+			_connect_socket(token)
+			return
 	var key := OS.get_environment("NAKAMA_SERVER_KEY")
 	if key.is_empty():
 		key = OnlineConfig.key_for(endpoint)
@@ -161,6 +175,12 @@ func _process(_delta: float) -> void:
 
 
 func _handle(packet: Dictionary) -> void:
+	if packet.has("notifications"):
+		for notification in packet.notifications.get("notifications", []):
+			if notification.get("code") in [100,101]:
+				invitations_changed.emit()
+				break
+		return
 	var event
 	if packet.has("error"):
 		event = {"event":"error","message":packet.error.get("message","Room unavailable.")}

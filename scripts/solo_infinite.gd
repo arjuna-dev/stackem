@@ -8,6 +8,7 @@ const TRACKPAD_ORBIT_GAIN := 2.4
 const TRACKPAD_PAN_GAIN := 2.4
 const START_GAP := 1.8
 const MAX_GAP := 3.25
+const MAX_SPAWN_OFFSET := 3.25
 const FRICTION := 0.45
 const TIERS = preload("res://infinite_pieces.json")
 const EXTRA := ["Triangular antiprism", "heptagonal antiprism", "truncated pentagonal pyramid",
@@ -59,4 +60,4 @@ static func orientation(piece, rng: RandomNumberGenerator) -> Basis:
 
 static func offset(rng: RandomNumberGenerator) -> Vector3:
 	var angle := rng.randf_range(0, TAU)
-	return Vector3(cos(angle),0,sin(angle)) * rng.randf_range(0,3.25)
+	return Vector3(cos(angle),0,sin(angle)) * rng.randf_range(0,MAX_SPAWN_OFFSET)

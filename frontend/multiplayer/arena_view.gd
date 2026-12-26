@@ -2,7 +2,7 @@ extends Node3D
 
 const Factory = preload("res://native_piece_factory.gd")
 const TowerStyle = preload("res://scripts/tower_style.gd")
-const COLORS := [Color("63e6c5"),Color("f4a778"),Color("9fb3ff"),Color("f288b8")]
+const AvatarArt = preload("res://frontend/multiplayer/avatar_art.gd")
 const SIDE := 42.0
 var centers := {}
 var walls: Array[RID] = []
@@ -32,22 +32,31 @@ func setup(board, players: Array, pid: String) -> void:
 		centers[players[i].id] = points[i] * (SIDE * 0.5)
 	middle = -centers[pid]
 	var ground = game.get_node("Ground/MeshInstance3D")
-	ground.position = middle + Vector3.DOWN
-	ground.scale = Vector3(1.5,1,1.5)
+	# Each playable surface ends exactly at its containment walls.
+	ground.hide()
 	for i in players.size():
 		var player = players[i]
 		var zone: Vector3 = centers[player.id] + middle
 		centers[player.id] = zone
-		for side in [-1,1]:
-			_box(zone+Vector3(side*20,0.02,0),Vector3(0.11,0.04,40),COLORS[i])
-			_box(zone+Vector3(0,0.02,side*20),Vector3(40,0.04,0.11),COLORS[i])
+		var accent := AvatarArt.accent(AvatarArt.normalize(player.get("avatar", "orange")))
+		var floor_mesh := MeshInstance3D.new()
+		floor_mesh.name = "ArenaFloor%d" % i
+		var box := BoxMesh.new()
+		box.size = Vector3(40,2,40)
+		floor_mesh.mesh = box
+		floor_mesh.position = zone + Vector3.DOWN
+		TowerStyle.ground_visuals(floor_mesh, game.cosmic_platform, accent)
+		add_child(floor_mesh)
 		if player.id != pid:
-			_box(zone + Vector3.UP*0.16,Vector3(6,0.32,6),COLORS[i])
+			var pad := Node3D.new()
+			pad.position = zone + Vector3.UP * 0.16
+			add_child(pad)
+			TowerStyle.pad_visuals(pad, Vector3(6,0.32,6))
 		var label := Label3D.new()
 		label.text = player.name + (" · YOU" if player.id == pid else "")
 		label.position = zone + Vector3(-12,0.5,-18)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.modulate = COLORS[i]
+		label.modulate = accent
 		label.font_size = 58
 		label.pixel_size = 0.020
 		markers.append(label)
@@ -67,20 +76,6 @@ func setup(board, players: Array, pid: String) -> void:
 	game.camera.max_zoom = 165
 	game.camera.distance_from_target = 180
 	game.camera.far = 2000
-
-
-func _box(at: Vector3, size: Vector3, color: Color) -> void:
-	var visual := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.emission_enabled = true
-	mat.emission = color * 0.45
-	mesh.material = mat
-	visual.mesh = mesh
-	visual.position = at
-	add_child(visual)
 
 
 func toggle() -> void:

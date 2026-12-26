@@ -73,6 +73,9 @@ var result_home: Button
 var coop_reward_piece_mark := 0
 var coop_reward_height_mark := 0
 var match_started_msec := 0
+var round_epoch := 0
+var rematch_ready := false
+var requested_vote: Variant = null
 
 
 func _start_match() -> void:
@@ -98,11 +101,11 @@ func _ready() -> void:
 	add_child(transport)
 	transport.received.connect(_receive)
 	transport.offline.connect(_offline)
+	transport.invitations_changed.connect(app.contacts.refresh_invites)
 	config.load(PROFILE)
 	avatar = Portrait.normalize(config.get_value("user","avatar","orange"))
 	if avatar not in Portrait.IDS:
 		avatar = "orange"
-	app.contacts.avatar_changed.connect(set_avatar)
 	if not config.has_section_key("user", "token"):
 		config.set_value("user", "token", Crypto.new().generate_random_bytes(24).hex_encode())
 		config.save(PROFILE)
@@ -152,14 +155,16 @@ func _ready() -> void:
 	heading.theme_type_variation = &"H2"
 	lobby_name.add_theme_color_override("font_color",Style.PAPER_MUTED)
 	play_again = Button.new()
-	play_again.text = "Play again"
+	play_again.text = "Play Again"
+	play_again.theme_type_variation = &"PrimaryButton"
+	play_again.custom_minimum_size.y = 68
 	play_again.hide()
 	play_again.pressed.connect(_play_again)
 	body.add_child(play_again)
 	result_home = Button.new()
-	result_home.text = "Main menu"
+	result_home.text = "Return to Lobby"
 	result_home.name = "ResultHome"
-	result_home.pressed.connect(leave)
+	result_home.pressed.connect(_return_to_lobby)
 	body.add_child(result_home)
 	panel.visibility_changed.connect(_sync_panel_visibility)
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -279,7 +284,58 @@ func _play_again() -> void:
 	if phase != "finished" or play_again.disabled:
 		return
 	play_again.disabled = true
-	send({"action":"return"})
+	requested_vote = not rematch_ready
+	send({"action":"rematch", "epoch":round_epoch, "ready":requested_vote})
+
+
+func _return_to_lobby() -> void:
+	if phase != "finished" or result_home.disabled:
+		return
+	result_home.disabled = true
+	play_again.disabled = true
+	send({"action":"return", "epoch":round_epoch})
+
+
+func _show_results(data: Dictionary) -> void:
+	var votes := 0
+	var lines := PackedStringArray()
+	var available := bool(data.get("quick_restart",false))
+	var mode_name: String = Modes.online_mode_name(Modes.online_mode_ids().find(data.get("mode_id", mode)))
+	var seconds := int(data.get("elapsed_ms",0)) / 1000
+	var summary := "%s   ·   %d:%02d" % [mode_name,seconds / 60,seconds % 60]
+	if mode in ["survival","coop"]:
+		var count := int(data.get("settled_count",0))
+		summary += "   ·   " + ("1 piece" if count == 1 else "%d pieces" % count)
+		if mode == "survival":
+			summary += "   ·   %.2f m" % (data.get("best",0) / 100.0)
+	lines.append(summary)
+	for p in data.players:
+		var ready := bool(p.get("rematch",false))
+		if ready:
+			votes += 1
+		if p.id == pid:
+			rematch_ready = ready
+			if requested_vote == ready:
+				requested_vote = null
+		var label: String = p.name + (" (you)" if p.id == pid else "")
+		if mode in ["pieces","height"]:
+			var count := int(p.count)
+			label += "   ·   %s   ·   %.2f m   ·   Peak %.2f m" % [
+				"1 piece" if count == 1 else "%d pieces" % count,p.height/100.0,p.peak/100.0]
+		elif mode == "survival":
+			label += "   ·   " + ("Standing" if p.get("lives",0) else "Out")
+		label += "   ·   " + ("Left" if p.get("left",false) else ("Ready" if ready else "Waiting"))
+		lines.append(label)
+	if available:
+		lines.append("%d / %d ready to play again" % [votes,data.players.size()])
+	elif data.has("quick_restart"):
+		lines.append("A player left. Return to the lobby to start another match.")
+	else:
+		lines.append("Return to the lobby to start another match on this server.")
+	heading.text = data.result
+	lobby.text = "\n".join(lines)
+	play_again.text = "Cancel Ready" if rematch_ready else "Play Again"
+	play_again.disabled = result_home.disabled or not available or requested_vote != null
 
 
 func open(index: int) -> void:
@@ -331,6 +387,8 @@ func leave() -> void:
 
 
 func send(data: Dictionary) -> void:
+	if phase == "playing":
+		data.epoch = round_epoch
 	transport.player_name = nickname.text
 	data["name"] = nickname.text
 	data["avatar"] = avatar
@@ -499,7 +557,11 @@ func _receive(data: Dictionary) -> void:
 		"error":
 			next_invite = ""
 			if phase == "finished":
+				requested_vote = null
+				result_home.disabled = false
 				play_again.disabled = false
+				lobby.text = data.message
+				return
 			if is_creating:
 				host_button.disabled = false
 				join_room_button.disabled = false
@@ -563,7 +625,16 @@ func _state(data: Dictionary) -> void:
 	if mode == "coop_high_rise":
 		mode = "coop"
 	if phase == "finished" and data.phase == "finished":
+		if int(data.get("epoch",0)) == round_epoch:
+			_show_results(data)
 		return
+	if data.phase == "loading" and data.has("order"):
+		_clear_recording()
+		coop_reward_piece_mark = 0
+		coop_reward_height_mark = 0
+		match_started_msec = 0
+		round_epoch = int(data.epoch)
+		_cancel_invite()
 	if phase == "playing" and mode == "survival" and data.phase == "playing":
 		if int(data.revision) < revision or (data.has("tower") and int(data.revision) == revision):
 			return
@@ -628,8 +699,7 @@ func _state(data: Dictionary) -> void:
 		app.infinite_menu.close()
 		if is_instance_valid(game):
 			game.get_node("DesktopUI").hide()
-			if mode == "coop":
-				game.get_node("GameHUD").hide()
+			game.get_node("GameHUD").hide()
 		if is_instance_valid(recording):
 			var collapsed: bool = (mode == "coop" and data.best < 999900) or data.get("collapse",false)
 			recording.finish(heading.get_parent(),not collapsed)
@@ -638,11 +708,12 @@ func _state(data: Dictionary) -> void:
 		var details := {"pieces":count,"elapsed_ms":maxi(0,Time.get_ticks_msec()-match_started_msec),
 			"powers":{"swap":0,"undo":3-int(powers.get("undo_left",3)) if data.rules_id == "coop_stack_forge" else 0,"lock":1-int(powers.get("lock_left",1)),"glue":1-int(powers.get("glue_left",1))}}
 		record_result(Modes.board_scope(data.rules_id), count, int(data.best) if mode == "coop" else int(me.get("peak",0)), details)
-		play_again.disabled = false
+		result_home.disabled = false
+		requested_vote = null
+		round_epoch = int(data.get("epoch",0))
 		panel.show()
 		_sync_panel_visibility()
-		heading.text = data.result
-		lobby.text = "\n".join(names)
+		_show_results(data)
 		return
 	panel.hide()
 	revision = int(data.revision)
@@ -676,6 +747,10 @@ func _state(data: Dictionary) -> void:
 						leave()
 						return
 			game.shared_mode_id = str(data.rules_id)
+			for player in data.players:
+				if player.id == data.turn:
+					game.set_ground_avatar(player.get("avatar","orange"))
+					break
 			game.begin_shared(tower_entries, order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
 			if data.get("undo", false) and data.get("held") is Dictionary:
 				game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.held))
@@ -767,7 +842,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if panel.visible and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		leave()
+		if phase == "finished":
+			_return_to_lobby()
+		else:
+			leave()
 
 
 func _new_game() -> void:
@@ -1026,12 +1104,15 @@ func _send_invite():
 	var epoch := invite_epoch
 	var session: String = app.contacts.token
 	var code_at_send := room
-	var response: Dictionary = await app.contacts.call_social("invite_party",{"id":next_invite,"room":room})
+	var recipient := next_invite
+	var response: Dictionary = await app.contacts.call_social("invite_party",{"id":recipient,"room":room})
 	if epoch != invite_epoch:
 		return
 	next_invite = ""
 	if session != app.contacts.token or room != code_at_send or phase != "lobby":
 		return
+	if response.get("ok",false):
+		app.contacts.note_sent(recipient, room)
 	invite_hint = "Invite sent." if response.get("ok",false) else str(response.get("error","Could not send invitation."))
 	lobby.text = "Room code  ·  " + room + "    /    " + invite_hint
 

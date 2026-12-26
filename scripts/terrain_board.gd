@@ -36,7 +36,7 @@ func _build_pads() -> void:
 		var shape = CollisionShape3D.new()
 		shape.shape = box
 		pad.add_child(shape)
-		TowerStyle.pad_visuals(pad, box.size, game.cosmic_platform)
+		TowerStyle.pad_visuals(pad, box.size)
 
 
 func _fill_ground() -> void:

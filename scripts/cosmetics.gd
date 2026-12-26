@@ -33,6 +33,19 @@ func restore_guest(url: String, device: String, token: String) -> void:
 	await refresh()
 
 
+# Multiplayer can open while the menu is still authenticating. Share only
+# the exact guest identity, and stop waiting as soon as accounts change.
+func guest_session(url: String, device: String) -> String:
+	if device.is_empty() or device != _device or url != _url:
+		return ""
+	var revision := _revision
+	if not _busy:
+		ensure_connected()
+	while _busy and revision == _revision:
+		await get_tree().process_frame
+	return _token if revision == _revision else ""
+
+
 func ensure_connected() -> Dictionary:
 	if not _token.is_empty():
 		var parts := _token.split(".")

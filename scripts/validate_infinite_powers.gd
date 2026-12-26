@@ -28,8 +28,8 @@ func run() -> void:
 		if board.run.count == 1: break
 	assert(board.run.count == 1)
 	assert(board._lock_tower() and foundation.freeze and board.lock_left == 0)
-	assert(foundation.has_meta("tower_gray"), "Locked tower must turn gray")
-	assert(gray_meshes(foundation.downloaded_model) > 0, "Locked tower needs a gray visible material")
+	assert(foundation.has_meta("tower_gray"), "Keep the lock marker for older saves")
+	assert(locked_meshes(foundation.downloaded_model) > 0, "Lock-in needs a visible Titanium Blue material")
 	assert(not board._lock_tower())
 	assert(board._toggle_glue() and board.glue_armed)
 	var glued = board.current_stackable
@@ -68,7 +68,7 @@ func run() -> void:
 	assert(board.stackable_objects[0].freeze and not board.stackable_objects[1].freeze)
 	assert(board.stackable_objects[0] in board.stackable_objects[1].get_meta("glue_targets", []))
 	assert(board.stackable_objects[0].has_meta("tower_gray"))
-	assert(gray_meshes(board.stackable_objects[0].downloaded_model) > 0)
+	assert(locked_meshes(board.stackable_objects[0].downloaded_model) > 0)
 	board.queue_free()
 	await process_frame
 	if "--only" in OS.get_cmdline_user_args():
@@ -179,16 +179,22 @@ func consumed_powers() -> void:
 	assert(audio.sfx_players.any(func(player): return player.stream == audio.fallback_sfx.power))
 	audio.stop_all()
 	app.queue_free()
+	# Fixed FPS can exit before the mixer thread releases its WAV streams.
+	OS.delay_msec(150)
 	await process_frame
 	await process_frame
 
 
-func gray_meshes(node: Node) -> int:
+func locked_meshes(node: Node) -> int:
 	var count := 0
 	if node is MeshInstance3D:
+		if node.has_meta("native_edge") or node.name.ends_with("-convcolonly"):
+			assert(not node.visible)
+			return 0
 		var material = node.material_override
-		assert(material is StandardMaterial3D and material.albedo_color.is_equal_approx(Color(0.5, 0.5, 0.5)))
+		assert(node.visible and material is StandardMaterial3D)
+		assert(material.albedo_color == Color("#607D9B") and not material.emission_enabled)
 		count += 1
 	for child in node.get_children():
-		count += gray_meshes(child)
+		count += locked_meshes(child)
 	return count
