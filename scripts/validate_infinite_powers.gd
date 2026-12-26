@@ -77,7 +77,7 @@ func run() -> void:
 		quit()
 		return
 	await ground_glue(2)
-	await undo_powers()
+	await consumed_powers()
 	print("Infinite powers passed")
 	quit()
 
@@ -142,7 +142,7 @@ func ground_glue(version: int) -> void:
 	await process_frame
 
 
-func undo_powers() -> void:
+func consumed_powers() -> void:
 	var app = load("res://app.tscn").instantiate()
 	app.arena.free()
 	app.arena = preload("res://scripts/validate_infinite_live.gd").MemoryArena.new()
@@ -152,7 +152,6 @@ func undo_powers() -> void:
 	app.infinite_menu.variant = 2
 	var board = app._replace_game(false, "infinite")
 	board.placement_checks_enabled = false
-	board.undo_slot = "user://power-undo-test-%d.run" % OS.get_process_id()
 	board.run.current = {"shape":"Cube", "size":1.0, "scale":Vector3.ONE, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
 	board.run.upcoming = board.run.current.duplicate(true)
 	board.start_local_game("infinite", 0, 0, ["native:Cube"], "", true)
@@ -169,16 +168,10 @@ func undo_powers() -> void:
 	held.global_position = Vector3(0, 7, 0)
 	held.sync_manual_transform()
 	board._request_drop()
-	assert(board.glue_left == 0 and board.undo_ready)
-	board.reward_piece_mark = 2
-	board.reward_height_mark = 3
-	app._undo_infinite(board)
-	var restored = app.get_node("Main")
-	assert(restored != board and restored.run.count == 1)
-	assert(restored.lock_left == 0 and restored.glue_left == 0 and restored.undo_left == 2)
-	assert(not restored.glue_armed and not restored.current_stackable.is_dropped)
-	assert(restored.reward_piece_mark == 2 and restored.reward_height_mark == 3)
-	assert(restored.stackable_objects[0].freeze and restored.stackable_objects[0].has_meta("power_locked"))
+	assert(board.glue_left == 0 and board.lock_left == 0 and not board.glue_armed)
+	assert(held.is_dropped and board.stackable_objects[0].freeze)
+	assert(board.stackable_objects[0].has_meta("power_locked"))
+	assert(not board.has_method("_swap_piece") and not app.has_method("_undo_infinite"))
 	var audio = app.get_node("AudioManager")
 	app._play_game_sfx("milestone")
 	assert(audio.sfx_players.any(func(player): return player.stream == audio.fallback_sfx.milestone))

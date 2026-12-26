@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Parts = preload("res://scripts/architecture_parts.gd")
+const Solo = preload("res://scripts/solo_infinite.gd")
 const Groups = preload("res://architecture_groups.json")
 const FAMILIES := ["Structures","Simple","Complex","Space takers","Plates"]
 const TINY := 0
@@ -138,7 +139,7 @@ static func from_wire(packet: Variant, expected_id: int) -> Dictionary:
 	if not packet.scale.all(func(n): return n > 0 and n <= 10):
 		return {}
 	var shape = packet.get("shape")
-	if not shape is String or not Groups.data.values().any(func(group): return shape in group):
+	if not shape is String or (shape not in Solo.EXTRA and not Groups.data.values().any(func(group): return shape in group)):
 		return {}
 	var axes := []
 	for row in packet.basis:
@@ -148,6 +149,8 @@ static func from_wire(packet: Variant, expected_id: int) -> Dictionary:
 		return {}
 	var scale: Array = packet.scale
 	var offset: Array = packet.offset
+	if offset[1] != 0 or Vector2(offset[0], offset[2]).length() > 3.25001:
+		return {}
 	return {"id":expected_id, "shape":shape, "size":float(packet.size), "angle":float(packet.angle),
 		"band":int(packet.band), "scale":Vector3(scale[0],scale[1],scale[2]), "basis":rotation,
 		"offset":Vector3(offset[0],offset[1],offset[2])}

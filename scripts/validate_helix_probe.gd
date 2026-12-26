@@ -28,7 +28,7 @@ func trial(base_rotation: Basis, rotation: Basis, offset: Vector3, control := ""
 	var board = Game.instantiate()
 	root.add_child(board)
 	board.placement_checks_enabled = false
-	board.run.variant = 1
+	board.run.variant = 2
 	board.run.rng.seed = 1337
 	board.run.current = recipe("gyrobifastigium", 1.073393)
 	board.run.upcoming = recipe("Helix", 2.075261)
@@ -86,7 +86,7 @@ func check_preview():
 	var board = Game.instantiate()
 	root.add_child(board)
 	board.placement_checks_enabled = false
-	board.run.variant = 1
+	board.run.variant = 2
 	board.run.rng.seed = 1337
 	board.run.current = recipe("gyrobifastigium", 1.073393)
 	board.run.upcoming = recipe("Helix", 2.075261)

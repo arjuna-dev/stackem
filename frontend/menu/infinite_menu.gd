@@ -332,7 +332,7 @@ func choose(version := 1) -> void:
 	if not has_slot:
 		app._start_local_game()
 		return
-	_open("Infinite V%d" % variant, "Saved run unavailable." if data.is_empty() else
+	_open(["High Rise","Stack Forge"][variant-1], "Saved run unavailable." if data.is_empty() else
 		"%d pieces · Best %.2f m\nContinue uses this save. Save & Quit again before leaving." % [data.count, data.best/100.0])
 	cancel = close
 	if not data.is_empty():
@@ -380,6 +380,8 @@ func _resume() -> void:
 		game.queue_free()
 		message.text = "Could not load this save."
 		return
+	# Consuming the save restores both the original rules and auto-lock setting.
+	game.personal_best = app.arena.config.get_value(app._infinite_scope(game), "best_height_cm", 0)
 	app.local_mode = "infinite"
 	app.menu.hide()
 	app.audio_manager.play_gameplay_music()
@@ -426,7 +428,7 @@ func pause_run(game) -> void:
 		_button("Main Menu", confirm_exit.bind(game, true))
 		return
 	var can_save: bool = Save.allowed(game) and not game.practice_run
-	_open("Infinite V%d paused" % variant, "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if can_save
+	_open(["High Rise paused","Stack Forge paused"][variant-1], "%d pieces · Best %.2f m" % [game.run.count,game.best_height/100.0] if can_save
 		else "Resume and wait for the piece to settle before saving.")
 	cancel = close
 	_button("Resume", close)

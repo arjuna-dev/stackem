@@ -50,7 +50,7 @@ func run() -> void:
 	board.run.variant = 1
 	assert(Save.consume(board, save_path))
 	assert(board.run.current == pieces[1] and board.run.piece_history == [pieces[0]] and board.run.challenge_pieces == pieces)
-	board._swap_piece()
+	assert(not board.has_method("_swap_piece"))
 	assert(board.run.current == pieces[1], "Challenge pieces cannot be swapped")
 	board.current_stackable.global_position = Vector3(0,6,0)
 	board.current_stackable.sync_manual_transform()

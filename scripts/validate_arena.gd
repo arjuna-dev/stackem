@@ -93,7 +93,7 @@ func run() -> void:
 	for version in [1,2]:
 		assert(not FileAccess.file_exists(save.slot(version)))
 		var button = buttons.get_child(version-1)
-		assert(button.text=="Infinite V%d" % version)
+		assert(button.text == ["High Rise","Stack Forge"][version-1])
 		button.pressed.emit()
 		await process_frame
 		await process_frame
@@ -121,7 +121,7 @@ func run() -> void:
 		var solo = a.app.get_node("Main")
 		assert(solo.run.count == 1 and solo.run.variant == version)
 		solo._fail_local_game("test")
-		assert(a.config.get_value("infinite_rules2_v%d" % version,"last_height_cm")==solo.best_height)
+		assert(a.config.get_value(preload("res://game_modes.gd").board_scope("high_rise" if version == 1 else "stack_forge"),"last_height_cm")==solo.best_height)
 		assert(a.config.get_value("user","pending",0)==0)
 		a.app._exit_to_menu()
 		await process_frame
@@ -159,8 +159,8 @@ func run() -> void:
 			if mode == 0:
 				a.game.get_node("GameHUD/PhysicsPanel/Controls/Friction").value = 0.65
 				var opening = a.game.current_stackable
-				opening.apply_manual_transform(Transform3D(Basis.IDENTITY, opening.position))
-			a.game._request_drop()
+				place_fixture(opening, Transform3D(Basis.IDENTITY, Vector3.UP * opening.position.y))
+			await press_space(a)
 			await wait_until(func():return a.revision==1 and b.revision==1, "Turn did not advance", 19.0)
 			if not b.game.local_turn or a.game.current_asset != b.game.current_asset:
 				push_error("Different shared boards")
@@ -179,19 +179,19 @@ func run() -> void:
 					assert(upcoming == b.game.run.upcoming)
 					assert(a.game.current_stackable.global_transform.is_equal_approx(b.game.current_stackable.global_transform))
 					var axis = actor.game.Faces.preferred_axis(active)
-					active.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.UP*(actor.game.best_height/100.0+0.5)))
-					actor.game._request_drop()
+					place_fixture(active,Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.UP*(actor.game.best_height/100.0+0.5)))
+					await press_space(actor)
 					await wait_until(func():return a.revision==index+1 and b.revision==index+1, "Coop did not advance", 18.0)
 					print("Cooperative turn ", index+1, " settled")
-				assert(a.game.anchored_count == 1 and b.game.run.count == 13)
+				assert(a.game.anchored_count == 0 and b.game.run.count == 13)
 				for client in [a,b]:
 					for index in 13:
-						assert(client.game.stackable_objects[index].freeze == (index == 0))
+						assert(not client.game.stackable_objects[index].freeze)
 				assert(a.game.stats_label.text == b.game.stats_label.text)
 				assert(a.game.stats_label.text == "HEIGHT  %.2f m" % (a.game.best_height/100.0))
 				assert(a.coop_reward_piece_mark >= 1 and b.coop_reward_piece_mark >= 1)
 				await capture(b,"coop.png")
-				print("13 alternating cooperative placements, 12 active")
+				print("13 alternating cooperative placements, all 13 dynamic")
 				var actor = a if a.game.local_turn else b
 				await wait_until(func():return actor.game.lock_button.is_visible_in_tree() and not actor.game.lock_button.disabled, "Co-op lock unavailable")
 				actor.game.lock_button.pressed.emit()
@@ -203,12 +203,13 @@ func run() -> void:
 				await wait_until(func():return a.game.glue_armed and b.game.glue_armed, "Co-op glue not shared")
 				var sticky = actor.game.current_stackable
 				var axis = actor.game.Faces.preferred_axis(sticky)
-				sticky.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.UP*(actor.game.best_height/100.0+0.5)))
-				actor.game._request_drop()
+				place_fixture(sticky,Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3.UP*(actor.game.best_height/100.0+0.5)))
+				await press_space(actor)
 				await wait_until(func():return a.revision==14 and b.revision==14, "Co-op glue did not settle", 18.0)
 				for client in [a,b]:
 					var glued = client.game.stackable_objects[13]
-					assert(client.game.glue_left == 0 and glued.freeze and glued.has_meta("power_locked"))
+					assert(client.game.glue_left == 0 and not glued.freeze)
+					assert(client.game.stackable_objects[12] in glued.get_meta("glue_targets",[]))
 				await capture(b,"coop-powers.png")
 				print("Cooperative lock, glue and milestones passed")
 			var loser = a if a.game.local_turn else b
@@ -217,12 +218,12 @@ func run() -> void:
 			if mode == 0:
 				tr.basis = Basis(Vector3.RIGHT,deg_to_rad(47))
 			tr.origin.x = 10
-			piece.apply_manual_transform(tr)
+			place_fixture(piece,tr)
 			var final_height = loser.game.best_height
-			loser.game._request_drop()
+			await press_space(loser)
 			if mode == 0:
 				await wait_until(func():return a.phase=="finished" and b.phase=="finished", "Cooperative collapse failed", 20.0)
-				assert(b.config.get_value("coop","last_height_cm") == final_height)
+				assert(b.config.get_value(preload("res://game_modes.gd").board_scope("coop_stack_forge"),"last_height_cm") == final_height)
 				assert("%.2f m" % (final_height/100.0) in b.heading.text)
 		print("Room validated: ",a.mode)
 		a.leave()
@@ -249,7 +250,7 @@ func rooms():
 	var b = clients[1]
 	a.app.menu.main_content.get_node("Multiplayer").pressed.emit()
 	await capture(a,"multiplayer.png")
-	var specs = [[1,2],[1,3],[1,4],[2,2],[2,3],[2,4],[3,2],[3,3],[3,4],[0,2]]
+	var specs = [[1,2],[1,3],[1,4],[2,2],[2,3],[2,4],[3,2],[3,3],[3,4],[0,2],[0,3],[0,4],[4,2],[4,3],[4,4]]
 	var clocks := "--clocks" in OS.get_cmdline_user_args()
 	if clocks:
 		var n := int(OS.get_cmdline_user_args()[-1])
@@ -262,8 +263,11 @@ func rooms():
 		specs = [[2,2]]
 	if "--standing" in OS.get_cmdline_user_args():
 		specs = [[3,2],[3,3],[3,4]]
+	if "--shared" in OS.get_cmdline_user_args():
+		specs = [[0,2],[0,3],[0,4],[4,2],[4,3],[4,4]]
 	for spec in specs:
 		var mode = spec[0]
+		var wire = preload("res://game_modes.gd").online_mode_id(mode)
 		var group = clients.slice(0,spec[1])
 		for player in group:
 			player.app._open_online_mode(mode)
@@ -280,7 +284,7 @@ func rooms():
 		await wait_until(func():return not a.start_button.disabled,"readiness")
 		a.start_button.pressed.emit()
 		for n in [3,2,1]:
-			await wait_until(func():return group.all(func(p):return p.heading.text=="Starting in %d"%n),"shared countdown")
+			await wait_until(func():return group.all(func(p):return is_instance_valid(p.countdown_label) and p.countdown_label.text==str(n) and not p.game.can_process()),"shared countdown")
 		await wait_until(func():return group.all(func(p):return p.phase=="playing"),"start")
 		if clocks:
 			var initial := {1:"3:00",2:"1:00",3:"0:30"}
@@ -402,10 +406,17 @@ func rooms():
 			await capture(a,a.mode+"-hud.png")
 			var opening = a.game.current_stackable
 			var axis = a.game.Faces.preferred_axis(opening)
+			if mode in [0,4]:
+				for client in group:
+					assert(client.game.shared_mode_id == ("coop_high_rise" if mode == 4 else "coop_stack_forge"))
+					assert(client.game.run.current == a.game.run.current)
+					assert(client.game.current_stackable.global_transform.is_equal_approx(opening.global_transform))
+					if mode == 4:
+						assert(client.game.lock_left == 0 and client.game.glue_left == 0)
 			if mode == 3:
 				place_fixture(opening, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,6,0)))
 			else:
-				opening.apply_manual_transform(Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
+				place_fixture(opening,Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
 			if clocks and mode == 3:
 				await wait_until(func():return group.all(func(p):return p.hud.timer.text=="Auto-drop in 0:01"),"turn deadline",35)
 			else:
@@ -418,10 +429,8 @@ func rooms():
 			var miss = b.game.current_stackable
 			if clocks and mode == 3:
 				await steer_off_pad(miss)
-			elif mode == 3:
-				place_fixture(miss, Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
 			else:
-				miss.apply_manual_transform(Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
+				place_fixture(miss, Transform3D(Basis.IDENTITY,Vector3(12,5,0)))
 			await press_space(b)
 			if mode==3:
 				await wait_until(func():return group.all(func(p):return p.revision==2),"rapid release")
@@ -456,7 +465,7 @@ func rooms():
 					await playback(a.recording)
 			else:
 				await wait_until(func():return a.phase=="finished","coop loss",10)
-		print("PASS Godot ",a.mode," with ",group.size()," clients")
+		print("PASS Godot ",wire," with ",group.size()," clients")
 		for player in group:
 			player.leave()
 		await create_timer(0.3).timeout

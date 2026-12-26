@@ -27,7 +27,7 @@ async function connect(device=randomUUID()) {
     rejoin(match_id) {ws.send(JSON.stringify({match_join:{match_id}}));},
     send(action,fields={}) {
       const data=JSON.stringify({action,protocol:2,rules_version:1,...fields});
-      const payload=["create","join","limits"].includes(action)?{rpc:{id:"stackem_arena",payload:data}}:
+      const payload=["create","join","public","limits"].includes(action)?{rpc:{id:"stackem_arena",payload:data}}:
         {match_data_send:{match_id:player.room,op_code:1,data:Buffer.from(data).toString("base64"),reliable:true}};
       ws.send(JSON.stringify({...payload,cid:String(++cid)}));
     },
@@ -76,12 +76,14 @@ async function room(mode,n,capacity=n) {
   b.send("ready",{ready:true});
   await host.read("state",s=>s.can_start);
   host.send("start");
+  const loaded=await Promise.all(group.map(c=>c.read("state",s=>s.phase==="loading")));
+  for (const [i,c] of group.entries()) c.send("loaded",{epoch:loaded[i].epoch});
   const started=Date.now();
   for (const n of [3,2,1]) {
     const ticks=await Promise.all(group.map(c=>c.read("state",s=>s.countdown || s.start)));
     for (const tick of ticks) {
       assert.equal(tick.countdown,n);
-      assert.equal(tick.phase,"lobby");
+      assert.equal(tick.phase,"loading");
       assert.equal(tick.can_start,false);
     }
   }
@@ -274,6 +276,10 @@ async function disconnect() {
   third.send("ready",{ready:true});
   await second.read("state",s=>s.can_start);
   second.send("start");
+  for(const c of [second,third]) {
+    const state=await c.read("state",s=>s.phase==="loading");
+    c.send("loaded",{epoch:state.epoch});
+  }
   await second.read("state",s=>s.start);
   const fourth=await connect();
   fourth.rejoin(second.room);
@@ -288,8 +294,44 @@ async function disconnect() {
   console.log("Lobby host transfer, active join rejection and disconnect forfeit passed");
 }
 
+async function mixedParty() {
+  const players=await Promise.all([connect(),connect(),connect()]);
+  const [host,friend,solo]=players;
+  try {
+    await host.join("create",{mode:"height",capacity:3},"Host");
+    const {code}=await host.read("joined");
+    await friend.join("join",{code},"Friend");
+    await friend.read("joined");
+    friend.send("ready",{ready:true});
+    await host.read("state",s=>s.players.length===2 && s.players[1].ready);
+    host.send("queue");
+    await host.read("state",s=>s.queued);
+    await solo.join("public",{mode:"height",capacity:3},"Solo");
+    await solo.read("joined");
+    const target=await Promise.all(players.map(p=>p.read("travel")));
+    const homes=players.map(p=>p.room);
+    for (const [i,p] of players.entries()) {
+      assert.equal(target[i].match_id,target[0].match_id);
+      p.room=target[i].match_id;
+      p.rejoin(p.room);
+    }
+    const loading=await Promise.all(players.map(c=>c.read("state",s=>s.phase==="loading")));
+    assert.equal(loading[0].players.length,3);
+    for (const [i,p] of players.entries()) p.send("loaded",{epoch:loading[i].epoch});
+    await Promise.all(players.map(c=>c.read("state",s=>s.start)));
+    solo.close();
+    friend.close();
+    host.room=homes[0];
+    host.send("resume");
+    await host.read("state",s=>s.code===code && s.phase==="lobby");
+    console.log("Mixed party and solo queue passed");
+  } finally {
+    players.forEach(p=>p.close());
+  }
+}
+
 const tests=process.argv.includes("--standing")?[survival(3),survival(4)]:process.argv.includes("--turn")?[survival(2)]:process.argv.includes("--expiry")?[timed("pieces"),timed("height"),survival(2)]:
-  [disconnect(),sprint(),sky(),survival(3),survival(4),...["pieces","height"].flatMap(m=>[eliminated(m,true),eliminated(m,false)])];
+  [mixedParty(),disconnect(),sprint(),sky(),survival(3),survival(4),...["pieces","height"].flatMap(m=>[eliminated(m,true),eliminated(m,false)])];
 const results=await Promise.allSettled(tests);
 for(const result of results) if(result.status==="rejected") console.error(result.reason);
 process.exit(results.some(r=>r.status==="rejected")?1:0);

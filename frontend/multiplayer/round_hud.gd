@@ -11,6 +11,12 @@ var mode: String
 var pid: String
 
 
+func display_mode(rules_id: String) -> String:
+	if mode == "coop" and rules_id == "coop_high_rise":
+		return rules_id
+	return mode
+
+
 func setup(board, controller) -> void:
 	game = board
 	mode = controller.mode
@@ -20,7 +26,7 @@ func setup(board, controller) -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(title)
 	title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	var info = Modes.ONLINE_MODES[Modes.online_mode_ids().find(mode)]
+	var info = Modes.ONLINE_MODES[Modes.online_mode_ids().find(display_mode(game.shared_mode_id))]
 	game.objective_line(title, info.name.to_upper(), 30)
 	status = game.objective_line(title, info.description, 20)
 	timer = game.objective_line(title, "", 28)
@@ -61,7 +67,7 @@ func _lives(count: int) -> String:
 
 
 func refresh(data: Dictionary, me: Dictionary) -> void:
-	var title = Modes.online_mode_name(Modes.online_mode_ids().find(mode))
+	var title = Modes.online_mode_name(Modes.online_mode_ids().find(display_mode(game.shared_mode_id)))
 	if game.competitive:
 		game.debug_score(title,int(me.count),int(me.height))
 	else:

@@ -24,24 +24,27 @@ func check_foundation(version: int, foundation: String, drops: int, mixed := fal
 	board.run.variant = version
 	board.run.rng.seed = 1337
 	board.run.current = {"shape":foundation, "scale":Vector3.ONE, "size":1.0, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
+	# Supply a fixed challenge sequence so both variants exercise the same
+	# contacts even when High Rise draws from its original shape picker.
+	board.run.challenge_pieces = [board.run.current]
+	for index in drops:
+		var shape := "Cube"
+		if mixed and offset == 0.0:
+			shape = ["Cube", "Rectangular slab", "Round platform"][index % 3]
+		var size := 0.5 if mixed else 1.0
+		board.run.challenge_pieces.append({"shape":shape, "scale":Vector3.ONE*size, "size":size, "angle":0.0, "basis":Basis.IDENTITY, "band":2})
 	board.start_local_game("infinite", 0, 0, ["native:" + foundation], "", true)
 	# Register the new held body before positioning it, including when
 	# the previous board was freed between physics ticks.
 	await physics_frame
-	if not board.current_stackable.downloaded_model.has_meta("recipe"):
+	var model = board.current_stackable.downloaded_model
+	if model.get_meta("recipe", {}) != board.run.current or board.current_asset != "native:" + foundation:
 		push_error("Foundation did not use the Infinite piece recipe: %s" % foundation)
 		return false
 	board.placement_checks_enabled = false
 	var max_contact_gap := 0.0
 	var offset_contacts := 0
-	var cube := {"shape":"Cube", "scale":Vector3.ONE, "size":1.0, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
-	if mixed:
-		cube.scale = Vector3.ONE * 0.5
-		cube.size = 0.5
 	for index in drops:
-		board.run.upcoming = cube.duplicate(true)
-		if mixed:
-			board.run.upcoming.shape = "Cube" if offset != 0.0 else ["Cube", "Rectangular slab", "Round platform"][index % 3]
 		var piece = board.current_stackable
 		var axis: Vector3 = board.Faces.preferred_axis(piece)
 		var orientation := Basis(Quaternion(axis, Vector3.UP))

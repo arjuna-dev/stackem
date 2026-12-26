@@ -12,36 +12,23 @@ func run():
 	root.add_child(game)
 	game.run.variant = 2
 	game.start_local_game("infinite")
-	var current: Dictionary = game.run.current
-	var next: Dictionary = game.run.upcoming
-	for i in 3:
-		game._swap_piece()
-	assert(game.swaps_left == 0)
-	assert(game.run.current == next and game.run.upcoming == current)
-	game._swap_piece()
-	assert(game.run.current == next)
-	game._update_tools()
-	assert(game.undo_button.theme != null and game.swap_button.theme != null)
-	assert(game.undo_button.text.contains("UNDO") and game.swap_button.text.contains("SWAP"))
-	assert(game.swap_button.disabled)
-	assert(game.undo_button.disabled)
 	assert(preload("res://scripts/infinite_save.gd").write(game, "user://tools-test.run"))
 	var data = preload("res://scripts/infinite_save.gd").read("user://tools-test.run")
-	assert(data.swaps_left == 0 and data.undo_left == 3)
+	assert(not data.has("swaps_left") and not data.has("undo_left"))
 	DirAccess.remove_absolute("user://tools-test.run")
 	# Swapping away from a large compound piece must remove its collision cells.
-	var swap_held = game.current_stackable
-	swap_held.set_downloaded_model(game.Draw.Parts.build({"shape":"Helix","scale":Vector3.ONE*2.5,"angle":0.0}))
-	swap_held.set_downloaded_model(game.Draw.Parts.build({"shape":"Sphere","scale":Vector3.ONE*0.5,"angle":0.0}))
-	assert(swap_held.cached_local_collision_bounds.size.distance_to(Vector3.ONE) < 0.05)
-	assert(swap_held.get_children().filter(func(child): return child is CollisionShape3D and not child.disabled).size() == 1)
+	var held_piece = game.current_stackable
+	held_piece.set_downloaded_model(game.Draw.Parts.build({"shape":"Helix","scale":Vector3.ONE*2.5,"angle":0.0}))
+	held_piece.set_downloaded_model(game.Draw.Parts.build({"shape":"Sphere","scale":Vector3.ONE*0.5,"angle":0.0}))
+	assert(held_piece.cached_local_collision_bounds.size.distance_to(Vector3.ONE) < 0.05)
+	assert(held_piece.get_children().filter(func(child): return child is CollisionShape3D and not child.disabled).size() == 1)
 	# Check contact against a sphere as well as the convex collision cells.
 	var sphere_pose := Transform3D(Basis.IDENTITY, Vector3(0, 0.15, 0))
-	assert(not swap_held._rotation_contact(sphere_pose).is_empty())
-	swap_held.global_transform = sphere_pose
-	swap_held.sync_manual_transform()
+	assert(not held_piece._rotation_contact(sphere_pose).is_empty())
+	held_piece.global_transform = sphere_pose
+	held_piece.sync_manual_transform()
 	game._request_drop()
-	assert(not swap_held.is_dropped, "An overlapping held piece was released")
+	assert(not held_piece.is_dropped, "An overlapping held piece was released")
 
 	# A large held Helix must recover if its collision bounds start below the floor.
 	game.run.current = {"shape":"Helix", "size":2.522197, "scale":Vector3.ONE*2.522197,

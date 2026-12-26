@@ -15,7 +15,7 @@ func run():
 	await process_frame
 	var panel = app.get_node("LeaderboardPanel")
 	var config: ConfigFile = app.arena.config
-	config.set_value("infinite_rules2_v1", "history", [{"score":4567,"count":12}])
+	config.set_value(preload("res://game_modes.gd").board_scope("high_rise"), "history", [{"score":4567,"count":12}])
 	var button: Button = panel.get_node("OpenButton")
 	var pos := button.get_global_rect().get_center()
 	var motion := InputEventMouseMotion.new()

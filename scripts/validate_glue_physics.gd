@@ -24,7 +24,12 @@ func run() -> void:
 		shape.shape = BoxShape3D.new()
 		body.add_child(shape)
 	await physics_frame
-	board._attach_glue(b, [a])
+	board.network_round = true
+	board.infinite_together = true
+	b.set_meta("glue_pending",true)
+	board._on_coop_glue_contact(a,b)
+	await physics_frame
+	assert(not b.freeze and b.has_meta("glue_targets"), "Shared glue must join the moving bodies")
 	assert(not a.freeze and not b.freeze)
 	assert(b.get_meta("glue_targets") == [a])
 	b.apply_central_impulse(Vector3(5, 0, 0))

@@ -13,9 +13,12 @@ var device_id := ""
 var peer := WebSocketPeer.new()
 var auth := HTTPRequest.new()
 var endpoint := ""
+var party_id := ""
 var match_id := ""
 var queue: Array[Dictionary] = []
 var joining := false
+var avatar := "orange"
+var public_capacity := 2
 var public_mode := ""
 var public_retries := 0
 var deadline := 0
@@ -35,6 +38,7 @@ func reset() -> void:
 	authenticating = false
 	peer.close()
 	peer = WebSocketPeer.new()
+	party_id = ""
 	match_id = ""
 	joining = false
 	public_mode = ""
@@ -120,7 +124,9 @@ func _dispatch(data: Dictionary) -> void:
 		data = data.duplicate()
 		data.protocol = Contract.data.protocol
 		data.rules_version = Contract.data.rules_version
+	avatar = data.get("avatar",avatar)
 	if data.action == "public":
+		public_capacity = int(data.get("capacity",2))
 		public_mode = str(data.mode)
 	if data.action in ["create","join","public","score","scores","limits"]:
 		_write({"rpc":{"id":"stackem_arena","payload":JSON.stringify(data)}})
@@ -163,18 +169,31 @@ func _handle(packet: Dictionary) -> void:
 				event = {"event":"error","message":"Multiplayer version mismatch. Update the game and server."}
 		if event is Dictionary and event.get("event") == "room":
 			match_id = event.match_id
-			_write({"match_join":{"match_id":match_id,"metadata":{"name":player_name}}})
+			_write({"match_join":{"match_id":match_id,"metadata":{"name":player_name,"avatar":avatar}}})
 			return
 	elif packet.has("match_data") and packet.match_data.match_id == match_id:
 		event = JSON.parse_string(Marshalls.base64_to_raw(packet.match_data.data).get_string_from_utf8())
 	else:
 		return
 	if event is Dictionary:
+		if event.event == "travel":
+			joining = true
+			party_id = match_id
+			match_id = event.match_id
+			_write({"match_join":{"match_id":match_id,"metadata":{"name":player_name,"avatar":avatar}}})
+			return
+		if event.event in ["home_party","error"] and not party_id.is_empty() and (event.event == "home_party" or joining):
+			_write({"match_leave":{"match_id":match_id}})
+			match_id = party_id
+			party_id = ""
+			joining = false
+			_dispatch({"action":"resume"})
+			return
 		if event.event == "error" and joining:
 			if not match_id.is_empty() and not public_mode.is_empty() and public_retries < 6:
 				match_id = ""
 				public_retries += 1
-				_dispatch({"action":"public","mode":public_mode})
+				_dispatch({"action":"public","mode":public_mode,"capacity":public_capacity})
 				return
 			match_id = ""
 			joining = false

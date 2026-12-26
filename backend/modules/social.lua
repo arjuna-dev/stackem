@@ -1,5 +1,6 @@
 local nk = require("nakama")
 local M = {}
+local suffix = "_rules"..nk.json_decode(nk.file_read("mode_rules.json")).rules_version
 
 local function result(value)
   value.ok = true
@@ -47,6 +48,12 @@ local function names(ids)
   return out
 end
 
+local avatars = {orange=true, blue=true, mint=true, pink=true}
+function M.avatar(uid)
+  local profile = nk.storage_read({{collection="stackem_profiles",key="avatar",user_id=uid}})[1]
+  return profile and avatars[profile.value.avatar] and profile.value.avatar or "orange"
+end
+
 local function social_rpc(ctx, payload)
   local uid = ctx.user_id
   if not uid or uid == "" then return fail("Sign in first.") end
@@ -55,7 +62,12 @@ local function social_rpc(ctx, payload)
   if req.action == "profile" then
     local user = nk.users_get_id({uid})[1]
     return result({name=user and ((user.display_name and user.display_name ~= "" and user.display_name) or user.username) or ctx.username,
-      username=user and user.username or ctx.username})
+      username=user and user.username or ctx.username, avatar=M.avatar(uid)})
+  elseif req.action == "avatar" then
+    if not avatars[req.avatar] then return fail("Invalid avatar.") end
+    nk.storage_write({{collection="stackem_profiles", key="avatar", user_id=uid, value={avatar=req.avatar},
+      permission_read=0, permission_write=0}})
+    return result({avatar=req.avatar})
   elseif req.action == "init_name" then
     local name = req.name
     if type(name) ~= "string" or #name < 1 or #name > 80 or name:match("[%c]") then
@@ -93,7 +105,9 @@ local function social_rpc(ctx, payload)
     nk.storage_delete({{collection="stackem_contacts",key=req.id,user_id=uid}})
     return result({})
   elseif req.action == "run" then
-    if (req.scope ~= "infinite_rules2_v1" and req.scope ~= "infinite_rules2_v2" and req.scope ~= "infinite_rules2_v1_auto" and req.scope ~= "infinite_rules2_v2_auto") or type(req.id) ~= "string" then
+    local current = req.scope == "high_rise"..suffix or req.scope == "stack_forge"..suffix or
+      req.scope == "high_rise"..suffix.."_auto" or req.scope == "stack_forge"..suffix.."_auto"
+    if (not current and req.scope ~= "infinite_rules2_v1" and req.scope ~= "infinite_rules2_v2" and req.scope ~= "infinite_rules2_v1_auto" and req.scope ~= "infinite_rules2_v2_auto") or type(req.id) ~= "string" then
       return fail("Invalid leaderboard entry.")
     end
     local objects = nk.storage_read({{collection="stackem_runs",key=req.scope,user_id=req.id}})

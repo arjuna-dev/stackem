@@ -4,7 +4,17 @@ signal ui_sfx_requested(name: String)
 signal challenge_requested(scope: String, owner: String, code: String)
 
 const Style = preload("res://frontend/menu/stackem_theme.gd")
-const SCOPES = [
+const Modes = preload("res://game_modes.gd")
+var SCOPES := [
+	{"id":Modes.board_scope("high_rise"), "label":"High Rise"},
+	{"id":Modes.board_scope("high_rise") + "_auto", "label":"High Rise · auto-lock"},
+	{"id":Modes.board_scope("stack_forge"), "label":"Stack Forge"},
+	{"id":Modes.board_scope("stack_forge") + "_auto", "label":"Stack Forge · auto-lock"},
+	{"id":Modes.board_scope("coop_high_rise"), "label":"High Rise Together"},
+	{"id":Modes.board_scope("coop_stack_forge"), "label":"Stack Forge Together"},
+	{"id":Modes.board_scope("stack_sprint"), "label":"Stack Sprint"},
+	{"id":Modes.board_scope("sky_race"), "label":"Sky Race"},
+	{"id":Modes.board_scope("last_standing"), "label":"Last Standing"},
 	{"id":"infinite_rules2_v1", "label":"Infinite V1"},
 	{"id":"infinite_rules2_v1_auto", "label":"Infinite V1 · auto-lock"},
 	{"id":"infinite_rules2_v2", "label":"Infinite V2"},
@@ -202,7 +212,7 @@ func _show_error(message: String) -> void:
 
 
 func _format_score(score: int) -> String:
-	if _scope().id == "arena_pieces":
+	if _scope().id in ["arena_pieces", Modes.board_scope("stack_sprint")]:
 		return "%d pieces" % score
 	return "%d pts" % score if _scope().id == "campaign_global_v1" else "%.2f m" % (score / 100.0)
 

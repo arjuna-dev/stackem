@@ -71,6 +71,8 @@ func begin(board, controller, state: Dictionary) -> void:
 
 
 func _event(action: String, piece = null, fields := {}) -> void:
+	if room.phase != "playing":
+		return
 	seq += 1
 	fields.action = action
 	fields.seq = seq
@@ -98,6 +100,12 @@ func accept(state: Dictionary, me: Dictionary) -> void:
 		eliminated = true
 		game.round_locked = true
 		_park()
+
+
+func start_play() -> void:
+	# The first Sky Race piece was built behind the loading barrier.
+	if sky and seq == 0 and game.current_stackable:
+		_event("pick",game.current_stackable)
 
 
 func _spawn(asset: String, id: int) -> void:

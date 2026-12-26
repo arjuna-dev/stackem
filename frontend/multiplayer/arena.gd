@@ -18,6 +18,12 @@ var probe: HTTPRequest
 var nickname: LineEdit
 var player_name := "Guest"
 var code: LineEdit
+var stage
+var selector: OptionButton
+var actions: HFlowContainer
+var navigation: HFlowContainer
+var party_state := {}
+var avatar := "orange"
 var panel: PanelContainer
 var lobby: Label
 var lobby_name: Label
@@ -52,52 +58,69 @@ var match_started_msec := 0
 
 
 func _start_match() -> void:
-	if mode != "coop":
-		send({"action":"start"})
+	var request := {"action":"start","auto_lock":app.infinite_menu.Prefs.values.get("auto_lock",false)}
+	if mode != "coop" or party_state.get("mode_id",mode) == "coop_high_rise":
+		send(request)
 		return
 	app.infinite_menu.configure_generation(func():
 		if phase == "lobby" and not start_button.disabled:
-			send({"action":"start","generation":app.infinite_menu.generation})
+			request.generation = app.infinite_menu.generation
+			send(request)
 	,true)
 
 
 func _ready() -> void:
 	app = get_parent()
+	navigation = HFlowContainer.new()
+	actions = HFlowContainer.new()
+	selector = OptionButton.new()
+	stage = preload("res://frontend/multiplayer/party_stage.gd").new()
 	layer = 45
 	transport = Transport.new()
 	add_child(transport)
 	transport.received.connect(_receive)
 	transport.offline.connect(_offline)
 	config.load(PROFILE)
+	avatar = config.get_value("user","avatar","orange")
+	app.contacts.avatar_changed.connect(set_avatar)
 	if not config.has_section_key("user", "token"):
 		config.set_value("user", "token", Crypto.new().generate_random_bytes(24).hex_encode())
 		config.save(PROFILE)
 	transport.device_id = config.get_value("user", "token")
-	background = Control.new()
-	background.set_script(preload("res://frontend/menu/stacked_backdrop.gd"))
+	background = ColorRect.new()
+	background.color = Color("091d24")
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 	background.hide()
 	panel = PanelContainer.new()
-	panel.visibility_changed.connect(func(): background.visible = panel.visible and phase != "finished")
 	panel.theme = Style.create()
 	add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var body = VBoxContainer.new()
-	body.custom_minimum_size.x = 740
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 16)
 	panel.add_child(body)
-	heading = _label(body, "Multiplayer", 34)
-	var identity_row := HBoxContainer.new()
-	body.add_child(identity_row)
-	_label(identity_row, "Playing as", 18)
-	lobby_name = _label(identity_row, player_name, 24)
+	body.add_child(navigation)
+	_label(navigation, "STACK'EM", 38).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_name = _label(navigation, player_name, 24)
 	var bold := FontVariation.new()
 	bold.base_font = Style.FONT
 	bold.variation_embolden = 0.8
 	lobby_name.add_theme_font_override("font", bold)
+	_button(navigation,"Avatar",_cycle_avatar)
+	_button(navigation,"Friends",app.contacts.open_contacts)
+	_button(navigation,"Settings",app.infinite_menu.settings)
+	_button(navigation,"Back",leave)
+	heading = _label(body, "Multiplayer", 30)
+	body.add_child(stage)
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.populate([{"id":"","name":player_name,"avatar":avatar,"ready":true}], "")
+	stage.invite.connect(_invite)
+	stage.customize.connect(_cycle_avatar)
+	panel.visibility_changed.connect(func():
+		background.visible = panel.visible and phase != "finished"
+		for item in [navigation,stage,actions]:
+			item.visible = phase != "finished"
+	)
 	play_again = Button.new()
 	play_again.text = "Play again"
 	play_again.hide()
@@ -113,7 +136,7 @@ func _ready() -> void:
 	panel.visibility_changed.connect(func(): home.visible = panel.visible and phase == "finished")
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lobby = _label(body, "", 18)
-	lobby.custom_minimum_size.y = 100
+	lobby.custom_minimum_size.y = 48
 	lobby.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var settings = app.menu.main_content.get_node("Options")
 	_label(settings, "Player name is set in your profile.", 15)
@@ -135,20 +158,31 @@ func _ready() -> void:
 	)
 	nickname.text_changed.connect(_save)
 	endpoint.text_changed.connect(_save)
+	body.add_child(actions)
+	actions.add_theme_constant_override("h_separation",12)
+	actions.add_theme_constant_override("v_separation",12)
+	actions.add_child(selector)
+	for index in Modes.online_mode_ids().size():
+		selector.add_item(Modes.online_mode_name(index))
+	selector.item_selected.connect(_configure_party)
 	capacity = OptionButton.new()
-	body.add_child(capacity)
-	host_button = _button(body, "Create room", func(): send({"action":"create", "mode":mode, "capacity":capacity.get_selected_id()}))
-	public_button = _button(body, "Find public game", func():
-		lobby.text = "Finding an open game..."
-		send({"action":"public", "mode":mode})
-	)
+	actions.add_child(capacity)
+	capacity.item_selected.connect(_configure_party)
+	host_button = _button(actions, "Create room", func(): send({"action":"create", "mode":mode, "capacity":capacity.get_selected_id()}))
+	public_button = _button(actions, "PLAY", _public_search)
 	public_button.theme_type_variation = &"PrimaryButton"
-	code = _field(body, "Enter a friend's room code", "")
+	public_button.tooltip_text = "Find a public game"
+	public_button.custom_minimum_size.x = 210
+	code = _field(actions, "Room code", "")
 	code.max_length = 8
-	join_button = _button(body, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
-	ready_button = _button(body, "Ready", func(): send({"action":"ready","ready":ready_button.text=="Ready"}))
-	start_button = _button(body, "Start match", _start_match)
-	_button(body, "Return to menu", leave)
+	code.custom_minimum_size.x = 175
+	join_button = _button(actions, "Join room", func(): send({"action":"join","code":code.text.strip_edges()}))
+	ready_button = _button(actions, "Ready", func(): send({"action":"ready","ready":ready_button.text=="Ready"}))
+	start_button = _button(actions, "PLAY", _start_match)
+	start_button.theme_type_variation = &"PrimaryButton"
+	start_button.custom_minimum_size.x = 210
+	panel.resized.connect(_layout_lobby)
+	_layout_lobby()
 	panel.hide()
 	retry_at = Time.get_ticks_msec() + 30000
 
@@ -224,10 +258,7 @@ func _url() -> String:
 
 
 func _play_again() -> void:
-	var index := Modes.online_mode_ids().find(mode)
-	leave()
-	if index >= 0:
-		app._open_online_mode(index)
+	send({"action":"return"})
 
 
 func open(index: int) -> void:
@@ -236,6 +267,8 @@ func open(index: int) -> void:
 	coop_reward_piece_mark = 0
 	coop_reward_height_mark = 0
 	mode = Modes.online_mode_id(index)
+	selector.select(index)
+	_reset_party()
 	heading.text = Modes.online_mode_name(index)
 	lobby.text = Modes.ONLINE_MODES[index].description + "\nFind a public game or create a private room."
 	panel.show()
@@ -249,6 +282,7 @@ func open(index: int) -> void:
 	capacity.show()
 	capacity.clear()
 	host_button.disabled = true
+	public_button.disabled = true
 	send({"action":"limits"})
 
 
@@ -275,11 +309,14 @@ func leave() -> void:
 func send(data: Dictionary) -> void:
 	transport.player_name = nickname.text
 	data["name"] = nickname.text
+	data["avatar"] = avatar
 	transport.send(_url(), data)
 
 
 func set_player_name(new_name: String) -> void:
 	player_name = new_name
+	if new_name == "Guest":
+		set_avatar(config.get_value("user","avatar","orange"))
 	if is_instance_valid(nickname):
 		nickname.text = new_name
 	if is_instance_valid(lobby_name):
@@ -337,6 +374,7 @@ func _offline() -> void:
 		code.show()
 		join_button.show()
 		start_button.hide()
+	_reset_party()
 	lobby.text = message
 
 
@@ -365,6 +403,7 @@ func _receive(data: Dictionary) -> void:
 			if capacity.item_count > 0:
 				capacity.select(0)
 			host_button.disabled = false
+			public_button.disabled = false
 		"motion":
 			if phase == "playing" and is_instance_valid(game) and game.competitive and data.owner != pid:
 				game.terrain.view.receive(data)
@@ -398,16 +437,57 @@ func _receive(data: Dictionary) -> void:
 				_state(data)
 
 
+var countdown_label: Label
+
+
+func _confirm_loaded(board, epoch: int) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if phase == "loading" and is_instance_valid(board) and board == game:
+		send({"action":"loaded","epoch":epoch})
+
+
+func apply_shared_rules(data: Dictionary, run) -> void:
+	run.variant = 1 if data.rules_id == "coop_high_rise" else 2
+	run.auto_lock = data.get("auto_lock", false)
+
+
+func decode_shared_draws(run, assets: Array, draws: Array, count: int) -> bool:
+	# High Rise chooses its next piece from the settled support surface.
+	var required := 1 if run.variant == 1 else 2
+	if draws.size() != required or assets.size() != required:
+		return false
+	var decoded := []
+	for i in required:
+		var spec := preload("res://scripts/piece_draw.gd").from_wire(draws[i],count+i+1)
+		if spec.is_empty() or assets[i] != "native:" + spec.shape:
+			return false
+		decoded.append(spec)
+	run.current = decoded[0]
+	run.upcoming = decoded[1] if required == 2 else {}
+	return true
+
+
 func _state(data: Dictionary) -> void:
-	if mode == "survival" and phase == "finished":
+	mode = data.get("mode",mode)
+	if mode == "coop_high_rise":
+		mode = "coop"
+	if mode == "survival" and phase == "finished" and data.phase == "finished":
 		return
-	if phase == "playing" and mode == "survival":
+	if phase == "playing" and mode == "survival" and data.phase == "playing":
 		if int(data.revision) < revision or (data.has("tower") and int(data.revision) == revision):
 			return
 	responsible = data.get("responsible","")
 	if phase != "playing" and data.phase == "playing":
 		match_started_msec = Time.get_ticks_msec()
+		if is_instance_valid(game) and is_instance_valid(countdown_label):
+			game.process_mode = Node.PROCESS_MODE_INHERIT
+			countdown_label.text = "GO!"
+			get_tree().create_timer(0.65).timeout.connect(countdown_label.queue_free)
+	var began_play: bool = phase == "loading" and data.phase == "playing"
 	phase = data.phase
+	if began_play and is_instance_valid(game) and game.competitive:
+		game.terrain.start_play()
 	var names = PackedStringArray()
 	var me = {}
 	var race = mode in ["pieces","height"]
@@ -423,6 +503,17 @@ func _state(data: Dictionary) -> void:
 	if me.is_empty():
 		return
 	if phase == "lobby":
+		if is_instance_valid(game):
+			app.infinite_menu.close()
+			_clear_recording()
+			game.queue_free()
+			game = null
+			hud = null
+			panel.show()
+			play_again.hide()
+			result_home.hide()
+		if is_instance_valid(countdown_label):
+			countdown_label.queue_free()
 		var countdown := int(data.get("countdown",0))
 		heading.text = "Starting in %d" % countdown if countdown else Modes.online_mode_name(Modes.online_mode_ids().find(mode)) + "   /   " + room
 		ready_button.disabled = countdown > 0
@@ -433,6 +524,8 @@ func _state(data: Dictionary) -> void:
 			start_button.hide()
 		ready_button.text = "Unready" if me.ready else "Ready"
 		lobby.text = ("%d / %d connected · Starting when full.\n" if data.get("public", false) else "%d / %d connected · Share the room code with friends.\n") % [names.size(),data.capacity] + "\n".join(names)
+		room = data.get("code",room)
+		render_party(data)
 		return
 	ready_button.hide()
 	start_button.hide()
@@ -445,7 +538,7 @@ func _state(data: Dictionary) -> void:
 		var count := int(data.get("settled_count",0)) if mode == "coop" else int(me.get("best_count",me.get("count",0)))
 		var details := {"pieces":count,"elapsed_ms":maxi(0,Time.get_ticks_msec()-match_started_msec),
 			"powers":{"swap":0,"undo":0,"lock":1-int(powers.get("lock_left",1)),"glue":1-int(powers.get("glue_left",1))}}
-		record_result(mode, count, int(data.best) if mode == "coop" else int(me.get("peak",0)), details)
+		record_result(Modes.board_scope(data.rules_id), count, int(data.best) if mode == "coop" else int(me.get("peak",0)), details)
 		panel.show()
 		background.hide()
 		play_again.show()
@@ -457,7 +550,11 @@ func _state(data: Dictionary) -> void:
 	revision = int(data.revision)
 	if data.has("order"):
 		order = data.order
-	if data.has("start") or data.has("tower"):
+	if phase == "loading" and not data.has("order"):
+		if is_instance_valid(countdown_label) and data.has("countdown"):
+			countdown_label.text = str(int(data.countdown))
+		return
+	if phase == "loading" or data.has("tower"):
 		_new_game()
 		if race:
 			game.terrain = preload("res://frontend/multiplayer/race_board.gd").new()
@@ -465,12 +562,13 @@ func _state(data: Dictionary) -> void:
 			game.terrain.begin(game,self,data)
 		else:
 			var tower_entries: Array = data.tower if data.get("tower") is Array else []
-			if mode == "coop" and order.size() > 1:
+			if mode == "coop":
+				apply_shared_rules(data, game.run)
 				game.run.settings = data.get("generation",game.Draw.OPTIONS).duplicate(true)
 				game.run.match_seed = int(data.seed)
 				var index := int(data.settled_count)
 				var draws: Array = data.recipes if data.get("recipes") is Array else []
-				if draws.size() != 2:
+				if not decode_shared_draws(game.run, order, draws, index):
 					leave()
 					return
 				for i in tower_entries.size():
@@ -479,11 +577,7 @@ func _state(data: Dictionary) -> void:
 					if entry.spec.is_empty() or entry.piece != "native:" + entry.spec.shape:
 						leave()
 						return
-				game.run.current = game.Draw.from_wire(draws[0],index+1)
-				game.run.upcoming = game.Draw.from_wire(draws[1],index+2)
-				if game.run.current.is_empty() or game.run.upcoming.is_empty() or order[0] != "native:" + game.run.current.shape or order[1] != "native:" + game.run.upcoming.shape:
-					leave()
-					return
+			game.shared_mode_id = str(data.rules_id)
 			game.begin_shared(tower_entries, order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
 			preview_pose = Transform3D.IDENTITY
 			preview_elapsed = 1
@@ -504,6 +598,18 @@ func _state(data: Dictionary) -> void:
 					_standing_frame("preview")
 		hud = preload("res://frontend/multiplayer/round_hud.gd").new()
 		hud.setup(game,self)
+		if phase == "loading":
+			game.process_mode = Node.PROCESS_MODE_DISABLED
+			countdown_label = Label.new()
+			countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			countdown_label.text = "Waiting for players…"
+			countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			countdown_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			countdown_label.add_theme_font_size_override("font_size",64)
+			countdown_label.add_theme_constant_override("outline_size",10)
+			add_child(countdown_label)
+			countdown_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_confirm_loaded(game,int(data.epoch))
 	if not is_instance_valid(game):
 		return
 	if mode == "coop":
@@ -629,6 +735,19 @@ func _settle_shared(board, turn: int) -> void:
 				poses.append(pose)
 			var message = {"action":"settled","revision":turn,"height":board.get_tower_height_cm(),"poses":poses}
 			if board.infinite_together:
+				if board.run.variant == 1:
+					message.support = clampf(board.Faces.available(board),0.0,1.0)
+				var contacts: Array = board.current_stackable.get_meta("glue_targets", [])
+				if not contacts.is_empty():
+					var target = contacts[0]
+					if target == board.get_node("Ground"):
+						message.glue_target = 0
+					else:
+						var slot: int = board.stackable_objects.find(target)
+						if slot < 0:
+							_lost("Missing glue contact")
+							return
+						message.glue_target = board.dropped_count - poses.size() + slot + 1
 				message.origin_y = board.run.origin_y
 				message.band = int(board.run.current.get("band",-1))
 			send(message)
@@ -706,3 +825,104 @@ func _lost(_reason) -> void:
 		message["affected"] = impacted.get(game.loss_piece,0)
 		message["held"] = game._transform_to_dictionary(game.current_stackable.global_transform)
 	send(message)
+
+
+func _reset_party():
+	party_state.clear()
+	selector.disabled = false
+	capacity.disabled = false
+	for index in capacity.item_count:
+		capacity.set_item_disabled(index,false)
+	public_button.text = "PLAY"
+	stage.populate([{"name":player_name,"id":"","ready":true,"avatar":avatar}], "")
+
+
+func _configure_party(_index: int):
+	var selected_mode = Modes.online_mode_id(selector.selected)
+	if room.is_empty():
+		mode = selected_mode
+		heading.text = Modes.online_mode_name(selector.selected)
+		lobby.text = Modes.ONLINE_MODES[selector.selected].description
+	else:
+		send({"action":"configure","mode":selected_mode,"capacity":capacity.get_selected_id()})
+
+
+func _public_search():
+	lobby.text = "Searching for a public game..."
+	if room.is_empty():
+		send({"action":"public","mode":mode,"capacity":capacity.get_selected_id()})
+	else:
+		send({"action":"cancel" if party_state.get("queued",false) else "queue"})
+
+
+func _invite():
+	if room.is_empty():
+		if not host_button.disabled:
+			host_button.pressed.emit()
+	else:
+		DisplayServer.clipboard_set(room)
+		lobby.text = "Room code copied. Share " + room + " with a friend."
+
+
+func _cycle_avatar():
+	var choices = stage.COLORS.keys()
+	var next = choices[(choices.find(avatar)+1) % choices.size()]
+	if app.contacts.token.is_empty():
+		config.set_value("user","avatar",next)
+		config.save(PROFILE)
+		set_avatar(next)
+	else:
+		var result = await app.contacts.call_social("avatar",{"avatar":next})
+		if result.get("ok",false):
+			set_avatar(next)
+		else:
+			lobby.text = result.get("error","Could not save avatar.")
+
+
+func set_avatar(value: String):
+	avatar = value if preload("res://frontend/multiplayer/party_stage.gd").COLORS.has(value) else "orange"
+	if not is_instance_valid(stage) or not stage.is_node_ready():
+		return
+	if room.is_empty():
+		_reset_party()
+	elif phase == "lobby":
+		send({"action":"avatar"})
+
+
+func render_party(data: Dictionary):
+	party_state = data
+	capacity.show()
+	stage.populate(data.players,pid)
+	var leader = data.players[0].id == pid
+	var queued = data.get("queued",false)
+	var locked = not leader or queued or data.get("public",false) or data.get("countdown",0) > 0
+	selector.disabled = locked
+	capacity.disabled = locked
+	var selected_id = "coop_high_rise" if data.get("mode_id") == "coop_high_rise" else mode
+	selector.select(Modes.online_mode_ids().find(selected_id))
+	if not data.get("countdown",0):
+		heading.text = Modes.online_mode_name(selector.selected)
+	capacity.select(capacity.get_item_index(int(data.capacity)))
+	for index in capacity.item_count:
+		capacity.set_item_disabled(index,capacity.get_item_id(index) < data.players.size())
+	public_button.visible = leader and not data.get("public",false) and not data.get("countdown",0)
+	public_button.text = "Cancel search" if queued else "Find public game"
+	if data.get("public",false):
+		lobby.text = "Starting when full."
+	elif queued:
+		lobby.text = "Searching for a public game..."
+	else:
+		lobby.text = "Room code  ·  " + room + "     /     Share this code with friends."
+
+
+func _layout_lobby():
+	var portrait = panel.size.y > panel.size.x
+	for row in [navigation,actions]:
+		for control in row.get_children():
+			if control is BaseButton or control is LineEdit:
+				control.add_theme_font_size_override("font_size",46 if portrait else 22)
+			elif control is Label:
+				control.add_theme_font_size_override("font_size",54 if portrait else 30)
+	heading.add_theme_font_size_override("font_size",54 if portrait else 30)
+	lobby.add_theme_font_size_override("font_size",42 if portrait else 20)
+	code.custom_minimum_size.x = 380 if portrait else 175

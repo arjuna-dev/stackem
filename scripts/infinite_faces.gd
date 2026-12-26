@@ -57,3 +57,38 @@ static func preferred_axis(piece) -> Vector3:
 	if not axes.has(piece.piece_name):
 		axes[piece.piece_name] = profile(piece.downloaded_model).axis
 	return axes[piece.piece_name]
+
+
+static func available(game) -> float:
+	if game.stackable_objects.is_empty() or (game.run.count == 0 and not game.infinite_together):
+		return 1.0
+	# During spawning the held piece has already been appended.
+	var top = game.stackable_objects.back()
+	if not top.is_dropped:
+		if game.stackable_objects.size() < 2:
+			return 1.0
+		top = game.stackable_objects[-2]
+	var up: Vector3 = top.global_basis.inverse() * Vector3.UP
+	var vertices := PackedVector3Array()
+	for part in top.get_children():
+		if part is CollisionShape3D and not part.disabled and part.shape is ConvexPolygonShape3D:
+			for point in part.shape.points:
+				vertices.append(part.transform * point)
+	# Measure a slightly inclined patch in its own plane. Rotating a
+	# measurement axis here never changes the body or its landing pose.
+	var direction := up.normalized()
+	var preferred: Vector3 = axes.get(top.piece_name, Vector3.UP)
+	if absf(preferred.dot(direction)) >= cos(deg_to_rad(4.0)):
+		direction = preferred if preferred.dot(direction) >= 0 else -preferred
+	var width := radius(vertices, direction)
+	# A disk through the tips overstates the solid area between the arms.
+	if top.piece_name in ["cross prism", "star prism", "hexagrammic prism"]:
+		width = minf(width, 0.45)
+	# Penalize lateral drift over the live section. A narrow or uneven top
+	# gets a light, broad recovery slab instead of another awkward shape.
+	var base_index: int = game.anchored_count
+	if game.run.variant:
+		base_index = maxi(0, game.stackable_objects.size() - 18 - int(not game.stackable_objects.back().is_dropped))
+	var base = game.stackable_objects[base_index]
+	var delta: Vector3 = top.position - base.position
+	return maxf(0.0, width - Vector2(delta.x, delta.z).length())

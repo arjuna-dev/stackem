@@ -48,7 +48,6 @@ static func write(game, path := "") -> bool:
 		"auto_lock":run.auto_lock, "generation":run.settings,"current":run.current,"upcoming":run.upcoming,
 		"piece_history":run.piece_history, "history_complete":run.history_complete, "challenge_pieces":run.challenge_pieces, "challenge_height":run.challenge_height,
 		"next_piece":game.current_asset, "held":game.current_stackable.global_transform,
-		"undo_left":game.undo_left, "swaps_left":game.swaps_left,
 		"lock_left":game.lock_left, "glue_left":game.glue_left, "glue_armed":game.glue_armed,
 		"reward_piece_mark":game.reward_piece_mark, "reward_height_mark":game.reward_height_mark,
 		"seed":run.rng.seed, "state":run.rng.state, "settings":settings,
@@ -58,7 +57,8 @@ static func write(game, path := "") -> bool:
 	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if not file:
 		return false
-	data.merge(preload("res://game_modes.gd").legacy_rules(run.variant))
+	var modes = preload("res://game_modes.gd")
+	data.merge(modes.legacy_rules(run.variant) if run.legacy_rules else modes.run_rules(run.variant))
 	var payload := var_to_bytes(data)
 	file.store_buffer(_digest(payload))
 	file.store_buffer(payload)
@@ -85,7 +85,7 @@ static func read(path := SLOT) -> Dictionary:
 	var data = bytes_to_var(bytes.slice(32))
 	if not data is Dictionary or data.get("version") not in [1, 2, 3, 4, VERSION]:
 		return {}
-	if not preload("res://game_modes.gd").compatible_legacy(data):
+	if not preload("res://game_modes.gd").compatible_rules(data):
 		return {}
 	if not data.has_all(["count","archived","bodies","next_piece","held","settings","best","origin_y","state","seed","yaw","pitch","offset","zoom"]):
 		return {}
@@ -109,19 +109,18 @@ static func consume(game, path := "") -> bool:
 	# resurrect a used checkpoint. The temporary name is never loaded.
 	if DirAccess.rename_absolute(path, path + ".used") != OK:
 		return false
-	game.undo_left = int(data.get("undo_left", 3))
-	game.swaps_left = int(data.get("swaps_left", 3))
 	game.lock_left = int(data.get("lock_left", 1))
 	game.glue_left = int(data.get("glue_left", 1))
-	game.glue_armed = bool(data.get("glue_armed", false))
+	game.glue_armed = game.run.variant == 2 and bool(data.get("glue_armed", false))
 	game.reward_piece_mark = int(data.get("reward_piece_mark", floori(data.count / 10.0)))
 	game.reward_height_mark = int(data.get("reward_height_mark", floori(data.best / 1000.0)))
 	game.local_mode = "infinite"
 	game.dropped_count = data.get("released",data.count)
 	game.best_height = data.best
 	var run = game.run
+	run.legacy_rules = preload("res://game_modes.gd").compatible_legacy(data)
 	run.archived = data.archived
-	run.auto_lock = bool(data.get("auto_lock", data.get("variant", 0) == 1))
+	run.auto_lock = bool(data.get("auto_lock", false))
 	run.settings = data.get("generation",run.settings)
 	run.piece_history = data.get("piece_history", [])
 	run.history_complete = bool(data.get("history_complete", data.has("piece_history") or int(data.get("released", data.count)) == 0))

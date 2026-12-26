@@ -11,6 +11,24 @@ func run():
 	var arena = app.arena
 	assert(arena.find_child("PartyStage", true, false) != null, "Party stage missing")
 	var stage = arena.find_child("PartyStage", true, false)
+	var hud = preload("res://frontend/multiplayer/round_hud.gd").new()
+	hud.mode = "coop"
+	assert(hud.display_mode("coop_high_rise") == "coop_high_rise")
+	assert(hud.display_mode("coop_stack_forge") == "coop")
+	hud.mode = "survival"
+	assert(hud.display_mode("coop_high_rise") == "survival")
+	var tower = preload("res://scripts/infinite_tower.gd").new()
+	arena.apply_shared_rules({"rules_id":"coop_high_rise"}, tower)
+	assert(tower.variant == 1)
+	var recipe = {"shape":"Cube","size":1.0,"scale":Vector3.ONE,"angle":0.0,"band":2,"basis":Basis.IDENTITY}
+	var packet = preload("res://scripts/piece_draw.gd").to_wire(recipe, 1, Vector3.ZERO)
+	assert(arena.decode_shared_draws(tower, ["native:Cube"], [packet], 0))
+	assert(tower.current.shape == "Cube" and tower.upcoming.is_empty())
+	assert(not arena.decode_shared_draws(tower, ["native:Beam"], [packet], 0))
+	assert(not arena.decode_shared_draws(tower, ["native:Cube"], [], 0))
+	arena.apply_shared_rules({"rules_id":"coop_stack_forge"}, tower)
+	assert(tower.variant == 2)
+	assert(not arena.decode_shared_draws(tower, ["native:Cube"], [packet], 0))
 	arena.panel.show()
 	arena.pid = "a"
 	arena.mode = "coop"
@@ -35,5 +53,8 @@ func run():
 	assert(stage.seats.get_child(0).caption.text.contains("Leader"))
 	assert(stage.seats.get_child(1).caption.text.contains("Waiting"))
 	assert(stage.seats.get_child(2).caption.text.contains("Invite"))
+	for dimensions in [Vector2(1920,3572),Vector2(1920,1080)]:
+		stage.size = dimensions
+		assert(stage.seats.columns == (2 if dimensions.y > dimensions.x else 4))
 	print("Party lobby passed")
 	quit()

@@ -57,14 +57,14 @@ layout_mode = 2
 size_flags_horizontal = 3
 layout_mode = 2
 custom_minimum_size = Vector2(0, 78)
-text = "Infinite V1"
+text = "High Rise"
 theme_type_variation = &"PrimaryButton"
 
 [node name="V2" type="Button" parent="Backdrop/Panel/Content/Infinite"]
 size_flags_horizontal = 3
 layout_mode = 2
 custom_minimum_size = Vector2(0, 78)
-text = "Infinite V2"
+text = "Stack Forge"
 theme_type_variation = &"PrimaryButton"
 
 [node name="Campaign" type="Button" parent="Backdrop/Panel/Content"]

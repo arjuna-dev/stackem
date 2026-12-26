@@ -4,6 +4,14 @@ extends RefCounted
 const RULES = preload("res://mode_rules.json")
 
 
+static func supports_power(id: String, power: String) -> bool:
+	return power in RULES.data.modes.get(id, {}).get("powers", [])
+
+
+static func optional_retirement(id: String) -> bool:
+	return RULES.data.modes.get(id, {}).get("optional_retirement", false)
+
+
 static func duration_seconds(id: String) -> int:
 	return int(RULES.data.modes[id].seconds)
 
@@ -12,6 +20,23 @@ static func duration_seconds(id: String) -> int:
 # as new competitive rules when routing a saved run or a challenge.
 static func legacy_rules(variant: int) -> Dictionary:
 	return {"mode_id":"infinite_rules2_v%d" % variant, "rules_version":2}
+
+
+static func run_rules(variant: int) -> Dictionary:
+	if variant == 0:
+		return legacy_rules(variant)
+	return {"mode_id":"high_rise" if variant == 1 else "stack_forge", "rules_version":RULES.data.rules_version}
+
+
+static func board_scope(id: String) -> String:
+	return "%s_rules%d" % [id, RULES.data.rules_version]
+
+
+static func compatible_rules(data: Dictionary) -> bool:
+	if compatible_legacy(data):
+		return true
+	var expected := run_rules(int(data.get("variant",0)))
+	return data.get("mode_id") == expected.mode_id and data.get("rules_version") == expected.rules_version
 
 
 static func compatible_legacy(data: Dictionary) -> bool:
@@ -57,10 +82,11 @@ const LOCAL_MODES = [
 ]
 
 const ONLINE_MODES = [
-	{"id":"coop","name":"Infinite Together","description":"Build together. Reach new heights.","category":"Cooperative · Unlimited stacking"},
+	{"id":"coop","name":"Stack Forge Together","description":"Build together. Reach new heights.","category":"Cooperative · Unlimited stacking"},
 	{"id":"pieces","name":"Stack Sprint","description":"20 pieces. 3 minutes. One winner.","category":"Competitive · Speed and precision"},
 	{"id":"height","name":"Sky Race","description":"60 seconds to reach the sky.","category":"Competitive · Maximum height"},
 	{"id":"survival","name":"Last Standing","description":"One tower. One survivor.","category":"Competitive · Turn-based survival"},
+	{"id":"coop_high_rise","name":"High Rise Together","description":"Build together without powers.","category":"Cooperative · Unlimited stacking"},
 ]
 
 

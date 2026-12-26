@@ -123,7 +123,7 @@ func run() -> void:
 	var decoded: Dictionary = Challenge.decode(expected)
 	assert(launched.practice_run and launched.run.challenge_pieces == decoded.pieces)
 	var first = launched.run.current
-	launched._swap_piece()
+	assert(not launched.has_method("_swap_piece"))
 	assert(launched.run.current == first, "Challenge cannot swap pieces")
 	assert(fake.invite.is_empty())
 	app._try_piece("Cube")

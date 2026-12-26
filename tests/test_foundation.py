@@ -24,3 +24,32 @@ class Foundation(unittest.TestCase):
         root = Path(__file__).parents[1]
         self.assertIn('req.protocol ~= contract.protocol', (root / 'backend/modules/arena.lua').read_text())
         self.assertIn('event.get("protocol"', (root / 'frontend/multiplayer/nakama_arena.gd').read_text())
+
+    def test_avatar_profile(self):
+        social = (Path(__file__).parents[1] / "backend/modules/social.lua").read_text()
+        self.assertIn('req.action == "avatar"', social)
+        self.assertIn('avatar=M.avatar(uid)', social)
+        self.assertIn('user_id=uid, value={avatar=req.avatar}', social)
+
+    def test_competitive_scopes(self):
+        root = Path(__file__).parents[1]
+        panel = (root / "frontend/leaderboard/leaderboard_panel.gd").read_text()
+        arena = (root / "backend/modules/arena.lua").read_text()
+        boards = (root / "backend/modules/leaderboards.lua").read_text()
+        self.assertIn("contract.rules_version", boards)
+        self.assertIn("contract.rules_version", arena.split("local function finish(")[1].split("update(s,d)")[0])
+        self.assertIn("Modes.board_scope", panel)
+
+    def test_resume_uses_restored_board(self):
+        root = Path(__file__).parents[1]
+        menu = (root / "frontend/menu/infinite_menu.gd").read_text()
+        resume = menu.split("func _resume()")[1].split("func confirm_leave()")[0]
+        self.assertIn("app._infinite_scope(game)", resume.split("Save.consume(game)")[1])
+
+    def test_shared_retirement_wiring(self):
+        root = Path(__file__).resolve().parents[1]
+        server = (root / "backend/modules/arena.lua").read_text()
+        client = (root / "frontend/multiplayer/arena.gd").read_text()
+        self.assertIn("local expected = s.auto_lock and math.min(count,40) or count", server)
+        self.assertIn("msg.auto_lock = s.auto_lock", server)
+        self.assertIn('"auto_lock":app.infinite_menu.Prefs.values.get("auto_lock",false)', client)

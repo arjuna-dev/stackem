@@ -45,6 +45,23 @@ end
 local infinite_boards = {infinite_rules2_v1=true, infinite_rules2_v2=true, infinite_rules2_v1_auto=true, infinite_rules2_v2_auto=true}
 local boards = { infinite_rules2_v1=true, infinite_rules2_v2=true, infinite_rules2_v1_auto=true, infinite_rules2_v2_auto=true, campaign_global_v1 = true, arena_coop = true, arena_survival = true, arena_pieces = true, arena_height = true }
 
+local contract = nk.json_decode(nk.file_read("mode_rules.json"))
+local current = {}
+for id in pairs(infinite_boards) do current[id] = true end
+for id,mode in pairs(contract.modes) do
+  local scope = id.."_rules"..contract.rules_version
+  if mode.online then
+    current[scope] = true
+  elseif id == "stack_forge" or id == "high_rise" then
+    current[scope],current[scope.."_auto"] = true,true
+    infinite_boards[scope],infinite_boards[scope.."_auto"] = true,true
+  end
+end
+for scope in pairs(current) do
+  boards[scope] = true
+  pcall(nk.leaderboard_create,scope,true,"desc","best",nil,{},true)
+end
+
 local function list_scores(context, payload)
   if not context.user_id or context.user_id == "" then return fail("Sign in first.") end
   local ok, req = pcall(nk.json_decode, payload)
@@ -88,11 +105,6 @@ local function write_score(context, payload)
       value={code=code,score=req.score},permission_read=0,permission_write=0}})
   end
   return nk.json_encode({ok=true})
-end
-
--- New rule sets need boards even when the original run_once has already run.
-for id in pairs(infinite_boards) do
-  pcall(nk.leaderboard_create,id,true,"desc","best",nil,{},true)
 end
 
 nk.register_rpc(list_scores, "list_scores")

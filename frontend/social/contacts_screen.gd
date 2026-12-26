@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+signal avatar_changed(avatar: String)
+
 signal player_name_changed(name: String)
 signal challenge_received(data: Dictionary)
 signal invite_count_changed(count: int)
@@ -121,6 +123,7 @@ func load_profile() -> void:
 	var result := await call_social("profile")
 	if token == current_token and result.get("ok", false):
 		player_name_changed.emit(str(result.name))
+		avatar_changed.emit(str(result.get("avatar","orange")))
 
 
 func close() -> void:

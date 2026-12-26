@@ -123,4 +123,9 @@ func populate(players: Array, local_id: String):
 
 
 func _layout():
-	seats.columns = 2 if size.x < 980 else 4
+	var portrait = size.y > size.x
+	seats.columns = 2 if portrait or size.x < 980 else 4
+	occupancy.add_theme_font_size_override("font_size",48 if portrait else 22)
+	seats.offset_top = 90 if portrait else 45
+	for seat in seats.get_children():
+		seat.caption.add_theme_font_size_override("font_size",46 if portrait else 23)

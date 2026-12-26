@@ -151,6 +151,9 @@ func _process(delta: float) -> void:
 
 
 func publish(room) -> void:
+	# The server accepts motion only after GO. Keep the first pose unsent until then.
+	if room.phase != "playing":
+		return
 	var changes := []
 	for piece in game.stackable_objects:
 		var pose: Transform3D = piece.global_transform

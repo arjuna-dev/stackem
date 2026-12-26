@@ -28,6 +28,7 @@ var history_complete := true
 var challenge_pieces := []
 var challenge_height := 0
 var variant := 0
+var legacy_rules := false
 var auto_lock := false
 var spawn_floor := 0.0
 var count := 0

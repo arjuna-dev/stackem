@@ -300,7 +300,7 @@ func controls(version: int) -> void:
 		await process_frame
 	var name_label: Label = board.get_node("GameHUD/InfinitePieceName")
 	check(name_label.visible and name_label.text == board.current_asset.trim_prefix("native:"), "Restart catalog name")
-	check(app.arena.config.get_value("infinite_rules2_v%d" % version,"last_height_cm")==6800,"Restart peak")
+	check(app.arena.config.get_value(preload("res://game_modes.gd").board_scope("high_rise" if version == 1 else "stack_forge"),"last_height_cm")==6800,"Restart peak")
 	board._fail_local_game("test")
 	key(KEY_P)
 	check(not paused,"P after loss")

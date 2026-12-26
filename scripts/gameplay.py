@@ -27,6 +27,11 @@ ROOM_MARKERS = (
     "PASS Godot survival with 4 clients",
     "PASS Godot survival with 3 clients",
     "PASS Godot coop with 2 clients",
+    "PASS Godot coop with 3 clients",
+    "PASS Godot coop with 4 clients",
+    "PASS Godot coop_high_rise with 2 clients",
+    "PASS Godot coop_high_rise with 3 clients",
+    "PASS Godot coop_high_rise with 4 clients",
     "Room scenarios passed",
 )
 

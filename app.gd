@@ -250,7 +250,6 @@ func _replace_game(
 	add_child(game)
 	if mode == "infinite":
 		game.challenge_friend_requested.connect(contacts.open_contacts)
-		game.undo_requested.connect(_undo_infinite.bind(game))
 		game.recreate_requested.connect(_recreate_drop)
 		game.run.settings = infinite_menu.generation.duplicate(true)
 		game.run.variant = infinite_menu.variant
@@ -304,38 +303,6 @@ func _replace_game(
 	return game
 
 
-func _undo_infinite(game) -> void:
-	if get_node_or_null("Main") != game or game.run.variant != 2 or not game.undo_ready or game.undo_left <= 0:
-		return
-	var slot: String = game.undo_slot
-	var saved := preload("res://scripts/infinite_save.gd").read(slot)
-	if saved.is_empty():
-		return
-	var undos: int = game.undo_left - 1
-	var swaps: int = game.swaps_left
-	var locks: int = game.lock_left
-	var glue: int = game.glue_left
-	var piece_mark: int = game.reward_piece_mark
-	var height_mark: int = game.reward_height_mark
-	var variant: int = game.run.variant
-	var practice: bool = game.practice_run
-	var root: String = game.diagnostic_root
-	var replacement = _replace_game(false, "infinite")
-	replacement.run.variant = variant
-	replacement.undo_slot = slot
-	replacement.practice_run = practice
-	replacement.diagnostic_root = root
-	if not preload("res://scripts/infinite_save.gd").consume(replacement, slot):
-		push_error("Could not restore undo checkpoint")
-	replacement.undo_left = undos
-	replacement.swaps_left = swaps
-	replacement.lock_left = locks
-	replacement.glue_left = glue
-	replacement.glue_armed = false
-	replacement.reward_piece_mark = maxi(piece_mark, replacement.reward_piece_mark)
-	replacement.reward_height_mark = maxi(height_mark, replacement.reward_height_mark)
-
-
 func _recreate_drop(path: String) -> void:
 	var Save = preload("res://scripts/infinite_save.gd")
 	var data := Save.read(path)
@@ -360,7 +327,6 @@ func _recreate_drop(path: String) -> void:
 	var game = _replace_game(false, GameModes.INFINITE)
 	game.practice_run = true
 	game.diagnostic_root = path.get_base_dir().get_base_dir()
-	game.undo_slot = path.get_base_dir().path_join("practice-undo.run")
 	if not Save.consume(game, temp):
 		push_error("Could not restore the practice checkpoint")
 		return
@@ -369,7 +335,12 @@ func _recreate_drop(path: String) -> void:
 
 
 func _infinite_scope(game) -> String:
-	return "infinite_rules2_v%d%s" % [game.run.variant, "_auto" if game.run.auto_lock else ""]
+	var scope: String
+	if game.run.legacy_rules or game.run.variant == 0:
+		scope = GameModes.legacy_rules(game.run.variant).mode_id
+	else:
+		scope = GameModes.board_scope(GameModes.run_rules(game.run.variant).mode_id)
+	return scope + ("_auto" if game.run.auto_lock else "")
 
 
 func _record_infinite_result(game) -> void:
@@ -381,7 +352,7 @@ func _record_infinite_result(game) -> void:
 	if game.run.history_complete:
 		code = preload("res://scripts/friend_challenge.gd").encode(game.run.piece_history, game.best_height, game.run.variant, game.run.auto_lock)
 	var details := {"pieces":game.run.count, "elapsed_ms":Time.get_ticks_msec() - game.run_started_msec,
-		"powers":{"swap":3-game.swaps_left, "undo":3-game.undo_left, "lock":1-game.lock_left, "glue":1-game.glue_left},
+		"powers":{"lock":1-game.lock_left, "glue":1-game.glue_left},
 		"code":code}
 	arena.record_result(scope, game.run.count, game.best_height, details)
 	var leaderboard = $LeaderboardPanel.client

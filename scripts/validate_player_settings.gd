@@ -88,7 +88,7 @@ func run():
 	check(not paused and app.menu.visible, "Settings back")
 	for version in [1,2]:
 		app.infinite_menu.variant = version
-		app.arena.config.set_value("infinite_rules2_v%d" % version, "best_height_cm", 2200)
+		app.arena.config.set_value(preload("res://game_modes.gd").board_scope("high_rise" if version == 1 else "stack_forge"), "best_height_cm", 2200)
 		app.menu.gizmo.set_pressed_no_signal(version == 1)
 		app._start_local_game()
 		if version == 1:

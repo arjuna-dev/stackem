@@ -71,6 +71,9 @@ func check_slide(coop: bool) -> void:
 	for friction in [0.05, 0.9]:
 		var game = fixture(coop,1,"native:Octagonal slab")
 		var ramp = game.stackable_objects[0]
+		# Solo advances after contact. Keep this test rig anchored through
+		# the same turn transition that normally wakes the tower.
+		game.anchored_count = 1
 		ramp.freeze = true
 		var slope := Basis(Vector3.BACK,deg_to_rad(16))
 		ramp.global_transform = Transform3D(slope,Vector3(0,2,0))
@@ -84,6 +87,7 @@ func check_slide(coop: bool) -> void:
 		piece.commit_drop()
 		for frame in 110:
 			await physics_frame
+		check(ramp.freeze and ramp.global_transform.is_equal_approx(Transform3D(slope,Vector3(0,2,0))), "Incline moved during the friction measurement")
 		distances.append(start.x - piece.position.x)
 		game.queue_free()
 		await process_frame
