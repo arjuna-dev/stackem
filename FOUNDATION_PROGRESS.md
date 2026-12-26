@@ -22,3 +22,8 @@ Next: complete capability wiring, canonical draws and persistence. Multiplayer t
 - [ ] F: compatibility, historical reads, OAuth, native/browser exports and isolated backend rollout review.
 - [ ] G: rendered input journeys in eight modes, 2–4 clients, full validation and manual handoff. No deployment.
 No delegation tools. Preserve untracked glue UID. Use scripts/dev_console.py as present in checkout.
+
+### Shared draw and persistence progress
+- Nakama generates room previews, carries recipes across settlement and lock. Client validates IDs and shapes and rebuilds from packets. Shared spawn offset stays zero for baseline handoff. Next compare server generation against solo custom ranges and add Forge offsets once placement fixtures are isolated.
+- Offline 114 passed. Isolated protocol, rendered rooms and 13 coop handoffs passed including preview identity. See .console/gameplay/stackemteste8ba7e72320a. These fixtures supplement normal input journeys.
+- Legacy rules2 saves and challenge tags added. Future challenge rejection reproduced first, then offline checks passed. New competitive scopes and legacy routing still pending. No production rollout.

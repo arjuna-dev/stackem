@@ -167,11 +167,67 @@ local function draw(s,first)
   end
 end
 
+-- Generate once on the server. Preserve the actual preview through handoff.
+local stretchable = {["Beam"]=true,["Brick"]=true,["Bridge"]=true,["Cradle"]=true,["Cube"]=true,["Elbow beam"]=true,["Fork"]=true,["H frame"]=true,["Hexagonal slab"]=true,["Inverted pedestal"]=true,["Long girder"]=true,["Octagonal slab"]=true,["Offset deck"]=true,["Pedestal"]=true,["Rectangular slab"]=true,["Round platform"]=true,["Saddle"]=true,["Shim"]=true,["Split terrace"]=true,["Spool"]=true,["Steps"]=true,["Wide platform"]=true,["Y junction"]=true,["arch"]=true,["arrow prism"]=true,["chevron prism"]=true,["hexagrammic prism"]=true,["hook piece"]=true,["jack"]=true,["l prism"]=true,["lightning prism"]=true,["ramp block"]=true,["serpentine block"]=true,["star prism"]=true,["t prism"]=true,["table piece"]=true,["tripod"]=true,["u prism"]=true,["v prism"]=true,["wedge block"]=true}
+local decks = {["Rectangular slab"]=true,["Hexagonal slab"]=true,["Octagonal slab"]=true,["Cube"]=true,["Brick"]=true,["Beam"]=true,["Long girder"]=true,["Wide platform"]=true,["Round platform"]=true,["Shim"]=true,["Bridge"]=true,["arch"]=true,["table piece"]=true,["tripod"]=true,["Offset deck"]=true,["Split terrace"]=true,["Steps"]=true,["Pedestal"]=true,["Spool"]=true,["Fork"]=true,["H frame"]=true,["Y junction"]=true,["Elbow beam"]=true}
+local defaults = {sizes={{10,.2,.35},{25,.4,.7},{35,.8,1.2},{20,1.3,1.8},{10,2,3}},
+  angles={{35,0,0},{30,1,8},{20,8,18},{10,18,30},{5,30,45}},stretch=.35}
+
+local function recipe(s,asset,id,prior)
+  local g = s.generation or defaults
+  local name = asset:sub(8)
+  local seed = (s.seed + id*104729) % 2147483646 + 1
+  local function random()
+    seed = seed*48271 % 2147483647
+    return seed/2147483647
+  end
+  local function choose(rows,first,last)
+    local total=0
+    for i=first,last do total=total+rows[i][1] end
+    if total==0 then return first end
+    local ticket=random()*total
+    for i=first,last do
+      ticket=ticket-rows[i][1]
+      if ticket<0 then return i end
+    end
+    return last
+  end
+  local function sample(row) return row[2]+random()*(row[3]-row[2]) end
+  local small=false
+  for _,item in ipairs(groups["Space takers"]) do if item==name then small=true break end end
+  local last = small and 2 or 5
+  if not small and prior and prior<=1 then
+    local sum=0
+    for i=1,4 do sum=sum+g.sizes[i][1] end
+    if sum>0 then last=4 end
+  end
+  local band=choose(g.sizes,id==1 and 3 or 1,last)
+  local size=sample(g.sizes[band])
+  if small then size=math.min(size,.7) elseif id==1 then size=math.max(size,.8) end
+  local scale={size,size,size}
+  if stretchable[name] or name:lower():find("cross prism") or name:lower():find("plus prism") then
+    for i=1,3 do scale[i]=size*(1+(2*random()-1)*g.stretch) end
+    if name=="Round platform" or name=="Spool" then scale[3]=scale[1] end
+    if name=="Shim" then scale[2]=math.max(.25,scale[2]) end
+  end
+  local angle=0
+  if decks[name] then angle=sample(g.angles[choose(g.angles,1,5)])*(random()<.5 and -1 or 1) end
+  local u,a,b=random(),random()*2*math.pi,random()*2*math.pi
+  local x,y=math.sqrt(1-u)*math.sin(a),math.sqrt(1-u)*math.cos(a)
+  local z,w=math.sqrt(u)*math.sin(b),math.sqrt(u)*math.cos(b)
+  local basis={{1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y)},
+               {2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x)},
+               {2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)}}
+  return {id=id,shape=name,band=band-1,size=size,scale=scale,angle=angle,basis=basis,offset={0,0,0}}
+end
+
 local function next_piece(s)
   if s.mode~="coop" then
     s.order={"native:"..catalog[math.random(#catalog)]}
   elseif s.draw_count~=s.count then
     s.order={s.order[2] or draw(s,true),draw(s,false)}
+    local active = s.recipes and s.recipes[2] or recipe(s,s.order[1],1)
+    s.recipes={active,recipe(s,s.order[2],s.count+2,active.band)}
     s.draw_count=s.count
   end
 end
@@ -194,7 +250,7 @@ local function update(s,d,msg)
   msg.best, msg.result, msg.pending = s.best, s.result, s.pending
   if s.collapse then msg.collapse = true end
   msg.settled_count, msg.origin_y, msg.elite_at = s.count, s.origin, s.elite
-  if s.mode=="coop" and msg.order then msg.seed,msg.generation=s.seed,s.generation end
+  if s.mode=="coop" and msg.order then msg.seed,msg.generation,msg.recipes=s.seed,s.generation,s.recipes end
   msg.countdown = s.countdown
   if s.mode == "coop" then
     msg.powers = {lock_left=s.lock_left, glue_left=s.glue_left, glue_armed=s.glue_armed}
@@ -550,7 +606,7 @@ local function shared(s,d,p,index,m)
         for i, source in ipairs(s.tower) do
           local value = pose(m.poses[i])
           if not value then return end
-          locked[i] = {piece=source.piece,pose=value,band=source.band,
+          locked[i] = {piece=source.piece,recipe=source.recipe,pose=value,band=source.band,
             previous_band=source.previous_band,power_locked=true}
         end
         s.tower = locked
@@ -580,13 +636,13 @@ local function shared(s,d,p,index,m)
     if not value then return end
     if i == expected then
       local previous = s.tower[#s.tower]
-      tower[i] = {pose=value,piece=s.order[1],band=integer(m.band,4) and m.band or nil,
+      tower[i] = {pose=value,piece=s.order[1],recipe=s.recipes[1],band=s.recipes[1].band,
         previous_band=previous and previous.band or -1,power_locked=s.active_glue or false}
     else
       local source = s.tower[i+offset]
       if not source then return end
       local previous = s.tower[i+offset-1]
-      tower[i] = {pose=value,piece=source.piece,band=source.band,
+      tower[i] = {pose=value,piece=source.piece,recipe=source.recipe,band=source.band,
         previous_band=previous and previous.band or -1,power_locked=source.power_locked or false}
     end
   end

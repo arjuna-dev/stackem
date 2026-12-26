@@ -1430,6 +1430,8 @@ func _prepare_current_asset(screen_next := false) -> void:
 		if run.variant or (infinite_together and not run.current.is_empty()):
 			if run.variant:
 				spawn.origin += Solo.offset(run.rng)
+			elif run.current.has("offset"):
+				spawn.origin += run.current.offset
 			run.spawn_floor = height / 100.0 - run.origin_y
 			spawn.origin.y = run.spawn_floor + _drop_gap() - current_stackable.bottom_offset(spawn.basis)
 			var intrusion := KinematicCollision3D.new()
@@ -2014,7 +2016,8 @@ func begin_shared(tower: Array, next_piece: String, active: bool, controller, co
 		var placed = create_stackable_object(false)
 		if coop and not run.current.is_empty():
 			var previous_band := int(body.get("previous_band",-1))
-			placed.set_downloaded_model(Draw.Parts.build(Draw.shared(body.piece,run.match_seed,draw_index,run.settings,previous_band)))
+			var spec: Dictionary = body.spec if body.has("spec") else Draw.shared(body.piece,run.match_seed,draw_index,run.settings,previous_band)
+			placed.set_downloaded_model(Draw.Parts.build(spec))
 			draw_index += 1
 		else:
 			placed.set_downloaded_model(_native_model())

@@ -469,9 +469,21 @@ func _state(data: Dictionary) -> void:
 				game.run.settings = data.get("generation",game.Draw.OPTIONS).duplicate(true)
 				game.run.match_seed = int(data.seed)
 				var index := int(data.settled_count)
-				var previous_band := int(tower_entries.back().get("band",-1)) if not tower_entries.is_empty() else -1
-				game.run.current = game.Draw.shared(order[0],game.run.match_seed,index,game.run.settings,previous_band)
-				game.run.upcoming = game.Draw.shared(order[1],game.run.match_seed,index+1,game.run.settings,game.Draw.band_of(game.run.current,game.run.settings))
+				var draws: Array = data.recipes if data.get("recipes") is Array else []
+				if draws.size() != 2:
+					leave()
+					return
+				for i in tower_entries.size():
+					var entry = tower_entries[i]
+					entry.spec = game.Draw.from_wire(entry.get("recipe"),index-tower_entries.size()+i+1)
+					if entry.spec.is_empty() or entry.piece != "native:" + entry.spec.shape:
+						leave()
+						return
+				game.run.current = game.Draw.from_wire(draws[0],index+1)
+				game.run.upcoming = game.Draw.from_wire(draws[1],index+2)
+				if game.run.current.is_empty() or game.run.upcoming.is_empty() or order[0] != "native:" + game.run.current.shape or order[1] != "native:" + game.run.upcoming.shape:
+					leave()
+					return
 			game.begin_shared(tower_entries, order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
 			preview_pose = Transform3D.IDENTITY
 			preview_elapsed = 1

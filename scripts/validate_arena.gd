@@ -152,6 +152,9 @@ func run() -> void:
 			a.start_button.pressed.emit()
 		await wait_until(func():return a.phase=="playing" and b.phase=="playing","Start failed")
 		var upcoming = a.game.run.upcoming
+		if mode == 0:
+			assert(upcoming.get("id") == 2, "Missing canonical preview ID")
+			assert(upcoming == b.game.run.upcoming)
 		if mode in [0,3]:
 			if mode == 0:
 				a.game.get_node("GameHUD/PhysicsPanel/Controls/Friction").value = 0.65
@@ -166,6 +169,7 @@ func run() -> void:
 			if mode == 0:
 				for client in [a,b]:
 					assert(is_equal_approx(client.game.stackable_objects[0].physics_material_override.friction,0.65))
+				assert(upcoming == b.game.run.current)
 				await capture(b,"coop-opening.png")
 				for index in range(1, 13):
 					var actor = a if a.game.local_turn else b
