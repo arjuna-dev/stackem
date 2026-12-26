@@ -1,6 +1,7 @@
 extends Node
 
 signal changed
+signal guest_session_available(url: String, device: String, token: String)
 const STARTERS := ["orange","blue","green","purple","gold","default"]
 const CATEGORY_ITEMS := {
 	"avatar": ["orange", "blue", "green", "purple", "gold", "crimson_dodecahedron", "cyber_black_icosahedron"],
@@ -72,8 +73,8 @@ func ensure_connected() -> Dictionary:
 	_busy = false
 	if _token.is_empty():
 		return {"ok":false,"error":"Unable to connect to your guest account."}
+	guest_session_available.emit(_url, _device, _token)
 	return await refresh()
-
 
 
 func get_equipped(category: String) -> String:

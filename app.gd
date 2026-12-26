@@ -17,6 +17,7 @@ var campaign_level = 0
 var completed_campaign_levels := {}
 var current_piece_order: Array = []
 var account_signed_in := false
+var guest_active := false
 
 
 var infinite_menu = preload("res://frontend/menu/infinite_menu.gd").new()
@@ -85,6 +86,8 @@ func _ready() -> void:
 	if inventory:
 		if is_instance_valid(arena.transport):
 			arena.transport.guest_authenticated.connect(inventory.restore_guest)
+			arena.transport.guest_authenticated.connect(_restore_guest_contacts)
+		inventory.guest_session_available.connect(_restore_guest_contacts)
 		inventory.changed.connect(func():
 			var choice: String = inventory.get_equipped("avatar")
 			if choice != arena.avatar:
@@ -136,6 +139,7 @@ func _launch_party() -> void:
 func _enter_game(mode: String) -> void:
 	if not is_instance_valid(login):
 		return
+	guest_active = mode == "guest"
 	if mode == "authenticated":
 		arena.transport.account_token = login.auth.session.token
 		arena.transport.account_url = login.auth.server_url
@@ -146,7 +150,9 @@ func _enter_game(mode: String) -> void:
 	elif is_instance_valid(arena.transport):
 		var guest_avatar := str(arena.config.get_value("user", "avatar", "orange"))
 		guest_avatar = preload("res://frontend/multiplayer/avatar_art.gd").normalize(guest_avatar)
-		get_node("/root/Cosmetics").guest(arena._url(), arena.transport.device_id, guest_avatar)
+		var inventory = get_node("/root/Cosmetics")
+		inventory.guest(arena._url(), arena.transport.device_id, guest_avatar)
+		inventory.ensure_connected.call_deferred()
 	account_signed_in = mode == "authenticated"
 	menu.set_account(login.auth.account_identity() if account_signed_in else "", account_signed_in)
 	arena.set_player_name(login.auth.account_identity() if account_signed_in else "Guest")
@@ -161,6 +167,13 @@ func _enter_game(mode: String) -> void:
 	_sync_leaderboard()
 
 
+func _restore_guest_contacts(url: String, device: String, token: String) -> void:
+	if not guest_active or url != arena._url() or device != arena.transport.device_id or token == contacts.token:
+		return
+	contacts.configure(url, token)
+	contacts.refresh_invites()
+
+
 func _load_account_profile(google_name: String) -> void:
 	var current_token: String = contacts.token
 	if not google_name.is_empty():
@@ -170,11 +183,12 @@ func _load_account_profile(google_name: String) -> void:
 
 
 func _account_action() -> void:
+	guest_active = false
 	if account_signed_in:
 		login.auth.clear_session()
-		arena.transport.reset()
-		arena.transport.account_token = ""
-		arena.transport.account_url = ""
+	arena.transport.reset()
+	arena.transport.account_token = ""
+	arena.transport.account_url = ""
 	contacts.configure("", "")
 	get_node("/root/Cosmetics").configure("","")
 	contacts.close()

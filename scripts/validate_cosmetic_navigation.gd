@@ -33,7 +33,7 @@ class Inventory extends Node:
 
 
 func _initialize():
-	create_timer(22).timeout.connect(func(): quit(1))
+	create_timer(22 if DisplayServer.get_name() == "headless" else 120).timeout.connect(func(): quit(1))
 	run.call_deferred()
 
 
@@ -55,12 +55,13 @@ func tap(control: Control):
 
 
 func capture(label: String):
-	if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
+	var folder := OS.get_environment("STACKEM_CAPTURE")
+	if not folder.is_empty() and DisplayServer.get_name() != "headless":
 		for frame in 4:
 			await process_frame
 		await RenderingServer.frame_post_draw
 		var image = root.get_texture().get_image()
-		assert(image.save_png("res://.foundation-checkpoints/" + label + ".png") == OK)
+		assert(image.save_png(folder.path_join("collection_" + label + ".png")) == OK)
 
 
 func key_press(code: Key):
@@ -77,13 +78,27 @@ func run():
 	var app = load("res://app.tscn").instantiate()
 	app.get_node("AudioManager").lobby_music_path = ""
 	root.add_child(app)
+	if DisplayServer.get_name() != "headless":
+		var dimensions := OS.get_cmdline_user_args()
+		assert(dimensions.size() == 2, "Pass the rendered viewport width and height")
+		var viewport_size := Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
+		root.mode = Window.MODE_WINDOWED
+		root.size = viewport_size
+		await process_frame
+		assert(root.size == viewport_size)
 	await process_frame
 	var arena = app.arena
+	app._enter_game("guest")
+	arena.transport.guest_authenticated.emit(arena._url(), "wrong-device", "ignored-test-token")
+	assert(app.contacts.token.is_empty(), "Ignore sessions from another guest device")
+	arena.transport.guest_authenticated.emit(arena._url(), arena.transport.device_id, "isolated-guest-token")
+	assert(app.contacts.token == "isolated-guest-token", "Guest sessions must also activate the invitation inbox")
+	app.contacts.configure("", "")
 	arena.transport.set_process(false)
 	arena.transport = Transport.new()
 	arena.add_child(arena.transport)
-	app._enter_game("guest")
 	var menu = app.menu
+	assert(preload("res://frontend/menu/stackem_theme.gd").ORANGE == Color("FF7840"), "Use the approved Ember Orange UI accent")
 	menu.set_account("Alex", true)
 	await process_frame
 	var locker = menu.find_child("Locker", true, false)
@@ -164,6 +179,21 @@ func run():
 	await tap(outside)
 	assert(not screen.visible, "Outside click must dismiss the Locker")
 	outside.queue_free()
+
+	var avatar_ids := ["crimson_dodecahedron", "cyber_black_icosahedron"]
+	inventory.owned.append_array(avatar_ids)
+	await tap(locker)
+	for avatar_id in avatar_ids:
+		for card in screen.cards.get_children():
+			if card.get_meta("id") == avatar_id:
+				await tap(card)
+				break
+		assert(screen.selected == avatar_id)
+		var body: MeshInstance3D = screen.preview.pivot.find_child("DeveloperAvatarBody", true, false)
+		assert(body != null, "Developer avatars need the approved animated 3D geometry")
+		assert(body.mesh.get_faces().size() == (108 if avatar_id == avatar_ids[0] else 60))
+		await capture(avatar_id)
+	await key_press(KEY_ESCAPE)
 	await tap(menu.main_content.get_node("Multiplayer"))
 	assert(arena.panel.is_visible_in_tree() and arena.transport.sent.size() == 1)
 	arena.collection.inventory = inventory

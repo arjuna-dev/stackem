@@ -2,7 +2,8 @@ extends Control
 
 # The profile, party and picker share the same character artwork.
 const PALETTE = preload("res://frontend/menu/stackem_theme.gd")
-const PREMIUM_IDS := ["crimson_dodecahedron","cyber_black_icosahedron"]
+const Developer = preload("res://frontend/menu/developer_portrait.gd")
+const PREMIUM_IDS := [Developer.CRIMSON, Developer.CYBER]
 const PREMIUM_TITLES := ["Crimson Dodecahedron","Cyber Black Icosahedron"]
 const IDS := ["orange","blue","green","purple","gold"]
 const TITLES := ["Orange cube","Blue cylinder","Red Sphere","Purple pyramid","Golden hexagon"]
@@ -10,9 +11,12 @@ const COLORS := {"orange":"ff7337","blue":"4ab2ff","green":"ec4851","purple":"b5
 const FACE := Color("142127")
 const SHINE := Color("fff3d5")
 
+var developer_geometry := {}
+var victory_started := -10.0
 var avatar := "orange":
 	set(value):
 		avatar = value
+		developer_geometry = Developer.geometry(value) if value in PREMIUM_IDS else {}
 		queue_redraw()
 var index := 0
 var hovered := false:
@@ -28,6 +32,16 @@ static func normalize(value: String) -> String:
 		"mint": return "green"
 		"pink": return "purple"
 	return value if value in IDS or value in PREMIUM_IDS else "orange"
+
+
+static func accent(value: String) -> Color:
+	if value in PREMIUM_IDS:
+		return Developer.STYLES[value][3]
+	return Color(COLORS.get(value, "ff7337"))
+
+
+func celebrate() -> void:
+	victory_started = idle
 
 
 func _ready():
@@ -83,8 +97,10 @@ func _draw():
 	var base := Vector2(size.x/2,size.y*0.80)
 	var wave := sin(idle*2.3 + index*0.7)
 	var tone := Color(COLORS.get(avatar,"9baca6"))
+	if not developer_geometry.is_empty():
+		tone = Developer.STYLES[avatar][0]
 	draw_set_transform(base,0,Vector2.ONE*k)
-	_platform(tone)
+	_platform(accent(avatar) if avatar in PREMIUM_IDS else tone)
 	if avatar.is_empty():
 		var accent := PALETTE.ORANGE_HOVER if hovered or get_parent().has_focus() else PALETTE.PAPER_MUTED
 		var box := Rect2(-82,-203,164,166)
@@ -105,9 +121,11 @@ func _draw():
 		_oval(foot,22,15,tone)
 		_oval(foot+Vector2(-5,-4),10,4,light)
 	_stroke(Vector2(-38,-57),Vector2(38,-57),dark,34)
-	draw_set_transform(base + Vector2(0,wave*3)*k,0,Vector2.ONE*k)
+	var celebrating := clampf((idle - victory_started) / 0.85, 0.0, 1.0)
+	var bounce := sin(celebrating * PI) * 19.0
+	draw_set_transform(base + Vector2(0, wave * 3 - bounce) * k, 0, Vector2.ONE * k)
 	for hand in [-1,1]:
-		var up: bool = hand==1 and avatar in ["orange","green","gold"]
+		var up: bool = hand==1 and (avatar in ["orange","green","gold"] or avatar in PREMIUM_IDS)
 		var elbow := Vector2(93*hand,-68)
 		var wrist := Vector2(112*hand,-113+wave*7 if up else -55.0)
 		_stroke(Vector2(52*hand,-95),elbow,FACE,14)
@@ -115,6 +133,9 @@ func _draw():
 		draw_circle(wrist,17,dark,true,-1,true)
 		draw_circle(wrist+Vector2(-1,-3),16,tone,true,-1,true)
 		draw_circle(wrist+Vector2(-6,-8),4,light,true,-1,true)
+	if not developer_geometry.is_empty():
+		_draw_developer(wave)
+		return
 	match avatar:
 		"orange":
 			draw_rect(Rect2(-82,-197,149,137),tone)
@@ -125,7 +146,7 @@ func _draw():
 			draw_arc(Vector2(-7,-118),24,0.23,PI-0.23,24,FACE,7,true)
 		"blue":
 			_stroke(Vector2(0,-196),Vector2(0,-237),dark,6)
-			draw_circle(Vector2(0,-239),12,PALETTE.ORANGE,true,-1,true)
+			draw_circle(Vector2(0,-239),12,Color("ee5a2f"),true,-1,true)
 			_oval(Vector2(0,-83),82,25,tone)
 			draw_rect(Rect2(-82,-194,164,112),tone)
 			draw_rect(Rect2(55,-191,27,108),dark)
@@ -164,3 +185,28 @@ func _draw():
 				draw_colored_polygon(star,FACE)
 			_oval(Vector2(0,-108),24,13,FACE)
 			_stroke(Vector2(-12,-114),Vector2(12,-114),SHINE,5)
+
+
+func _draw_developer(wave: float) -> void:
+	var style: Array = Developer.STYLES[avatar]
+	var rotation := Basis.from_euler(Vector3(0.15, 0.27 + wave * 0.20, -0.08))
+	var center := Vector2(0, -139)
+	var points := PackedVector3Array()
+	for vertex in developer_geometry.vertices:
+		points.append(rotation * vertex * 68.0)
+	for face in developer_geometry.faces:
+		var normal := (points[face[1]] - points[face[0]]).cross(points[face[2]] - points[face[0]]).normalized()
+		if normal.z <= 0.0:
+			continue
+		var polygon := PackedVector2Array()
+		for index in face:
+			var point := points[index]
+			polygon.append(center + Vector2(point.x, -point.y))
+		var light := maxf(0.0, normal.dot(Vector3(-0.5, 0.7, 0.51)))
+		draw_colored_polygon(polygon, style[0].lerp(style[1], light))
+		polygon.append(polygon[0])
+		draw_polyline(polygon, style[2], 2.5, true)
+	for stroke in Developer.coding_strokes(avatar, idle):
+		for index in range(1, stroke.size()):
+			_stroke(center + stroke[index - 1], center + stroke[index], Developer.TEAL, 5.0)
+	draw_arc(center + Vector2(0, 20), 19, 0.25, PI - 0.25, 20, Color("#D4E4DF"), 4.0, true)

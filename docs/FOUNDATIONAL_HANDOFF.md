@@ -71,3 +71,25 @@ attachment. No production credentials or IDs are required for isolated work.
 - Continue with separate backend, visual and multiplayer ownership. Review
   client catalog and avatar behavior centrally. Register focused validators,
   run isolated integration and exports, and capture rendered evidence.
+
+### Implementation checkpoint
+
+- Client work adds a guarded guest session bridge into invitations, exact
+  Ember Orange navigation, shared gameplay materials in the collection
+  preview, and animated regular Developer polyhedra. The focused validator
+  selects both Developer avatars and checks their triangulated mesh sizes
+  of 108 and 60 vertices. The 1280×720 macOS pass exercised collection
+  navigation with mouse and keyboard. Screenshots are under
+  `.console/collection-1280/`.
+- The backend specialist reported passing isolated Nakama 3.39.0 and
+  3.43.1 checks for atomic redemption, concurrency, account restrictions,
+  expired and disabled codes, rate limits, and persisted equipment.
+- The network specialist passed isolated server tests for repeated
+  restarts of two, three and four player private and public groups in all
+  five modes. Rendered rematch and invite validation are in progress.
+- The visual specialist passed the headless tower validator and the
+  rendered macOS input check for both themes and locked finishes.
+  Collapse replay material restoration is in progress.
+- The restricted Web export succeeded locally. Browser input checks and
+  final integrated regression remain open. Follow the
+  [production runbook](FOUNDATIONAL_DEPLOYMENT.md) for authorized rollout.

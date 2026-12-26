@@ -3,25 +3,30 @@ extends Node3D
 # Model in the same units as AvatarArt so the face, limbs and pedestal
 # retain their original sizes and placement when viewed from the front.
 const Art = preload("res://frontend/multiplayer/avatar_art.gd")
+const Developer = preload("res://frontend/menu/developer_portrait.gd")
 var tone: Color
+var developer_id := ""
+var coding_cursor: Node3D
 var head := Node3D.new()
 var waving_hand: Node3D
 var time := 0.0
 
 
 func build(id: String):
-	tone = Color(Art.COLORS[id])
+	var premium := id in Art.PREMIUM_IDS
+	tone = Developer.STYLES[id][0] if premium else Color(Art.COLORS[id])
+	var glow := Art.accent(id)
 	scale = Vector3.ONE * 0.02
 	position.y = -2.35
 	add_child(head)
 	head.position.y = 136
 	_disc(self, 123, 16, -16, Color("18252c"))
-	_disc(self, 121, 4, -6, tone)
+	_disc(self, 121, 4, -6, glow)
 	_disc(self, 117, 5, -5, Color("1b2831"))
 	for side in [-1,1]:
 		_line(self,Vector3(side*34,0,0),Vector3(side*28,55,0),9,Art.FACE)
 		_sphere(self,Vector3(side*35,13,10),Vector3(23,16,27),tone)
-		var raised: bool = side == 1 and id in ["orange","green","gold"]
+		var raised: bool = side == 1 and (id in ["orange","green","gold"] or premium)
 		var elbow := Vector3(side*92,68,0)
 		_line(self, Vector3(side*48,95,0), elbow, 12, Art.FACE)
 		var arm := Node3D.new()
@@ -32,6 +37,9 @@ func build(id: String):
 		_sphere(arm, hand, Vector3.ONE*17, tone)
 		if raised:
 			waving_hand = arm
+	if premium:
+		_build_developer(id)
+		return
 	match id:
 		"orange":
 			var cube := BoxMesh.new()
@@ -45,7 +53,7 @@ func build(id: String):
 			_disc(head,82,112,0,tone)
 			_disc(head,69,4,56,tone.lightened(0.35))
 			_line(head, Vector3(0,56,0),Vector3(0,101,0),3,tone.darkened(0.35))
-			_sphere(head,Vector3(0,101,0),Vector3.ONE*12,Art.PALETTE.ORANGE)
+			_sphere(head,Vector3(0,101,0),Vector3.ONE*12,Color("ee5a2f"))
 			_sphere(head,Vector3(0,0,68),Vector3(63,23,20),Art.FACE)
 			for x in [-28,28]:
 				_eye(Vector3(x,0,86), Color("8ef9ff"))
@@ -86,6 +94,61 @@ func _process(delta: float):
 	head.position.y = 136 + 3 * sin(time * 2.3)
 	if waving_hand:
 		waving_hand.rotation.z = 0.21 * sin(time * 2.3)
+	if developer_id == Developer.CRIMSON:
+		coding_cursor.visible = fmod(time, 1.35) < 0.95
+	elif developer_id == Developer.CYBER:
+		coding_cursor.position.y = sin(time * 3.0) * 3.0
+
+
+func _build_developer(id: String) -> void:
+	developer_id = id
+	var style: Array = Developer.STYLES[id]
+	var solid := Developer.geometry(id)
+	var body := _part(head, Developer.body_mesh(solid), Vector3.ZERO, tone)
+	body.name = "DeveloperAvatarBody"
+	body.scale = Vector3.ONE * 68.0
+	body.rotation = Vector3(0.14, -0.21, 0.10)
+	var material := body.material_override as StandardMaterial3D
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.metallic = 0.53
+	material.roughness = 0.31
+	material.emission_enabled = true
+	material.emission = style[1]
+	material.emission_energy_multiplier = 0.22
+	var edges := Node3D.new()
+	head.add_child(edges)
+	edges.rotation = body.rotation
+	var drawn := {}
+	for face in solid.faces:
+		for i in face.size():
+			var a: int = face[i]
+			var b: int = face[(i + 1) % face.size()]
+			var edge := Vector2i(mini(a, b), maxi(a, b))
+			if drawn.has(edge):
+				continue
+			drawn[edge] = true
+			var line := _line(edges, solid.vertices[a] * 68.0, solid.vertices[b] * 68.0, 1.5, style[2])
+			if id == Developer.CRIMSON:
+				_glow(line, style[2], 0.75)
+	coding_cursor = Node3D.new()
+	head.add_child(coding_cursor)
+	var strokes := Developer.coding_strokes(id, 0.0)
+	for index in strokes.size():
+		var stroke := strokes[index]
+		var parent := coding_cursor if index == 1 else head
+		for i in range(1, stroke.size()):
+			var a := stroke[i - 1]
+			var b := stroke[i]
+			_glow(_line(parent, Vector3(a.x, -a.y, 87.0), Vector3(b.x, -b.y, 87.0),
+				2.6, Developer.TEAL), Developer.TEAL, 1.0)
+	_smile(Vector3(0, -20, 86), 18, Color("#D4E4DF"))
+
+
+func _glow(node: MeshInstance3D, color: Color, energy: float) -> void:
+	var material := node.material_override as StandardMaterial3D
+	material.emission_enabled = true
+	material.emission = color
+	material.emission_energy_multiplier = energy
 
 
 func _part(parent: Node3D, mesh: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
@@ -117,7 +180,7 @@ func _disc(parent: Node3D, radius: float, height: float, y: float, color: Color)
 	return _part(parent,mesh,Vector3(0,y,0),color)
 
 
-func _line(parent: Node3D, a: Vector3, b: Vector3, radius: float, color: Color):
+func _line(parent: Node3D, a: Vector3, b: Vector3, radius: float, color: Color) -> MeshInstance3D:
 	var mesh := CapsuleMesh.new()
 	mesh.radius = radius
 	mesh.height = a.distance_to(b)+radius*2
@@ -125,6 +188,7 @@ func _line(parent: Node3D, a: Vector3, b: Vector3, radius: float, color: Color):
 	mesh.rings = 4
 	var node := _part(parent,mesh,(a+b)*0.5,color)
 	node.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
+	return node
 
 
 func _eye(position3d: Vector3, color := Art.FACE):
@@ -132,10 +196,10 @@ func _eye(position3d: Vector3, color := Art.FACE):
 	_sphere(head,position3d+Vector3(-2,4,4),Vector3.ONE*3,Color.WHITE)
 
 
-func _smile(center: Vector3, radius: float):
+func _smile(center: Vector3, radius: float, color := Art.FACE):
 	var last := center + Vector3(radius,0,0)
 	for i in range(1,13):
 		var angle := i*PI/12
 		var point := center + Vector3(cos(angle),-sin(angle),0)*radius
-		_line(head,last,point,3.5,Art.FACE)
+		_line(head,last,point,3.5,color)
 		last = point

@@ -649,6 +649,11 @@ static func _icosahedron_data() -> Dictionary:
 
 
 static func _build_dodecahedron() -> ArrayMesh:
+	var data := _dodecahedron_data()
+	return _mesh_from_faces(data.vertices, data.faces)
+
+
+static func _dodecahedron_data() -> Dictionary:
 	var source = _icosahedron_data()
 	var source_vertices: Array[Vector3] = source.vertices
 	var source_faces: Array[PackedInt32Array] = source.faces
@@ -686,7 +691,7 @@ static func _build_dodecahedron() -> ArrayMesh:
 		if (b - a).cross(c - a).dot(normal) < 0.0:
 			face.reverse()
 		faces.append(face)
-	return _mesh_from_faces(vertices, faces)
+	return {"vertices": vertices, "faces": faces}
 
 
 static func _build_tetrahedron() -> ArrayMesh:

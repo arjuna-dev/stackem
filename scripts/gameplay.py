@@ -32,6 +32,7 @@ ROOM_MARKERS = (
     "PASS Godot coop_high_rise with 2 clients",
     "PASS Godot coop_high_rise with 3 clients",
     "PASS Godot coop_high_rise with 4 clients",
+    "PASS mixed client cosmetics preserve physics and synchronization",
     "Room scenarios passed",
 )
 
@@ -110,9 +111,12 @@ def run_full(*, clocks=False):
                 row["detail"] = type(exc).__name__
                 return False
 
-        def game(label, suite, markers, *args, rendered=False):
-            env["STACKEM_CAPTURE"] = str(folder) if rendered else ""
-            flags = ["--windowed", "--resolution", "960x540", "--audio-driver", "Dummy"] if rendered else ["--headless"]
+        def game(label, suite, markers, *args, rendered=False, resolution="960x540", separate_capture=False):
+            captures = folder / label if separate_capture else folder
+            if rendered:
+                captures.mkdir(exist_ok=True)
+            env["STACKEM_CAPTURE"] = str(captures) if rendered else ""
+            flags = ["--windowed", "--resolution", resolution, "--audio-driver", "Dummy"] if rendered else ["--headless"]
             return check(label, [engine, *flags, "-s", f"scripts/validate_{suite}.gd", *args],
                          markers, project, 360)
 
@@ -152,9 +156,16 @@ def run_full(*, clocks=False):
                     game("rooms", "arena", ROOM_MARKERS, "--", "--rooms", rendered=True)
                     game("save_resume_and_coop", "arena", ["Both solo buttons", "13 alternating", "Cooperative undo restored both boards", "PASS held-piece tower collapse shown to both players", "Arena integration passed"])
                     timers.result()
+            check("cosmetics", [sys.executable, "scripts/test_cosmetics.py"],
+                  ["PASS isolated cosmetics integration"])
             for width, height in [(1280, 720), (1024, 768)]:
                 game(f"solo_{width}x{height}", "rendered_solo", ["Rendered all 12 campaign boards and both solo modes"],
                      "--", str(width), str(height), rendered=True)
+                resolution = f"{width}x{height}"
+                game(f"collection_{resolution}", "cosmetic_navigation", ["Cosmetic navigation passed"],
+                     "--", str(width), str(height), rendered=True, resolution=resolution, separate_capture=True)
+            game("tower_styles", "rendered_tower", ["Rendered tower styles and locked both finishes"],
+                 "--", "--playtesting", rendered=True, resolution="1280x720", separate_capture=True)
             game("campaign_navigation", "campaign_flow", ["Campaign navigation passed"], rendered=True)
             game("replay", "collapse", ["PASS cinematic 2 pieces", "PASS cinematic 32 pieces", "Replay playback passed"], rendered=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

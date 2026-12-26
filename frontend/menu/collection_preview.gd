@@ -2,6 +2,7 @@ extends SubViewportContainer
 
 const Art = preload("res://frontend/multiplayer/avatar_art.gd")
 const Pieces = preload("res://native_piece_factory.gd")
+const Style = preload("res://scripts/tower_style.gd")
 var view := SubViewport.new()
 var pivot := Node3D.new()
 var avatar: Control
@@ -70,7 +71,7 @@ func display(group: String, id: String, active_theme: String, active_blocks: Str
 	pivot.rotation.y = -0.17 if portrait else -0.35
 	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	set_process(true)
-	if portrait and id in Art.IDS:
+	if portrait and (id in Art.IDS or id in Art.PREMIUM_IDS):
 		var model := preload("res://frontend/menu/starter_portrait.gd").new()
 		pivot.add_child(model)
 		model.build(id)
@@ -84,14 +85,19 @@ func display(group: String, id: String, active_theme: String, active_blocks: Str
 		return
 	var cosmic := (id if group == "theme" else active_theme) == "cosmic_obsidian"
 	var spectrum := (id if group == "blocks" else active_blocks) == "obsidian_spectrum"
-	var style = load("res://scripts/tower_style.gd") if ResourceLoader.exists("res://scripts/tower_style.gd") else null
-	if style:
-		environment.environment = style.environment(cosmic)
-		view.transparent_bg = false
-	_plinth(2.95, 0.21, -2.00, Color("252934") if cosmic else Color("303842"))
-	_plinth(2.96, 0.055, -1.94, Color("A78BFA") if cosmic else Color("FF7840"))
-	_plinth(2.90, 0.07, -1.915, Color("252934") if cosmic else Color("303842"))
-	_plinth(2.08, 0.10, -1.84, Color.WHITE)
+	environment.environment = Style.environment(cosmic)
+	view.transparent_bg = false
+	var ground := MeshInstance3D.new()
+	var slab := BoxMesh.new()
+	slab.size = Vector3(4.55, 0.25, 4.55)
+	ground.mesh = slab
+	ground.position.y = -2.05
+	pivot.add_child(ground)
+	Style.ground_visuals(ground, cosmic, Style.platform_rim(cosmic))
+	var pad := Node3D.new()
+	pad.position.y = -1.925
+	pivot.add_child(pad)
+	Style.pad_visuals(pad, Vector3(2.8, 0.08, 2.8))
 	var positions := [Vector3(0,-1.55,0), Vector3(-0.70,-0.64,0), Vector3(0.8,-0.64,0), Vector3(0,0.86,0)]
 	var shapes := ["Square slab", "Cube", "Cylinder", "Sphere"]
 	for i in shapes.size():
@@ -99,25 +105,4 @@ func display(group: String, id: String, active_theme: String, active_blocks: Str
 		piece.scale = Vector3.ONE * (0.90 if i == 0 else 0.67)
 		piece.position = positions[i]
 		pivot.add_child(piece)
-		if style:
-			style.finish(piece, spectrum)
-
-
-func _plinth(radius: float, height: float, y: float, color: Color):
-	var shape := CylinderMesh.new()
-	shape.bottom_radius = radius
-	shape.top_radius = radius
-	shape.height = height
-	var surface := StandardMaterial3D.new()
-	surface.albedo_color = color
-	surface.roughness = 0.42
-	surface.metallic = 0.28
-	if height < 0.06 or color == Color.WHITE:
-		surface.emission_enabled = true
-		surface.emission = color
-		surface.emission_energy_multiplier = 1.15
-	var part := MeshInstance3D.new()
-	part.mesh = shape
-	part.material_override = surface
-	part.position.y = y
-	pivot.add_child(part)
+		Style.finish(piece, spectrum)

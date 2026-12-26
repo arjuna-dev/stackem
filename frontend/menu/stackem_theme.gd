@@ -8,9 +8,9 @@ const INK_DEEP = Color("0c1518")
 const INK_RAISED = Color("223235")
 const PAPER = Color("f1e6cc")
 const PAPER_MUTED = Color("c8bea7")
-const ORANGE = Color("ee5a2f")
-const ORANGE_HOVER = Color("ff7045")
-const ORANGE_PRESSED = Color("cf4525")
+const ORANGE = Color("FF7840")
+const ORANGE_HOVER = Color("ff925b")
+const ORANGE_PRESSED = Color("e76535")
 const MOSS = Color("8ca37c")
 const ERROR = Color("ff8a6a")
 
@@ -53,8 +53,8 @@ static func _set_buttons(theme: Theme) -> void:
 	theme.set_stylebox("disabled", "Button", _box(Color("172124"), Color("293638"), 1, 10, 18, 13))
 
 	theme.set_type_variation("PrimaryButton", "Button")
-	theme.set_color("font_color", "PrimaryButton", Color("fff2d6"))
-	theme.set_color("font_hover_color", "PrimaryButton", Color("fff8ea"))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		theme.set_color(state, "PrimaryButton", Color("10191E"))
 	theme.set_stylebox("normal", "PrimaryButton", _box(ORANGE, ORANGE, 1, 10, 20, 14))
 	theme.set_stylebox("hover", "PrimaryButton", _box(ORANGE_HOVER, Color("ff9a75"), 1, 10, 20, 14))
 	theme.set_stylebox("pressed", "PrimaryButton", _box(ORANGE_PRESSED, ORANGE_PRESSED, 2, 10, 20, 14))

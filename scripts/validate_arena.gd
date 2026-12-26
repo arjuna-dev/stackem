@@ -7,6 +7,21 @@ var failures = 0
 var mouse_viewport: SubViewport
 
 
+class StyledClient extends "res://frontend/multiplayer/arena.gd":
+	var cosmic := false
+
+	func _new_game() -> void:
+		# Models in this test share one process. Apply each client's local
+		# choices only while its board reads its inventory at startup.
+		var inventory = get_node("/root/Cosmetics")
+		var original: Dictionary = inventory.equipped
+		inventory.equipped = original.duplicate()
+		inventory.equipped.theme = "cosmic_obsidian" if cosmic else "default"
+		inventory.equipped.blocks = "obsidian_spectrum" if cosmic else "default"
+		super()
+		inventory.equipped = original
+
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -67,11 +82,14 @@ func run() -> void:
 		vp.size = Vector2i(1920,1080) if i==0 else Vector2i(1440,900)
 		root.add_child(vp)
 		var app = load("res://app.tscn").instantiate()
+		app.arena.free()
+		var client := StyledClient.new()
+		client.cosmic = i == 1
+		app.arena = client
 		vp.add_child(app)
-		app.login.guest_button.pressed.emit()
-		var client = app.arena
-		client.nickname.text = "Tester" + str(i)
 		client.transport.device_id = Crypto.new().generate_random_bytes(24).hex_encode()
+		app.login.guest_button.pressed.emit()
+		client.nickname.text = "Tester" + str(i)
 		client.scores_received.connect(func(data): scores.assign(data.records))
 		clients.append(client)
 	var a = clients[0]
@@ -366,6 +384,13 @@ func rooms():
 		for n in [3,2,1]:
 			await wait_until(func():return group.all(func(p):return is_instance_valid(p.countdown_label) and p.countdown_label.text==str(n) and not p.game.can_process()),"shared countdown")
 		await wait_until(func():return group.all(func(p):return p.phase=="playing"),"start")
+		assert(not a.game.cosmic_platform and not a.game.spectrum_blocks)
+		assert(b.game.cosmic_platform and b.game.spectrum_blocks)
+		var a_piece = a.game.stackable_objects[0]
+		var b_piece = b.game.stackable_objects[0]
+		assert(a_piece.piece_name == b_piece.piece_name)
+		assert(a_piece.mass == b_piece.mass and a_piece.inertia == b_piece.inertia)
+		assert(a_piece.physics_material_override.friction == b_piece.physics_material_override.friction)
 		if clocks:
 			var initial := {1:"3:00",2:"1:00",3:"0:30"}
 			assert(group.all(func(p):return p.hud.timer.text == initial[mode]))
@@ -558,6 +583,7 @@ func rooms():
 		for player in group:
 			player.leave()
 		await create_timer(0.3).timeout
+	print("PASS mixed client cosmetics preserve physics and synchronization")
 
 func steer_off_pad(piece):
 	var action := "move_right" if piece.position.x >= 0 else "move_left"

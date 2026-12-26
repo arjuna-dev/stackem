@@ -21,6 +21,12 @@ class GodotTest(unittest.TestCase):
     def test_cosmetic_navigation(self):
         self.run_validator("cosmetic_navigation", "Cosmetic navigation passed")
 
+    def test_tower_style(self):
+        self.run_validator("tower_style", "Tower style passed", fps=120)
+
+    def test_round_result(self):
+        self.run_validator("round_result", "Round result return passed")
+
     def test_forge_undo(self):
         self.run_validator("forge_undo", "Forge undo passed", fps=120)
 

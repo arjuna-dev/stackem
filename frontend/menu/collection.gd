@@ -193,7 +193,7 @@ func _profile():
 func _browse(tab: String):
 	active_tab = tab
 	status.remove_theme_color_override("font_color")
-	status.text = "New releases coming soon" if screen == "Shop" else ""
+	status.text = ""
 	code.clear()
 	redeem_row.hide()
 	content.show()
