@@ -18,6 +18,12 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_party_lobby(self):
+        self.run_validator("party_lobby", "Party lobby passed")
+
+    def test_race_motion(self):
+        self.run_validator("race_motion", "Race motion passed")
+
     def test_draw_contract(self):
         self.run_validator("draw_contract", "Draw contract passed")
 

@@ -242,7 +242,7 @@ func _moving(piece: RigidBody3D) -> bool:
 		rest_poses.erase(piece)
 		return false
 	var speed := maxf(piece.linear_velocity.length(),piece.angular_velocity.length())
-	if sky or speed > 0.2:
+	if speed > 0.2:
 		rest_poses.erase(piece)
 		return speed > 0.06
 	var pose := piece.global_transform

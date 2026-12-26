@@ -31,3 +31,8 @@ No delegation tools. Preserve untracked glue UID. Use scripts/dev_console.py as 
 ### Agent activity and fresh-session handoff
 No agents spawned. ChatGPT desktop bundled CLI 0.180.0-alpha.5.1 now reads stable multi_agent_v2 enabled. Current session lacks spawn, send, wait and close agent tools. No actual model assignments. First smoke task: read-only trace coop draw handoff and identify one parity risk. Release after review.
 Resume santi-foundational-update at b0c6a07 plus this tracker checkpoint. Phase A next: compare custom ranges and offsets, connect capabilities and persistence. Continue B–G above per original authorization. Keep validator UID intact.
+
+At eb4f8ef read-only review agent review completed and exited. Shared preview promotion verified by inspection. Zero server displacement differs from solo bounds-based offsets. Next test Forge displacement parity.
+
+### Concurrent implementation at eb4f8ef
+Review finished. Active assignments: architecture Sol 6.2 high (recipe, registry, profiles, boards), physics Astra 6.3 xhigh (solo, main), network Astra 6.3 high (arena lifecycle, parties), frontend Sol 6.2 medium (lobby and avatar UI). Parent owns race board and Godot test registration. Sky Race stationary contact jitter reproduced before fix and passed focused motion test after. Full integration pending. Preserve glue UID.
