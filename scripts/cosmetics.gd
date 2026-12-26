@@ -113,7 +113,13 @@ func _reset_account(url: String, token: String, device := "") -> void:
 
 
 func refresh() -> Dictionary:
-	return await _request("get", {})
+	# A device guest carries its locally equipped starter into its first
+	# inventory request so a fresh account can adopt it. Signing in with an
+	# existing account resets the local selection, so nothing is transferred.
+	var payload := {}
+	if equipped.avatar in STARTERS and equipped.avatar != DEFAULTS.avatar:
+		payload.initial_avatar = equipped.avatar
+	return await _request("get", payload)
 
 
 func equip(category: String, id: String) -> Dictionary:

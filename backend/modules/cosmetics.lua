@@ -41,14 +41,14 @@ end
 
 local function read(uid)
   local record = object("inventory:" .. uid)
-  if record then return record.value, record.version end
+  if record then return record.value, record.version, false end
   -- Read the old profile lazily. Only starter selections are transferable.
   local old = nk.storage_read({{collection="stackem_profiles", key="avatar", user_id=uid}})[1]
   local avatar = old and old.value.avatar
   if avatar == "mint" then avatar = "green" end
   if avatar == "pink" then avatar = "purple" end
   if not contains(starter_ids, avatar) or avatar == "default" then avatar = defaults.avatar end
-  return {grants={}, equipped={avatar=avatar, theme=defaults.theme, blocks=defaults.blocks}}, "*"
+  return {grants={}, equipped={avatar=avatar, theme=defaults.theme, blocks=defaults.blocks}}, "*", old ~= nil
 end
 
 local function snapshot(uid, inventory)
@@ -202,7 +202,30 @@ local function request(action)
   end
 end
 
-nk.register_rpc(request(function(ctx) return snapshot(ctx.user_id, read(ctx.user_id)) end), "cosmetics_get")
+-- A device guest carries its last locally equipped starter into its first
+-- inventory request. Adopt it only while the account has no stored
+-- inventory, so returning players and other accounts keep their selection.
+local function get_inventory(ctx, data)
+  local uid = ctx.user_id
+  local inventory, version, legacy = read(uid)
+  local initial = data.initial_avatar
+  if version ~= "*" or legacy or type(initial) ~= "string"
+    or not contains(starter_ids, initial) or initial == "default"
+    or initial == inventory.equipped.avatar then
+    return snapshot(uid, inventory)
+  end
+  inventory.equipped.avatar = initial
+  for _=1,8 do
+    local ok, err = pcall(nk.storage_write, {write_object("inventory:" .. uid, inventory, version)})
+    if ok then break end
+    if not tostring(err):find("version", 1, true) then break end
+    inventory, version = read(uid)
+    if version ~= "*" then break end
+  end
+  return snapshot(uid, inventory)
+end
+
+nk.register_rpc(request(get_inventory), "cosmetics_get")
 nk.register_rpc(request(function(ctx, data) return M.equip(ctx.user_id, data.category, data.id) end), "cosmetics_equip")
 nk.register_rpc(request(function(ctx, data) return redeem(ctx, data.code) end), "cosmetics_redeem")
 

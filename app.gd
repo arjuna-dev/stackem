@@ -95,6 +95,7 @@ func _ready() -> void:
 		)
 	add_child(contacts)
 	contacts.player_name_changed.connect(_set_player_name)
+	contacts.avatar_changed.connect(_adopt_profile_avatar)
 	contacts.challenge_received.connect(start_friend_challenge)
 	contacts.invite_count_changed.connect(menu.set_invite_count)
 	contacts.sign_in_requested.connect(_account_action)
@@ -222,6 +223,19 @@ func _rename_player(value: String) -> void:
 		return
 	contacts.player_name_changed.emit(str(response.name))
 	menu.name_save_result()
+
+
+# Profiles created before cosmetics stored inventories only own starters.
+# Adopt the reported starter locally while the account has no inventory of
+# its own, so the Profile screen and the lobby show the same selection.
+func _adopt_profile_avatar(avatar: String) -> void:
+	var inventory = get_node_or_null("/root/Cosmetics")
+	if inventory == null or not inventory.user_id.is_empty():
+		return
+	if not inventory.STARTERS.has(avatar) or inventory.get_equipped("avatar") == avatar:
+		return
+	inventory.equipped.avatar = avatar
+	inventory.changed.emit()
 
 
 func _set_player_name(player_name: String) -> void:
