@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_cosmetic_navigation(self):
+        self.run_validator("cosmetic_navigation", "Cosmetic navigation passed")
+
     def test_forge_undo(self):
         self.run_validator("forge_undo", "Forge undo passed", fps=120)
 

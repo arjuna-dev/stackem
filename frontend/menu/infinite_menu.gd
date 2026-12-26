@@ -50,6 +50,9 @@ func _active_replay():
 
 
 func _scope() -> Node:
+	for screen in [app.menu, app.arena]:
+		if is_instance_valid(screen) and is_instance_valid(screen.collection) and screen.collection.visible:
+			return screen.collection.panel
 	if visible:
 		return body
 	if is_instance_valid(app.contacts) and app.contacts.visible:

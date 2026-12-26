@@ -33,7 +33,7 @@ ditto -c -k --keepParent build/wifi/Stackem.app build/Stackem.zip
 ## 3. Connect and play
 
 1. On both Macs select **Continue as guest** and open **Settings** from the main menu.
-2. Choose different player names. Under **Room and leaderboard server**, paste the address from step 1. Press **Test connection**. Both should see **Server reachable**. Changes save automatically.
+2. Run each isolated client from Terminal with `STACKEM_URL=http://HOST:7350 /Applications/Godot.app/Contents/MacOS/Godot --path .`. Substitute the address printed above and use separate guest identities. Normal launches ignore saved addresses.
 3. Open **Multiplayer** on both Macs. Choose **Infinite together** for a shared tower.
 4. One player selects **Create room** and reads out the eight character code. The other enters it and selects **Join room**.
 5. Both players select **Ready**. Once both names show ready, the room creator selects **Start match**. Take turns placing pieces.
@@ -52,9 +52,9 @@ To stop both services entirely, run `docker compose stop`. To host again, repeat
 
 * On the second Mac, open the printed address with `/healthcheck` added in Safari. A working server returns `{}`. The address `127.0.0.1` always means the Mac in front of you.
 * If only the host connects, check both Macs are on the same home network. Guest networks may block connections between devices. Check local network permission for Stackem and incoming connections for Docker Desktop on the host.
-* If Safari works but the game fails, check the game address has no `/healthcheck` suffix. For developers, `STACKEM_URL` overrides Settings.
+* If Safari works but the game fails, check the game address has no `/healthcheck` suffix. For developers, `STACKEM_URL` selects an isolated endpoint for the current process.
 * If automatic detection fails, find the host's IPv4 address in System Settings under WiFi and Details. Run `python3 scripts/wifi.py --ip 192.168.1.252` with your current private address.
-* If both tests pass but joining fails, confirm the same address and game version on both Macs and create a new room. The connection test checks HTTP. Joining a room also tests the live socket.
+* If both tests pass but joining fails, confirm the same address and game version on both Macs and create a new room. The health check tests HTTP. Joining a room also tests the live socket.
 
 ### Google desktop sign-in and leaderboards
 
@@ -80,7 +80,7 @@ and [Nakama Google configuration](https://heroiclabs.com/docs/nakama/getting-sta
 The production stack is in `/opt/stackem` on the Netcup VPS. It has its own
 PostgreSQL volume and Nakama process, separate from Faceoff. The public API is
 `https://v2202609416975518577.goodsrv.de`; the desktop client uses this address
-by default in exported builds. Editor runs still default to the local server.
+by default in exported builds. Editor runs also use the hosted server unless STACKEM_URL is explicitly set.
 The Nakama console and database are not published to the internet.
 
 When checking or updating this deployment, use its existing Compose project

@@ -31,7 +31,7 @@ local nk={
   leaderboard_records_list=function() return {} end
 }
 package.loaded.nakama=nk
-package.loaded.social={remember=function() end}
+package.loaded.social={remember=function() end,avatar=function() return "gold" end}
 ''')
 lua.globals().arena = lua.execute(Path('backend/modules/arena.lua').read_text())
 lua.execute('''

@@ -1,6 +1,7 @@
 extends Node
 
 signal received(data: Dictionary)
+signal guest_authenticated(url: String, device: String, token: String)
 signal offline
 
 const LOCAL := "http://127.0.0.1:7350"
@@ -99,6 +100,7 @@ func _authenticated(result: int, status: int, _headers: PackedStringArray, body:
 		_failed()
 		return
 	_connect_socket(session.token)
+	guest_authenticated.emit(endpoint,device_id,session.token)
 
 
 func _connect_socket(token: String) -> void:

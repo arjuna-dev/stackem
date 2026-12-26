@@ -2,6 +2,8 @@ extends Control
 
 # The profile, party and picker share the same character artwork.
 const PALETTE = preload("res://frontend/menu/stackem_theme.gd")
+const PREMIUM_IDS := ["crimson_dodecahedron","cyber_black_icosahedron"]
+const PREMIUM_TITLES := ["Crimson Dodecahedron","Cyber Black Icosahedron"]
 const IDS := ["orange","blue","green","purple","gold"]
 const TITLES := ["Orange cube","Blue cylinder","Green sphere","Purple pyramid","Golden hexagon"]
 const COLORS := {"orange":"ff7337","blue":"4ab2ff","green":"60dc91","purple":"b590ff","gold":"ffbe36"}
@@ -25,7 +27,7 @@ static func normalize(value: String) -> String:
 	match value:
 		"mint": return "green"
 		"pink": return "purple"
-	return value if value in IDS else "orange"
+	return value if value in IDS or value in PREMIUM_IDS else "orange"
 
 
 func _ready():

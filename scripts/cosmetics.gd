@@ -1,0 +1,147 @@
+extends Node
+
+signal changed
+const STARTERS := ["orange","blue","green","purple","gold","default"]
+const DEFAULTS := {"avatar":"orange","theme":"default","blocks":"default"}
+var owned := STARTERS.duplicate()
+var equipped := DEFAULTS.duplicate()
+var user_id := ""
+var _url := ""
+var _token := ""
+var _revision := 0
+var _busy := false
+var _device := ""
+
+
+func guest(url: String, device: String, avatar: String):
+	configure(url, "")
+	_device = device
+	if avatar in STARTERS and avatar != "default":
+		equipped.avatar = avatar
+		changed.emit()
+
+
+func restore_guest(url: String, device: String, token: String) -> void:
+	if url != _url or device != _device or _busy or _device.is_empty():
+		return
+	_token = token
+	await refresh()
+
+
+func ensure_connected() -> Dictionary:
+	if not _token.is_empty():
+		var parts := _token.split(".")
+		if parts.size() == 3:
+			var json := parts[1].replace("-","+").replace("_","/")
+			while json.length() % 4:
+				json += "="
+			var claims = JSON.parse_string(Marshalls.base64_to_utf8(json))
+			if claims is Dictionary and int(claims.get("exp",0)) <= Time.get_unix_time_from_system() + 15:
+				_token = ""
+		if not _token.is_empty():
+			return {"ok":true} if not user_id.is_empty() else await refresh()
+	if _device.is_empty() or _busy:
+		return {"ok":false,"error":"Account unavailable."}
+	var config = preload("res://scripts/online_config.gd")
+	var key := OS.get_environment("NAKAMA_SERVER_KEY")
+	if key.is_empty():
+		key = config.key_for(_url)
+	var identifier := (_url + ":" + _device).sha256_text()
+	var revision := _revision
+	var http := HTTPRequest.new()
+	http.timeout = 10
+	http.max_redirects = 0
+	add_child(http)
+	_busy = true
+	var error := http.request(_url + "/v2/account/authenticate/device?create=true",
+		["Authorization: Basic " + Marshalls.raw_to_base64((key + ":").to_utf8_buffer()), "Content-Type: application/json"],
+		HTTPClient.METHOD_POST, JSON.stringify({"id":identifier}))
+	if error == OK:
+		var response: Array = await http.request_completed
+		if revision == _revision and response[0] == HTTPRequest.RESULT_SUCCESS and response[1] == 200:
+			var session = JSON.parse_string(response[3].get_string_from_utf8())
+			if session is Dictionary:
+				_token = str(session.get("token",""))
+	http.queue_free()
+	if revision != _revision:
+		return {"ok":false,"error":"Account changed."}
+	_busy = false
+	if _token.is_empty():
+		return {"ok":false,"error":"Unable to connect to your guest account."}
+	return await refresh()
+
+
+
+func get_equipped(category: String) -> String:
+	return equipped.get(category,"default")
+
+
+func configure(url: String, token: String):
+	_revision += 1
+	_device = ""
+	_url = url
+	_token = token
+	_busy = false
+	user_id = ""
+	owned = STARTERS.duplicate()
+	equipped = DEFAULTS.duplicate()
+	changed.emit()
+	if not token.is_empty():
+		await refresh()
+
+
+func refresh() -> Dictionary:
+	return await _request("get", {})
+
+
+func equip(category: String, id: String) -> Dictionary:
+	return await _request("equip", {"category":category,"id":id})
+
+
+func redeem(code: String) -> Dictionary:
+	return await _request("redeem", {"code":code.strip_edges()})
+
+
+func _request(action: String, data: Dictionary) -> Dictionary:
+	if _token.is_empty():
+		return {"ok":false,"error":"Connect your account to customize."}
+	if _busy:
+		return {"ok":false,"error":"Wait for the current request to finish."}
+	_busy = true
+	var revision := _revision
+	var http := HTTPRequest.new()
+	http.timeout = 12
+	http.max_redirects = 0
+	add_child(http)
+	var error := http.request(_url + "/v2/rpc/cosmetics_" + action + "?unwrap=true",
+		["Authorization: Bearer " + _token, "Content-Type: application/json"],
+		HTTPClient.METHOD_POST, JSON.stringify(data))
+	var result := {"ok":false,"error":"Inventory unavailable. Try again."}
+	if error == OK:
+		var response: Array = await http.request_completed
+		if response[0] == HTTPRequest.RESULT_SUCCESS and response[1] == 200:
+			var parsed = JSON.parse_string(response[3].get_string_from_utf8())
+			if parsed is Dictionary:
+				result = parsed
+	http.queue_free()
+	if revision != _revision:
+		return {"ok":false,"error":"Account changed."}
+	_busy = false
+	if result.get("ok",false):
+		return apply_snapshot(result)
+	return result
+
+
+func apply_snapshot(snapshot: Dictionary) -> Dictionary:
+	var items = snapshot.get("owned")
+	var selection = snapshot.get("equipped")
+	if not items is Array or not selection is Dictionary:
+		return {"ok":false,"error":"Incomplete inventory."}
+	for category in DEFAULTS:
+		if selection.get(category) not in items:
+			return {"ok":false,"error":"Invalid inventory selection."}
+	user_id = str(snapshot.get("user_id",""))
+	owned.assign(items)
+	equipped = selection.duplicate()
+	changed.emit()
+	return {"ok":true}

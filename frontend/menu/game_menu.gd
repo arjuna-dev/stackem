@@ -35,6 +35,7 @@ var name_error: Label
 var save_name: Button
 var cancel_name: Button
 var invites_button: Button
+var collection
 
 
 func _ready() -> void:
@@ -100,6 +101,9 @@ func _ready() -> void:
 	invites_button.theme_type_variation = &"QuietButton"
 	invites_button.pressed.connect(func(): invites_requested.emit())
 	social_row.add_child(invites_button)
+	collection = preload("res://frontend/menu/collection.gd").new()
+	add_child(collection)
+	collection.add_navigation(social_row, name_button, true)
 	main_content.add_child(social_row)
 	main_content.move_child(social_row, 5)
 	set_account("", false)

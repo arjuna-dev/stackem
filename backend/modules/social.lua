@@ -48,8 +48,7 @@ local function names(ids)
   return out
 end
 
--- Keep the original profile IDs readable on existing accounts.
-local avatars = {orange=true, blue=true, mint=true, pink=true, green=true, purple=true, gold=true}
+local cosmetics = require("cosmetics")
 local function open_party(code, sender)
   if type(sender) ~= "string" or sender == "" then return false end
   if type(code) ~= "string" or #code ~= 8 or not code:match("^%x+$") then return false end
@@ -66,8 +65,7 @@ local function notification_data(n)
   return {}
 end
 function M.avatar(uid)
-  local profile = nk.storage_read({{collection="stackem_profiles",key="avatar",user_id=uid}})[1]
-  return profile and avatars[profile.value.avatar] and profile.value.avatar or "orange"
+  return cosmetics.avatar(uid)
 end
 
 local function social_rpc(ctx, payload)
@@ -80,9 +78,8 @@ local function social_rpc(ctx, payload)
     return result({name=user and ((user.display_name and user.display_name ~= "" and user.display_name) or user.username) or ctx.username,
       username=user and user.username or ctx.username, avatar=M.avatar(uid)})
   elseif req.action == "avatar" then
-    if not avatars[req.avatar] then return fail("Invalid avatar.") end
-    nk.storage_write({{collection="stackem_profiles", key="avatar", user_id=uid, value={avatar=req.avatar},
-      permission_read=0, permission_write=0}})
+    local snapshot, err = cosmetics.equip(uid,"avatar",req.avatar)
+    if not snapshot then return fail(err or "Invalid avatar.") end
     return result({avatar=req.avatar})
   elseif req.action == "init_name" then
     local name = req.name

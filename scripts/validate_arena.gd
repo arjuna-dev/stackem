@@ -76,8 +76,19 @@ func run() -> void:
 		clients.append(client)
 	var a = clients[0]
 	var b = clients[1]
-	a.check_button.pressed.emit()
-	await wait_until(func():return a.check_button.text.begins_with("Server reachable"), "Connection test failed")
+	assert(a.nickname.get_parent().find_children("*","LineEdit",true,false).all(func(field): return field.placeholder_text != "Nakama address"))
+	var health := HTTPRequest.new()
+	root.add_child(health)
+	health.timeout = 5
+	var pending: int = health.request(a._url() + "/healthcheck")
+	if pending != OK:
+		health.queue_free()
+		push_error("Could not start isolated health check")
+		quit(1)
+		return
+	var response: Array = await health.request_completed
+	health.queue_free()
+	assert(response[0] == HTTPRequest.RESULT_SUCCESS and response[1] == 200 and response[3].get_string_from_utf8().strip_edges() == "{}")
 	print("Server reachable")
 	if "--collapse-held" in OS.get_cmdline_user_args():
 		await collapse_while_held()

@@ -26,7 +26,14 @@ func start(client_id: String, target: Control) -> void:
 	    const canvas = document.querySelector('canvas');
 	    if (!canvas) return;
 	    const r = canvas.getBoundingClientRect();
-	    Object.assign(holder.style, {left:(r.left+x*r.width/vw)+'px',top:(r.top+y*r.height/vh)+'px',width:(w*r.width/vw)+'px',height:(h*r.height/vh)+'px'});
+	    const width = w*r.width/vw, height = h*r.height/vh;
+	    const scale = Math.min(1,width/310,height/44);
+	    Object.assign(holder.style, {
+	      left:(r.left+(x+w/2)*r.width/vw)+'px',
+	      top:(r.top+(y+h/2)*r.height/vh)+'px',
+	      width:'310px',height:'44px',transformOrigin:'center',
+	      transform:'translate(-50%,-50%) scale('+scale+')'
+	    });
 	  };
 	  const ready = () => {
 	    if (!window.google || !window.google.accounts) { window.stackemGoogleError('Google sign-in could not load.'); return; }
@@ -38,6 +45,7 @@ func start(client_id: String, target: Control) -> void:
 	})();
 	""" % JSON.stringify(client_id))
 	button.modulate.a = 0.0
+	button.item_rect_changed.connect(_place)
 	get_viewport().size_changed.connect(_place)
 	_place.call_deferred()
 

@@ -81,6 +81,15 @@ func _ready() -> void:
 		_toggle_screen()
 	last_fullscreen = is_fullscreen()
 	add_child(arena)
+	var inventory = get_node_or_null("/root/Cosmetics")
+	if inventory:
+		if is_instance_valid(arena.transport):
+			arena.transport.guest_authenticated.connect(inventory.restore_guest)
+		inventory.changed.connect(func():
+			var choice: String = inventory.get_equipped("avatar")
+			if choice != arena.avatar:
+				arena.set_avatar(choice)
+		)
 	add_child(contacts)
 	contacts.player_name_changed.connect(_set_player_name)
 	contacts.challenge_received.connect(start_friend_challenge)
@@ -131,7 +140,11 @@ func _enter_game(mode: String) -> void:
 		arena.transport.account_token = login.auth.session.token
 		arena.transport.account_url = login.auth.server_url
 		contacts.configure(login.auth.server_url, login.auth.session.token)
+		if login.auth is NakamaAuth:
+			get_node("/root/Cosmetics").configure(login.auth.server_url,login.auth.session.token)
 		$LeaderboardPanel.client.server_url = login.auth.server_url
+	elif is_instance_valid(arena.transport):
+		get_node("/root/Cosmetics").guest(arena._url(),arena.transport.device_id,arena.avatar)
 	account_signed_in = mode == "authenticated"
 	menu.set_account(login.auth.account_identity() if account_signed_in else "", account_signed_in)
 	arena.set_player_name(login.auth.account_identity() if account_signed_in else "Guest")
@@ -161,6 +174,7 @@ func _account_action() -> void:
 		arena.transport.account_token = ""
 		arena.transport.account_url = ""
 	contacts.configure("", "")
+	get_node("/root/Cosmetics").configure("","")
 	contacts.close()
 	menu.set_invite_count(0)
 	account_signed_in = false

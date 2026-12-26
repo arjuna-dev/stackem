@@ -14,6 +14,26 @@ func run():
 	app.get_node("AudioManager").lobby_music_path = ""
 	root.add_child(app)
 	await process_frame
+	var inventory = root.get_node("Cosmetics")
+	inventory.guest("https://example.invalid","local-device","blue")
+	assert(inventory.get_equipped("avatar") == "blue")
+	await inventory.restore_guest("https://other.invalid","local-device","unrelated")
+	assert(inventory.user_id.is_empty() and inventory.get_equipped("avatar") == "blue")
+	var items: Array = inventory.STARTERS.duplicate()
+	var premium = preload("res://frontend/multiplayer/avatar_art.gd").PREMIUM_IDS[0]
+	var forged := {"owned":items,"equipped":{"avatar":premium,"theme":"default","blocks":"default"},"user_id":"isolated"}
+	assert(not inventory.apply_snapshot(forged).ok)
+	items.append(premium)
+	assert(inventory.apply_snapshot(forged).ok)
+	assert(app.arena.avatar == premium, "An owned profile selection must populate the lobby")
+	app.arena.avatar_picker.present(premium)
+	assert(app.arena.avatar_picker.cards.size() == 6)
+	app.arena.avatar_picker.close()
+	inventory.configure("","")
+	assert(app.arena.avatar == "orange")
+	app.arena.avatar_picker.present("orange")
+	assert(app.arena.avatar_picker.cards.size() == 5, "Signing out must hide private avatars")
+	app.arena.avatar_picker.close()
 	var arena = app.arena
 	assert(arena.find_child("PartyStage", true, false) != null, "Party stage missing")
 	var stage = arena.find_child("PartyStage", true, false)

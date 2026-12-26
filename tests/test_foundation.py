@@ -29,7 +29,10 @@ class Foundation(unittest.TestCase):
         social = (Path(__file__).parents[1] / "backend/modules/social.lua").read_text()
         self.assertIn('req.action == "avatar"', social)
         self.assertIn('avatar=M.avatar(uid)', social)
-        self.assertIn('user_id=uid, value={avatar=req.avatar}', social)
+        self.assertIn('cosmetics.equip(uid,"avatar",req.avatar)', social)
+        arena = Path("backend/modules/arena.lua").read_text()
+        self.assertIn("social.avatar(p.user_id)", arena)
+        self.assertIn("social.avatar(p.id)", arena)
 
     def test_competitive_scopes(self):
         root = Path(__file__).parents[1]

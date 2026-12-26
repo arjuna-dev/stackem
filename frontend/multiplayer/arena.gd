@@ -17,9 +17,7 @@ const OnlineConfig = preload("res://scripts/online_config.gd")
 var app
 var transport: Transport
 var config = ConfigFile.new()
-var endpoint: LineEdit
-var check_button: Button
-var probe: HTTPRequest
+
 var nickname: LineEdit
 var player_name := "Guest"
 var code: LineEdit
@@ -41,6 +39,7 @@ var is_creating := false
 var panel: PanelContainer
 var lobby: Label
 var lobby_name: Label
+var collection
 var heading: Label
 var host_button: Button
 var public_button: Button
@@ -101,6 +100,8 @@ func _ready() -> void:
 	transport.offline.connect(_offline)
 	config.load(PROFILE)
 	avatar = Portrait.normalize(config.get_value("user","avatar","orange"))
+	if avatar not in Portrait.IDS:
+		avatar = "orange"
 	app.contacts.avatar_changed.connect(set_avatar)
 	if not config.has_section_key("user", "token"):
 		config.set_value("user", "token", Crypto.new().generate_random_bytes(24).hex_encode())
@@ -131,7 +132,12 @@ func _ready() -> void:
 	bold.variation_embolden = 0.8
 	lobby_name.add_theme_font_override("font", bold)
 	_button(navigation,"Avatar",open_avatar_picker)
+	collection = preload("res://frontend/menu/collection.gd").new()
+	add_child(collection)
+	collection.add_navigation(navigation, lobby_name)
 	_button(navigation,"Friends",app.contacts.open_contacts)
+	if app.contacts.has_method("bind_invites"):
+		app.contacts.bind_invites(navigation)
 	_button(navigation,"Settings",app.infinite_menu.settings)
 	_button(navigation,"Back",leave)
 	heading = _label(body, "Multiplayer", 30)
@@ -146,6 +152,8 @@ func _ready() -> void:
 	heading.theme_type_variation = &"H2"
 	lobby_name.add_theme_color_override("font_color",Style.PAPER_MUTED)
 	panel.visibility_changed.connect(func():
+		if collection.visible and (not panel.visible or phase == "finished"):
+			collection.close()
 		background.visible = panel.visible and phase != "finished"
 		for item in [navigation,stage,actions]:
 			item.visible = phase != "finished"
@@ -173,21 +181,7 @@ func _ready() -> void:
 	nickname = _field(settings, "Player name", player_name)
 	nickname.hide()
 	nickname.max_length = 18
-	_label(settings, "Room and leaderboard server", 15)
-	endpoint = _field(settings, "Nakama address", config.get_value("user", "nakama_url", OnlineConfig.default_url(OS.has_feature("editor"))))
-	check_button = _button(settings, "Test connection", _check_connection)
-	probe = HTTPRequest.new()
-	probe.timeout = 5
-	probe.max_redirects = 0
-	probe.body_size_limit = 4096
-	add_child(probe)
-	probe.request_completed.connect(_checked)
-	endpoint.text_changed.connect(func(_value):
-		probe.cancel_request()
-		_check_status("Test connection")
-	)
 	nickname.text_changed.connect(_save)
-	endpoint.text_changed.connect(_save)
 	body.add_child(actions)
 	actions.add_theme_constant_override("separation",18)
 	var options := HBoxContainer.new()
@@ -270,48 +264,13 @@ func _button(parent, caption, callback) -> Button:
 	return button
 
 
-func health_url(value: String) -> String:
-	var base := value.strip_edges().trim_suffix("/")
-	if not (base.begins_with("http://") or base.begins_with("https://")):
-		return ""
-	if base.get_slice("://", 1).get_slice("/", 0).is_empty():
-		return ""
-	return base + "/healthcheck"
-
-
-func _check_connection() -> void:
-	var url := health_url(_url())
-	if url.is_empty():
-		_check_status("Enter a full http:// or https:// address")
-		return
-	check_button.disabled = true
-	check_button.text = "Checking server..."
-	if probe.request(url) != OK:
-		_check_status("Check the address and try again")
-
-
-func _checked(result, status, _headers, body) -> void:
-	if result == HTTPRequest.RESULT_SUCCESS and status == 200 and body.get_string_from_utf8().strip_edges() == "{}":
-		_check_status("Server reachable. Test again")
-	else:
-		_check_status("Cannot reach server. Retry")
-
-
-func _check_status(message: String) -> void:
-	check_button.disabled = false
-	check_button.text = message
-
-
 func _save(_value) -> void:
 	config.set_value("user","name",nickname.text)
-	config.set_value("user","nakama_url",endpoint.text)
 	config.save(PROFILE)
 
 
 func _url() -> String:
-	if not OS.get_environment("STACKEM_URL").is_empty():
-		return OS.get_environment("STACKEM_URL")
-	return endpoint.text.strip_edges()
+	return OnlineConfig.gameplay_url()
 
 
 func _play_again() -> void:
@@ -378,7 +337,12 @@ func set_player_name(new_name: String) -> void:
 	if not is_instance_valid(app):
 		return
 	if app.contacts.token.is_empty():
-		set_avatar(config.get_value("user","avatar","orange"))
+		var inventory = get_node_or_null("/root/Cosmetics")
+		if inventory and not inventory.user_id.is_empty():
+			set_avatar(inventory.get_equipped("avatar"))
+		else:
+			var local_choice := Portrait.normalize(config.get_value("user","avatar","orange"))
+			set_avatar(local_choice if local_choice in Portrait.IDS else "orange")
 	if is_instance_valid(nickname):
 		nickname.text = new_name
 	if is_instance_valid(lobby_name):
@@ -425,7 +389,7 @@ func _cancel_invite() -> void:
 
 func _offline() -> void:
 	_cancel_invite()
-	var message = "Server unavailable. Check the address in Settings. Unsaved scores will retry."
+	var message = "Server unavailable. Check your connection. Unsaved scores will retry."
 	unavailable.emit(message)
 	if room != "":
 		app.infinite_menu.close()
@@ -1084,10 +1048,21 @@ func _choose_avatar(choice: String):
 	if choice == avatar:
 		avatar_picker.close()
 		return
-	if choice not in Portrait.IDS:
+	if choice not in avatar_picker.ids:
 		return
 	var session: String = app.contacts.token
-	if session.is_empty():
+	var inventory = get_node_or_null("/root/Cosmetics")
+	if inventory != null and not inventory.user_id.is_empty():
+		avatar_picker.set_pending(true)
+		var saved: Dictionary = await inventory.equip("avatar",choice)
+		if not is_inside_tree() or session != app.contacts.token:
+			return
+		if not saved.get("ok",false):
+			avatar_picker.set_pending(false,saved.get("error","Could not save avatar."))
+			return
+	elif session.is_empty():
+		if choice not in Portrait.IDS:
+			return
 		config.set_value("user","avatar",choice)
 		if config.save(PROFILE) != OK:
 			config.set_value("user","avatar",avatar)
@@ -1106,7 +1081,11 @@ func _choose_avatar(choice: String):
 			_preview_avatar(original)
 			avatar_picker.set_pending(false,str(result.get("error","Could not save avatar.")))
 			return
-	set_avatar(choice)
+	if inventory and choice in inventory.owned:
+		inventory.equipped.avatar = choice
+		inventory.changed.emit()
+	if avatar != choice:
+		set_avatar(choice)
 	avatar_picker.close()
 
 

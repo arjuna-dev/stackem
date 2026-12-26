@@ -22,3 +22,6 @@ class WebSignInTest(unittest.TestCase):
             self.assertTrue((project / "backend/client/nakama_auth.gd").is_file())
             self.assertTrue((project / "frontend/auth/google_web.gd").is_file())
 
+            self.assertTrue((project / "scripts/cosmetics.gd").is_file(), "Web startup must include account inventory")
+            self.assertFalse((project / "backend/modules/cosmetics.lua").exists())
+            self.assertTrue((project / "backend/client/nakama_leaderboards.gd").is_file(), "Browser menus initialize the leaderboard panel")

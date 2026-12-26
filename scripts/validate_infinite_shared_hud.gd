@@ -82,6 +82,24 @@ func run() -> void:
 		"basis":Basis.IDENTITY, "band":2, "offset":Vector3(0.65,0,-0.25)}
 	game.begin_shared([], "native:Cube", true, self, true, 0)
 	assert(game.best_label == null, "Shared games must not create the solo title and personal best HUD")
+	var round_display = preload("res://frontend/multiplayer/round_hud.gd").new()
+	game.shared_mode_id = "coop_stack_forge"
+	var controller = preload("res://frontend/multiplayer/arena.gd").new()
+	controller.mode = "coop"
+	controller.pid = "a"
+	round_display.setup(game,controller)
+	var packet = {"turn":"a","settled_count":1,"best":275,"seconds":0,
+		"players":[{"id":"a","name":"Alex","lives":1},{"id":"b","name":"Sam","lives":1}]}
+	round_display.refresh(packet,packet.players[0])
+	assert(round_display.detail.text == "1 piece", "A single settled piece must be singular")
+	assert(not hud.get_node("InfiniteCount").visible and game.stats_label.text.contains("2.75"))
+	packet.pending = true
+	round_display.refresh(packet,packet.players[0])
+	assert(round_display.detail.text == "1 piece", "Pending drops are not settled pieces")
+	packet.settled_count = 2
+	round_display.refresh(packet,packet.players[0])
+	assert(round_display.detail.text == "2 pieces")
+	controller.free()
 	var opening = game.current_stackable
 	assert(is_equal_approx(opening.position.x,0.65) and is_equal_approx(opening.position.z,-0.25), "Canonical shared displacement required")
 	opening.apply_manual_transform(Transform3D(Basis.IDENTITY, Vector3(0,2,0)))

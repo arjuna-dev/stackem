@@ -10,15 +10,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var online = preload("res://scripts/online_config.gd")
-	var saved := ConfigFile.new()
-	saved.set_value("user", "nakama_url", "http://192.168.4.71:7350")
-	_assert(online.migrate_saved_server(saved, false), "Exported builds should migrate an old private server address")
-	_assert(saved.get_value("user", "nakama_url") == online.PUBLIC_URL, "Migrated games should use the hosted server")
-	saved.set_value("user", "nakama_url", "http://192.168.4.72:7350")
-	_assert(not online.migrate_saved_server(saved, false), "A player may choose a private server after migration")
-	var editor_saved := ConfigFile.new()
-	editor_saved.set_value("user", "nakama_url", "http://127.0.0.1:7350")
-	_assert(not online.migrate_saved_server(editor_saved, true), "Editor settings must remain untouched")
+	_assert(online.default_url(true) == online.PUBLIC_URL, "Editor default must be public")
+	var scores = preload("res://backend/client/nakama_leaderboards.gd").new()
+	_assert(scores.server_url == online.gameplay_url(), "Leaderboard and gameplay must target the same environment")
+	scores.free()
 	var auth_service = AuthServiceScript.new()
 
 	_assert(

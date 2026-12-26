@@ -3,6 +3,8 @@ extends CanvasLayer
 const Art = preload("res://frontend/multiplayer/avatar_art.gd")
 const Style = preload("res://frontend/menu/stackem_theme.gd")
 signal chosen(id: String)
+var ids := Art.IDS.duplicate()
+var titles := Art.TITLES.duplicate()
 var cards: Array[Button] = []
 var status := Label.new()
 var panel := PanelContainer.new()
@@ -38,8 +40,38 @@ func _ready():
 	grid.add_theme_constant_override("h_separation",14)
 	grid.add_theme_constant_override("v_separation",14)
 	body.add_child(grid)
-	for i in Art.IDS.size():
-		var id = Art.IDS[i]
+	_build_cards()
+	body.add_child(status)
+	status.theme_type_variation = &"StatusLabel"
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.custom_minimum_size.y = 29
+	dim.resized.connect(_layout)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and not panel.get_global_rect().has_point(e.position):
+			close()
+	)
+	hide()
+
+
+func _build_cards():
+	var available := Art.IDS.duplicate()
+	var names := Art.TITLES.duplicate()
+	var inventory = get_node_or_null("/root/Cosmetics")
+	if inventory:
+		for i in Art.PREMIUM_IDS.size():
+			if Art.PREMIUM_IDS[i] in inventory.owned:
+				available.append(Art.PREMIUM_IDS[i])
+				names.append(Art.PREMIUM_TITLES[i])
+	if available == ids and not cards.is_empty():
+		return
+	for card in cards:
+		grid.remove_child(card)
+		card.queue_free()
+	cards.clear()
+	ids = available
+	titles = names
+	for i in ids.size():
+		var id = ids[i]
 		var button := Button.new()
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -58,28 +90,18 @@ func _ready():
 		var caption := Label.new()
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		caption.text = Art.TITLES[i]
+		caption.text = titles[i]
 		button.add_child(caption)
 		caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		caption.offset_top = -75
 		caption.offset_bottom = -10
 		button.accessibility_name = caption.text
-	body.add_child(status)
-	status.theme_type_variation = &"StatusLabel"
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.custom_minimum_size.y = 29
-	dim.resized.connect(_layout)
-	dim.gui_input.connect(func(e):
-		if e is InputEventMouseButton and e.pressed and not panel.get_global_rect().has_point(e.position):
-			close()
-	)
-	hide()
 
 
 func _layout():
 	var full := get_viewport().get_visible_rect().size
 	var tall := full.y > full.x
-	grid.columns = 2 if tall else 5
+	grid.columns = 2 if tall else ids.size()
 	panel.size = Vector2(minf(1400,full.x*0.91), minf(1850,full.y*0.76) if tall else minf(535,full.y*0.86))
 	panel.position = (full-panel.size)/2
 	for button in cards:
@@ -87,17 +109,18 @@ func _layout():
 
 
 func present(id: String):
+	_build_cards()
 	selected = id
 	previous_focus = get_viewport().gui_get_focus_owner()
 	set_pending(false)
 	for i in cards.size():
-		var active = Art.IDS[i]==selected
+		var active = ids[i]==selected
 		cards[i].add_theme_stylebox_override("normal",Style._box(Color("36281f") if active else Style.INK, Style.ORANGE if active else Color("3a494c"),3 if active else 1,16,4,4))
-		cards[i].get_child(1).text = Art.TITLES[i] + ("\nSelected" if active else "")
+		cards[i].get_child(1).text = titles[i] + ("\nSelected" if active else "")
 		cards[i].get_child(1).add_theme_color_override("font_color",Style.ORANGE_HOVER if active else Style.PAPER)
 	show()
 	_layout()
-	cards[Art.IDS.find(selected)].grab_focus()
+	cards[maxi(0,ids.find(selected))].grab_focus()
 
 
 func set_pending(waiting: bool, error := ""):

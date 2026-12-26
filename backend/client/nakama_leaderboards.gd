@@ -6,7 +6,8 @@ signal request_failed(message: String)
 
 const SESSION_PATH = "user://nakama_session.json"
 
-@export var server_url = "http://127.0.0.1:7350"
+const OnlineConfig = preload("res://scripts/online_config.gd")
+var server_url := OnlineConfig.gameplay_url()
 @export var default_scope = "campaign_global_v1"
 
 var _request: HTTPRequest
@@ -88,7 +89,7 @@ func _session_token() -> String:
 	if file == null:
 		return ""
 	var parsed = JSON.parse_string(file.get_as_text())
-	if parsed is Dictionary:
+	if parsed is Dictionary and str(parsed.get("server_url","")).trim_suffix("/") == server_url.trim_suffix("/"):
 		return str(parsed.get("token", ""))
 	return ""
 

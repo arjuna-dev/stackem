@@ -114,6 +114,6 @@ func refresh(data: Dictionary, me: Dictionary) -> void:
 		elif warning:
 			timer.text = "Auto-drop in " + timer.text
 		game.stats_label.text = "HEIGHT  %.2f m" % (data.best/100.0)
-		detail.text = "%d pieces" % data.settled_count
+		detail.text = "1 piece" if data.settled_count == 1 else "%d pieces" % data.settled_count
 		if mode == "survival":
 			detail.text += "   ·   %d remaining" % remaining

@@ -19,16 +19,7 @@ var _pending_google_name := ""
 
 
 func _ready() -> void:
-	server_url = OnlineConfig.default_url(OS.has_feature("editor"))
-	var config := ConfigFile.new()
-	config.load("user://arena.cfg")
-	if OnlineConfig.migrate_saved_server(config, OS.has_feature("editor")):
-		config.save("user://arena.cfg")
-	if config.has_section_key("user", "nakama_url"):
-		server_url = str(config.get_value("user", "nakama_url", server_url)).strip_edges().trim_suffix("/")
-	var configured_url := OS.get_environment("STACKEM_URL").strip_edges()
-	if not configured_url.is_empty():
-		server_url = configured_url.trim_suffix("/")
+	server_url = OnlineConfig.gameplay_url()
 	server_key = OnlineConfig.key_for(server_url)
 	var configured_key := OS.get_environment("NAKAMA_SERVER_KEY")
 	if not configured_key.is_empty():

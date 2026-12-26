@@ -15,7 +15,7 @@ PUBLIC = {"index.html", "index.js", "index.wasm", "index.pck", "index.png",
           "index.audio.worklet.js", "index.audio.position.worklet.js"}
 PRIVATE = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\s+[A-Za-z0-9+/]{32}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_|"
                      rb"AKIA[A-Z0-9]{16}|NETLIFY_AUTH_TOKEN|/Users/[^/]+/|/\.env\b|\.godot/editor/")
-WEB_BACKEND = {"backend/client/nakama_auth.gd"}
+WEB_BACKEND = {"backend/client/nakama_auth.gd", "backend/client/nakama_leaderboards.gd"}
 
 
 def require(ok, reason):
@@ -46,6 +46,8 @@ def stage(project, revision):
     require(count == 1 and "[rendering]" in config, "Missing project settings")
     (project / "project.godot").write_text(config.replace("[rendering]", '[rendering]\nrenderer/rendering_method="gl_compatibility"'))
     pending = ["app.tscn", "default_bus_layout.tres", "icon.svg"]
+    # Autoloads are startup dependencies even when accessed dynamically by UI.
+    pending.extend(re.findall(r'="\*res://([^"]+)"', config))
     seen = set()
     while pending:
         name = pending.pop()
@@ -56,12 +58,12 @@ def stage(project, revision):
         require(src.resolve() == src and not Path(name).is_absolute() and ".." not in Path(name).parts
                 and (not name.startswith("backend/") or name in WEB_BACKEND)
                 and not name.startswith(("scripts/validate", "tests/", "."))
-                and (src.suffix in {".gd", ".tscn", ".tres", ".png", ".svg", ".ogg", ".ttf", ".obj"}
+                and (src.suffix in {".gd", ".tscn", ".tres", ".gdshader", ".png", ".svg", ".ogg", ".ttf", ".obj"}
                      or name in {"mode_rules.json","infinite_pieces.json","architecture_groups.json","piece_gaps.json","placement_samples.json"}), "Unapproved dependency: " + name)
         dest = project / name
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(src, dest)
-        if src.suffix in {".gd", ".tscn", ".tres"}:
+        if src.suffix in {".gd", ".tscn", ".tres", ".gdshader"}:
             require(not PRIVATE.search(src.read_bytes()), "Check source for private data: " + name)
             pending.extend(re.findall(r'"res://([^"]+)"', src.read_text()))
     require(len([n for n in seen if n.endswith(".obj")]) > 100, "Missing polyhedra")
@@ -79,8 +81,8 @@ def validate():
         (project / "override.cfg").write_text(
             '[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="Stackem-Validation"\n'
         )
-        for name in ["backend/client/nakama_auth.gd",
-                     "backend/client/nakama_leaderboards.gd"] + [f"scripts/validate_{suite}.gd" for suite in suites]:
+        for suite in suites:
+            name = f"scripts/validate_{suite}.gd"
             (project / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, project / name)
         run(project, "--import")
@@ -115,7 +117,7 @@ def export(out):
         pack = (site / "index.pck").read_bytes()
         require(all(marker in pack for marker in (b"_custom_features\x14\0\0\0\x04\0\0\0\x0b\0\0\0playtesting\0", b"gl_compatibility", b"runtime_transform_gizmo.gd", revision.encode())),
                 "Build identity or playtesting flag missing")
-        for marker in (b"backend/modules/", b"backend/client/nakama_leaderboards", b"scripts/validate", b"scripts/benchmark",
+        for marker in (b"backend/modules/", b"backend/client/nakama_socket", b"scripts/validate", b"scripts/benchmark",
                        b"physics_flight_recorder.gdc", b"physics_flight_recorder.gd.remap",
                        b"quick_play.cfg.remap", b"export_presets.cfg"):
             require(marker not in pack, "Disallowed content in pack")

@@ -152,6 +152,9 @@ def run_full(*, clocks=False):
                     game("rooms", "arena", ROOM_MARKERS, "--", "--rooms", rendered=True)
                     game("save_resume_and_coop", "arena", ["Both solo buttons", "13 alternating", "Cooperative undo restored both boards", "PASS held-piece tower collapse shown to both players", "Arena integration passed"])
                     timers.result()
+            for width, height in [(1280, 720), (1024, 768)]:
+                game(f"solo_{width}x{height}", "rendered_solo", ["Rendered all 12 campaign boards and both solo modes"],
+                     "--", str(width), str(height), rendered=True)
             game("campaign_navigation", "campaign_flow", ["Campaign navigation passed"], rendered=True)
             game("replay", "collapse", ["PASS cinematic 2 pieces", "PASS cinematic 32 pieces", "Replay playback passed"], rendered=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

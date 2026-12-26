@@ -15,7 +15,7 @@ func run() -> void:
 	var online_config = load("res://scripts/online_config.gd")
 	assert(online_config != null, "Online builds need a default server configuration")
 	assert(online_config.default_url(false).begins_with("https://"), "Exported builds need a secure public server")
-	assert(online_config.default_url(true) == "http://127.0.0.1:7350", "Editor builds keep the local development server")
+	assert(online_config.default_url(true) == online_config.PUBLIC_URL, "Editor gameplay must also use the public server")
 	assert(online_config.key_for(online_config.default_url(false)) != online_config.LOCAL_KEY, "Public and local servers use their own client keys")
 	var client := Client.new()
 	root.add_child(client)
@@ -25,6 +25,11 @@ func run() -> void:
 	client._dispatch({"action":"join","code":"ABCDEFGH"})
 	assert(client.sent[0].rpc.id == "stackem_arena")
 	assert(JSON.parse_string(client.sent[0].rpc.payload).code == "ABCDEFGH")
+	for incompatible in [{"event":"room","match_id":"blocked"},{"event":"room","protocol":2,"rules_version":99,"match_id":"blocked"}]:
+		client._handle({"rpc":{"payload":JSON.stringify(incompatible)}})
+		assert(events.back().event == "error" and client.sent.size() == 1, "Reject incompatible room before joining")
+		events.clear()
+		client.joining = true
 	client._handle({"rpc":{"payload":JSON.stringify({"event":"room","protocol":2,"rules_version":1,"match_id":"A"})}})
 	assert(client.sent[1].match_join.match_id == "A")
 	var packet := {"match_id":"B","data":Marshalls.utf8_to_base64(JSON.stringify({"event":"joined"}))}

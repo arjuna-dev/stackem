@@ -885,7 +885,7 @@ function arena.match_join_attempt(_,d,t,s,p,metadata)
   local user = nk.users_get_id({p.user_id})[1]
   local name = user and user.display_name and user.display_name ~= "" and user.display_name
     or nickname(metadata and metadata.name or "Guest")
-  s.joining[p.user_id] = {name=name,sid=p.session_id,avatar=nickname(metadata and metadata.avatar or "orange")}
+  s.joining[p.user_id] = {name=name,sid=p.session_id,avatar=social.avatar(p.user_id)}
   return s,true
 end
 
@@ -1032,7 +1032,7 @@ function arena.match_loop(_,d,t,s,messages)
               p.ready = m.ready
               update(s,d)
             elseif m.action=="avatar" and type(m.avatar)=="string" then
-              p.avatar=nickname(m.avatar)
+              p.avatar=social.avatar(p.id)
               update(s,d)
             elseif i==1 and m.action=="configure" and modes[m.mode] and integer(m.capacity,MAX)
                 and m.capacity>=math.max(MIN,#s.players) and not next(s.joining) then
