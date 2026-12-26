@@ -1,6 +1,7 @@
 extends Node3D
 
 const Factory = preload("res://native_piece_factory.gd")
+const TowerStyle = preload("res://scripts/tower_style.gd")
 const PAD_HEIGHT = 0.32
 var game
 var refill_enabled := false
@@ -35,17 +36,7 @@ func _build_pads() -> void:
 		var shape = CollisionShape3D.new()
 		shape.shape = box
 		pad.add_child(shape)
-		var surface = MeshInstance3D.new()
-		var mesh = BoxMesh.new()
-		mesh.size = box.size
-		surface.mesh = mesh
-		var mat = StandardMaterial3D.new()
-		mat.albedo_color = Color("e1fff2")
-		mat.emission_enabled = true
-		mat.emission = Color("94ffe1")
-		mat.emission_energy_multiplier = 1.8
-		surface.material_override = mat
-		pad.add_child(surface)
+		TowerStyle.pad_visuals(pad, box.size, game.cosmic_platform)
 
 
 func _fill_ground() -> void:

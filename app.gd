@@ -144,7 +144,9 @@ func _enter_game(mode: String) -> void:
 			get_node("/root/Cosmetics").configure(login.auth.server_url,login.auth.session.token)
 		$LeaderboardPanel.client.server_url = login.auth.server_url
 	elif is_instance_valid(arena.transport):
-		get_node("/root/Cosmetics").guest(arena._url(),arena.transport.device_id,arena.avatar)
+		var guest_avatar := str(arena.config.get_value("user", "avatar", "orange"))
+		guest_avatar = preload("res://frontend/multiplayer/avatar_art.gd").normalize(guest_avatar)
+		get_node("/root/Cosmetics").guest(arena._url(), arena.transport.device_id, guest_avatar)
 	account_signed_in = mode == "authenticated"
 	menu.set_account(login.auth.account_identity() if account_signed_in else "", account_signed_in)
 	arena.set_player_name(login.auth.account_identity() if account_signed_in else "Guest")

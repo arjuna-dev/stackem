@@ -5,8 +5,8 @@ const PALETTE = preload("res://frontend/menu/stackem_theme.gd")
 const PREMIUM_IDS := ["crimson_dodecahedron","cyber_black_icosahedron"]
 const PREMIUM_TITLES := ["Crimson Dodecahedron","Cyber Black Icosahedron"]
 const IDS := ["orange","blue","green","purple","gold"]
-const TITLES := ["Orange cube","Blue cylinder","Green sphere","Purple pyramid","Golden hexagon"]
-const COLORS := {"orange":"ff7337","blue":"4ab2ff","green":"60dc91","purple":"b590ff","gold":"ffbe36"}
+const TITLES := ["Orange cube","Blue cylinder","Red Sphere","Purple pyramid","Golden hexagon"]
+const COLORS := {"orange":"ff7337","blue":"4ab2ff","green":"ec4851","purple":"b590ff","gold":"ffbe36"}
 const FACE := Color("142127")
 const SHINE := Color("fff3d5")
 

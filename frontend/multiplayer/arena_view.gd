@@ -1,6 +1,7 @@
 extends Node3D
 
 const Factory = preload("res://native_piece_factory.gd")
+const TowerStyle = preload("res://scripts/tower_style.gd")
 const COLORS := [Color("63e6c5"),Color("f4a778"),Color("9fb3ff"),Color("f288b8")]
 const SIDE := 42.0
 var centers := {}
@@ -108,6 +109,7 @@ func add_shape(owner_id: String, id: int, asset: String) -> void:
 	if models.has(key):
 		return
 	var visual = Factory.create_infinite(asset.trim_prefix("native:"))
+	TowerStyle.finish(visual, game.spectrum_blocks)
 	visual.visible = false
 	add_child(visual)
 	models[key] = visual

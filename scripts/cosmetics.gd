@@ -2,6 +2,11 @@ extends Node
 
 signal changed
 const STARTERS := ["orange","blue","green","purple","gold","default"]
+const CATEGORY_ITEMS := {
+	"avatar": ["orange", "blue", "green", "purple", "gold", "crimson_dodecahedron", "cyber_black_icosahedron"],
+	"theme": ["default", "cosmic_obsidian"],
+	"blocks": ["default", "obsidian_spectrum"],
+}
 const DEFAULTS := {"avatar":"orange","theme":"default","blocks":"default"}
 var owned := STARTERS.duplicate()
 var equipped := DEFAULTS.duplicate()
@@ -14,11 +19,10 @@ var _device := ""
 
 
 func guest(url: String, device: String, avatar: String):
-	configure(url, "")
-	_device = device
-	if avatar in STARTERS and avatar != "default":
+	_reset_account(url, "", device)
+	if avatar in CATEGORY_ITEMS.avatar and avatar in STARTERS:
 		equipped.avatar = avatar
-		changed.emit()
+	changed.emit()
 
 
 func restore_guest(url: String, device: String, token: String) -> void:
@@ -77,17 +81,21 @@ func get_equipped(category: String) -> String:
 
 
 func configure(url: String, token: String):
+	_reset_account(url, token)
+	changed.emit()
+	if not token.is_empty():
+		await refresh()
+
+
+func _reset_account(url: String, token: String, device := "") -> void:
 	_revision += 1
-	_device = ""
+	_device = device
 	_url = url
 	_token = token
 	_busy = false
 	user_id = ""
 	owned = STARTERS.duplicate()
 	equipped = DEFAULTS.duplicate()
-	changed.emit()
-	if not token.is_empty():
-		await refresh()
 
 
 func refresh() -> Dictionary:
@@ -138,7 +146,7 @@ func apply_snapshot(snapshot: Dictionary) -> Dictionary:
 	if not items is Array or not selection is Dictionary:
 		return {"ok":false,"error":"Incomplete inventory."}
 	for category in DEFAULTS:
-		if selection.get(category) not in items:
+		if selection.get(category) not in CATEGORY_ITEMS[category] or selection[category] not in items:
 			return {"ok":false,"error":"Invalid inventory selection."}
 	user_id = str(snapshot.get("user_id",""))
 	owned.assign(items)

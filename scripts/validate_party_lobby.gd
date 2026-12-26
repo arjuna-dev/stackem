@@ -20,7 +20,10 @@ func run():
 	await inventory.restore_guest("https://other.invalid","local-device","unrelated")
 	assert(inventory.user_id.is_empty() and inventory.get_equipped("avatar") == "blue")
 	var items: Array = inventory.STARTERS.duplicate()
-	var premium = preload("res://frontend/multiplayer/avatar_art.gd").PREMIUM_IDS[0]
+	var art = preload("res://frontend/multiplayer/avatar_art.gd")
+	var premium = art.PREMIUM_IDS[0]
+	var wrong_category := {"owned":items,"equipped":{"avatar":"orange","theme":"blue","blocks":"default"},"user_id":"isolated"}
+	assert(not inventory.apply_snapshot(wrong_category).ok, "An owned avatar cannot be equipped as a theme")
 	var forged := {"owned":items,"equipped":{"avatar":premium,"theme":"default","blocks":"default"},"user_id":"isolated"}
 	assert(not inventory.apply_snapshot(forged).ok)
 	items.append(premium)
@@ -59,7 +62,10 @@ func run():
 	arena.transport.set_process(false)
 	arena.transport = LobbyTransport.new()
 	arena.add_child(arena.transport)
+	arena.config.set_value("user","avatar","blue")
 	app._enter_game("guest")
+	assert(inventory.get_equipped("avatar") == "blue" and arena.avatar == "blue", "Guest lobby and inventory must restore the same local starter")
+	assert(art.TITLES[2] == "Red Sphere" and Color(art.COLORS.green).r > Color(art.COLORS.green).g, "The old sphere ID must display the approved red starter")
 	app.menu.main_content.get_node("Multiplayer").pressed.emit()
 	await process_frame
 	assert(arena.panel.is_visible_in_tree() and stage.is_visible_in_tree(), "Multiplayer should open the party lobby immediately")

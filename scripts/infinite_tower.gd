@@ -207,8 +207,8 @@ func restore_body(game, entry: Dictionary) -> void:
 			piece.set_meta("power_locked", true)
 			piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 			piece.freeze = true
-		if entry.get("tower_gray", false):
-			game._gray_power_piece(piece)
+		if entry.get("power_locked", false) or entry.get("tower_gray", false):
+			game._paint_locked_piece(piece)
 		if entry.get("glue_pending", false):
 			piece.set_meta("glue_pending", true)
 		piece.foundation = entry.get("foundation", game.stackable_objects.size() == 1 and archived.is_empty())

@@ -9,6 +9,8 @@ signal controlled_impulse(other, impulse: Vector3, point: Vector3)
 signal ground_contact
 
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
+const TowerStyle = preload("res://scripts/tower_style.gd")
+var spectrum_blocks := false
 
 @export var speed = 6.0
 const FAST_MULTIPLIER = 2.0
@@ -118,6 +120,7 @@ func set_downloaded_model(model: Node) -> void:
 	downloaded_model.name = "DownloadedModel"
 	add_child(downloaded_model)
 	var collision_count = _install_downloaded_collisions(downloaded_model)
+	TowerStyle.finish(downloaded_model, spectrum_blocks)
 	placeholder_collision.disabled = collision_count > 0
 	asset_loaded = true
 	_cache_local_collision_bounds()

@@ -151,26 +151,17 @@ func _ready() -> void:
 	avatar_picker.chosen.connect(_choose_avatar)
 	heading.theme_type_variation = &"H2"
 	lobby_name.add_theme_color_override("font_color",Style.PAPER_MUTED)
-	panel.visibility_changed.connect(func():
-		if collection.visible and (not panel.visible or phase == "finished"):
-			collection.close()
-		background.visible = panel.visible and phase != "finished"
-		for item in [navigation,stage,actions]:
-			item.visible = phase != "finished"
-	)
 	play_again = Button.new()
 	play_again.text = "Play again"
 	play_again.hide()
 	play_again.pressed.connect(_play_again)
 	body.add_child(play_again)
-	var home := Button.new()
-	result_home = home
-	home.text = "Main menu"
-	home.hide()
-	home.name = "ResultHome"
-	home.pressed.connect(leave)
-	body.add_child(home)
-	panel.visibility_changed.connect(func(): home.visible = panel.visible and phase == "finished")
+	result_home = Button.new()
+	result_home.text = "Main menu"
+	result_home.name = "ResultHome"
+	result_home.pressed.connect(leave)
+	body.add_child(result_home)
+	panel.visibility_changed.connect(_sync_panel_visibility)
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lobby = _label(body, "", 18)
 	lobby.theme_type_variation = &"MutedLabel"
@@ -273,7 +264,21 @@ func _url() -> String:
 	return OnlineConfig.gameplay_url()
 
 
+func _sync_panel_visibility() -> void:
+	var showing_result := panel.visible and phase == "finished"
+	if collection.visible and (not panel.visible or showing_result):
+		collection.close()
+	background.visible = panel.visible and not showing_result
+	for item in [navigation, stage, actions]:
+		item.visible = not showing_result
+	play_again.visible = showing_result
+	result_home.visible = showing_result
+
+
 func _play_again() -> void:
+	if phase != "finished" or play_again.disabled:
+		return
+	play_again.disabled = true
 	send({"action":"return"})
 
 
@@ -400,6 +405,7 @@ func _offline() -> void:
 			game.queue_free()
 			game = null
 		panel.show()
+		_sync_panel_visibility()
 		hud = null
 		ready_button.hide()
 		capacity.show()
@@ -492,6 +498,8 @@ func _receive(data: Dictionary) -> void:
 				config.save(PROFILE)
 		"error":
 			next_invite = ""
+			if phase == "finished":
+				play_again.disabled = false
 			if is_creating:
 				host_button.disabled = false
 				join_room_button.disabled = false
@@ -554,7 +562,7 @@ func _state(data: Dictionary) -> void:
 	mode = data.get("mode",mode)
 	if mode == "coop_high_rise":
 		mode = "coop"
-	if mode == "survival" and phase == "finished" and data.phase == "finished":
+	if phase == "finished" and data.phase == "finished":
 		return
 	if phase == "playing" and mode == "survival" and data.phase == "playing":
 		if int(data.revision) < revision or (data.has("tower") and int(data.revision) == revision):
@@ -598,8 +606,7 @@ func _state(data: Dictionary) -> void:
 			game = null
 			hud = null
 			panel.show()
-			play_again.hide()
-			result_home.hide()
+		_sync_panel_visibility()
 		if is_instance_valid(countdown_label):
 			countdown_label.queue_free()
 		var countdown := int(data.get("countdown",0))
@@ -631,10 +638,9 @@ func _state(data: Dictionary) -> void:
 		var details := {"pieces":count,"elapsed_ms":maxi(0,Time.get_ticks_msec()-match_started_msec),
 			"powers":{"swap":0,"undo":3-int(powers.get("undo_left",3)) if data.rules_id == "coop_stack_forge" else 0,"lock":1-int(powers.get("lock_left",1)),"glue":1-int(powers.get("glue_left",1))}}
 		record_result(Modes.board_scope(data.rules_id), count, int(data.best) if mode == "coop" else int(me.get("peak",0)), details)
+		play_again.disabled = false
 		panel.show()
-		background.hide()
-		play_again.show()
-		result_home.show()
+		_sync_panel_visibility()
 		heading.text = data.result
 		lobby.text = "\n".join(names)
 		return

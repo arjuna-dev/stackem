@@ -70,6 +70,9 @@ const PieceFactory = preload("res://native_piece_factory.gd")
 const MaterialCatalog = preload("res://physics_material_catalog.gd")
 const GameModes = preload("res://game_modes.gd")
 const StackTheme = preload("res://frontend/menu/stackem_theme.gd")
+const TowerStyle = preload("res://scripts/tower_style.gd")
+var cosmic_platform := false
+var spectrum_blocks := false
 const PRELOAD_AHEAD = 4
 const MAX_ASSET_RETRIES = 3
 const HUD_UPDATE_INTERVAL = 0.2
@@ -139,6 +142,18 @@ var stalled_seconds := 0.0
 var replay := preload("res://scripts/run_replay.gd").new()
 
 func _ready():
+	var inventory = get_node_or_null("/root/Cosmetics")
+	if inventory:
+		cosmic_platform = inventory.get_equipped("theme") == "cosmic_obsidian"
+		spectrum_blocks = inventory.get_equipped("blocks") == "obsidian_spectrum"
+	$WorldEnvironment.environment = TowerStyle.environment(cosmic_platform)
+	$Ground/MeshInstance3D.material_override = TowerStyle.surface(TowerStyle.platform_body(cosmic_platform), 0.88, 0.08)
+	$DirectionalLight3D.light_color = TowerStyle.WHITE
+	$DirectionalLight3D.light_energy = 1.65
+	$FillLight.light_color = TowerStyle.TITANIUM.lerp(TowerStyle.WHITE, 0.43)
+	$FillLight.light_energy = 0.58
+	$RimLight.light_color = TowerStyle.platform_rim(cosmic_platform).lerp(TowerStyle.WHITE, 0.43)
+	$RimLight.light_energy = 0.62
 	undo_button = Button.new()
 	lock_button = Button.new()
 	glue_button = Button.new()
@@ -244,6 +259,7 @@ func _initialize_asset_preloader() -> void:
 
 func create_stackable_object(focus_camera := true):
 	var new_object = stackable_scene.instantiate()
+	new_object.spectrum_blocks = spectrum_blocks
 	add_child(new_object)
 	new_object.infinite_piece = competitive or _is_infinite() or local_mode == "campaign"
 	# Collision shapes are built before commit_drop assigns the foundation flag.
@@ -576,7 +592,6 @@ func _lock_tower() -> bool:
 	for piece in stackable_objects:
 		if piece.is_dropped:
 			_freeze_power_piece(piece)
-			_gray_power_piece(piece)
 			locked += 1
 	if locked == 0:
 		return false
@@ -589,21 +604,14 @@ func _lock_tower() -> bool:
 	return true
 
 
-func _gray_power_piece(piece: RigidBody3D) -> void:
+func _paint_locked_piece(piece: RigidBody3D) -> void:
+	# This field is also read from existing Stack Forge save files.
 	piece.set_meta("tower_gray", true)
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.5, 0.5, 0.5)
-	_apply_tower_material(piece.downloaded_model, material)
-
-
-func _apply_tower_material(node: Node, material: Material) -> void:
-	if node is MeshInstance3D:
-		node.material_override = material
-	for child in node.get_children():
-		_apply_tower_material(child, material)
+	TowerStyle.locked(piece.downloaded_model)
 
 
 func _freeze_power_piece(piece: RigidBody3D) -> void:
+	_paint_locked_piece(piece)
 	piece.set_meta("power_locked", true)
 	piece.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	piece.freeze = true

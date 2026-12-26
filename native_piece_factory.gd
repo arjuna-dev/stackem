@@ -119,6 +119,7 @@ static func _add_part(
 		if edge_mesh != null:
 			var edge_visual = MeshInstance3D.new()
 			edge_visual.name = "%s_edge_lines" % piece_name.to_snake_case()
+			edge_visual.set_meta("native_edge", true)
 			edge_visual.mesh = edge_mesh
 			edge_visual.transform = transform.scaled_local(
 				Vector3.ONE * EDGE_LINE_OFFSET_SCALE
