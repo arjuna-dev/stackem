@@ -136,17 +136,21 @@ func run() -> void:
 	library_game.placement_checks_enabled = false
 	var cube := {"shape":"Cube", "scale":Vector3.ONE, "size":1.0, "angle":0.0, "basis":Basis.IDENTITY, "band":2}
 	library_game.run.current = cube.duplicate(true)
-	library_game.run.upcoming = cube.duplicate(true)
+	# High Rise draws afresh after each drop and ignores run.upcoming.
+	library_game.run.rng.seed = 42
+	library_game.library_first_shape = "Cube"
 	library_game.set_multiplayer_asset(0, 0)
 	await physics_frame
 	var first_piece = library_game.current_stackable
 	await contact(library_game, Vector3(0, -first_piece.bottom_offset(Basis.IDENTITY) + 1.0, 0))
 	var upper = library_game.current_stackable
-	library_game.run.upcoming = library_game.run.current.duplicate(true)
+	assert(upper != first_piece and upper.piece_name == "Cube")
+	library_game.library_first_shape = "Cube"
 	await contact(library_game, Vector3(0, library_game.get_tower_height_cm() / 100.0 - upper.bottom_offset(Basis.IDENTITY) + 1.0, 0))
 	for i in 120:
 		await physics_frame
 	var held = library_game.current_stackable
+	assert(held != upper and held.piece_name == "Cube" and not library_game.game_over)
 	var held_bounds: AABB = held.get_world_bounds(Transform3D(Basis.IDENTITY, Vector3.ZERO))
 	var upper_bounds: AABB = upper.get_world_bounds(upper.global_transform)
 	pose(held, Vector3(upper_bounds.position.x - held_bounds.end.x - 0.2, upper.position.y, upper.position.z))

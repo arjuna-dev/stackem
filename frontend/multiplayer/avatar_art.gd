@@ -107,7 +107,7 @@ func _draw():
 	for hand in [-1,1]:
 		var up: bool = hand==1 and avatar in ["orange","green","gold"]
 		var elbow := Vector2(93*hand,-68)
-		var wrist := Vector2(112*hand,-113+wave*7 if up else -55)
+		var wrist := Vector2(112*hand,-113+wave*7 if up else -55.0)
 		_stroke(Vector2(52*hand,-95),elbow,FACE,14)
 		_stroke(elbow,wrist,FACE,14)
 		draw_circle(wrist,17,dark,true,-1,true)

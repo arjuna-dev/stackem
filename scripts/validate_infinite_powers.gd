@@ -171,7 +171,7 @@ func consumed_powers() -> void:
 	assert(board.glue_left == 0 and board.lock_left == 0 and not board.glue_armed)
 	assert(held.is_dropped and board.stackable_objects[0].freeze)
 	assert(board.stackable_objects[0].has_meta("power_locked"))
-	assert(not board.has_method("_swap_piece") and not app.has_method("_undo_infinite"))
+	assert(not board.has_method("_swap_piece") and app.has_method("_undo_infinite"))
 	var audio = app.get_node("AudioManager")
 	app._play_game_sfx("milestone")
 	assert(audio.sfx_players.any(func(player): return player.stream == audio.fallback_sfx.milestone))

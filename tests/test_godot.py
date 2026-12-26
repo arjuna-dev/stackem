@@ -18,6 +18,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_forge_undo(self):
+        self.run_validator("forge_undo", "Forge undo passed", fps=120)
+
     def test_shared_hud(self):
         self.run_validator("infinite_shared_hud", "Shared HUD and release passed")
 

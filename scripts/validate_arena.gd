@@ -79,6 +79,13 @@ func run() -> void:
 	a.check_button.pressed.emit()
 	await wait_until(func():return a.check_button.text.begins_with("Server reachable"), "Connection test failed")
 	print("Server reachable")
+	if "--collapse-held" in OS.get_cmdline_user_args():
+		await collapse_while_held()
+		for player in clients:
+			player.app.audio_manager.stop_all()
+		await create_timer(0.25).timeout
+		quit(int(failures > 0))
+		return
 	if "--rooms" in OS.get_cmdline_user_args():
 		await rooms()
 		print("Room scenarios passed")
@@ -212,6 +219,17 @@ func run() -> void:
 					assert(client.game.stackable_objects[12] in glued.get_meta("glue_targets",[]))
 				await capture(b,"coop-powers.png")
 				print("Cooperative lock, glue and milestones passed")
+				var undo_actor = a if a.game.local_turn else b
+				await wait_until(func():return undo_actor.game.undo_ready and not undo_actor.game.undo_button.disabled, "Co-op undo unavailable")
+				undo_actor.game.undo_button.pressed.emit()
+				await wait_until(func():return a.revision==15 and b.revision==15, "Co-op undo was not synchronized")
+				for client in [a,b]:
+					assert(client.game.undo_left == 2 and client.game.run.count == 13)
+					assert(client.game.lock_left == 0 and client.game.glue_left == 0)
+					assert(client.game.stackable_objects.size() == 14)
+					assert(client.game.stackable_objects[12].freeze)
+				await capture(b,"coop-undo.png")
+				print("Cooperative undo restored both boards")
 			var loser = a if a.game.local_turn else b
 			var piece = loser.game.current_stackable
 			var tr = piece.global_transform
@@ -229,12 +247,63 @@ func run() -> void:
 		a.leave()
 		b.leave()
 		await create_timer(0.2).timeout
+	await collapse_while_held()
 	for client in clients:
 		client.app.audio_manager.stop_all()
 	await create_timer(0.25).timeout
 	print("Arena integration passed")
 	quit()
 
+
+
+func collapse_while_held() -> void:
+	var a = clients[0]
+	var b = clients[1]
+	a.app._open_online_mode(0)
+	b.app._open_online_mode(0)
+	await wait_until(func():return not a.host_button.disabled, "collapse room limits")
+	a.host_button.pressed.emit()
+	await wait_until(func():return a.room != "", "collapse room host")
+	b.code.text = a.room
+	b.join_button.pressed.emit()
+	await wait_until(func():return b.room == a.room, "collapse room join")
+	a.ready_button.pressed.emit()
+	b.ready_button.pressed.emit()
+	await wait_until(func():return not a.start_button.disabled, "collapse room ready")
+	var menu = a.app.infinite_menu
+	menu.Prefs.values.show_generation = true
+	menu.generation = preload("res://scripts/validate_plate_fixture.gd").settings()
+	a.start_button.pressed.emit()
+	press_menu(menu, "Start")
+	menu.Prefs.values.show_generation = false
+	await wait_until(func():return a.phase == "playing" and b.phase == "playing", "collapse room start")
+	for index in 5:
+		var actor = a if a.game.local_turn else b
+		var piece = actor.game.current_stackable
+		var axis = actor.game.Faces.preferred_axis(piece)
+		place_fixture(piece, Transform3D(Basis(Quaternion(axis, Vector3.UP)), Vector3.UP * (actor.game.best_height / 100.0 + 0.5)))
+		await press_space(actor)
+		await wait_until(func():return a.revision == index + 1 and b.revision == index + 1, "collapse setup did not settle", 18.0)
+	var actor = a if a.game.local_turn else b
+	assert(not actor.game.current_stackable.is_dropped)
+	for index in range(1, 5):
+		var falling = actor.game.stackable_objects[index]
+		assert(not falling.foundation and not falling.freeze)
+		place_fixture(falling, Transform3D(falling.global_basis, Vector3(10, 4, (index - 2) * 4)))
+		falling.sleeping = false
+	var watcher = b if actor == a else a
+	await wait_until(func():return watcher.game.stackable_objects.slice(1, 5).all(func(body):return body.global_position.x > 3.0), "spectator did not see all four pieces fall", 5.0)
+	await wait_until(func():return a.phase == "finished" and b.phase == "finished", "held-piece collapse did not finish both clients", 15.0)
+	for client in [a,b]:
+		assert(client.panel.is_visible_in_tree() and client.play_again.is_visible_in_tree())
+		assert("Team best:" in client.heading.text)
+		assert(not client.game.get_node("DesktopUI").visible, "Gameplay instructions must not overlap the result")
+		assert(not client.game.get_node("GameHUD").visible, "Turn text must not show through the results")
+	await capture(watcher, "coop-collapse-held.png")
+	print("PASS held-piece tower collapse shown to both players")
+	a.leave()
+	b.leave()
+	await create_timer(0.2).timeout
 
 
 func match_key(player, code: Key):
@@ -304,7 +373,7 @@ func rooms():
 			assert(a.game.piece_queue == b.game.piece_queue)
 			assert(race.view.models.size()==(group.size()-1)*a.game.piece_queue.size())
 			assert(race.view.models.values()[0].find_children("*","CollisionObject3D",true,false).is_empty())
-			assert(race.view.frames.has(b.pid))
+			await wait_until(func():return race.view.frames.has(b.pid), "remote race frame")
 			var prior_frame = race.view.frames[b.pid]
 			race.view.receive({"owner":b.pid,"frame":prior_frame-1,"changes":[]})
 			assert(prior_frame == race.view.frames[b.pid])
@@ -417,10 +486,19 @@ func rooms():
 				place_fixture(opening, Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,6,0)))
 			else:
 				place_fixture(opening,Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(0,4,0)))
+				var remote_start: Vector3 = b.game.current_stackable.global_position
+				place_fixture(opening,Transform3D(Basis(Quaternion(axis,Vector3.UP)),Vector3(1,4,0)))
+				await wait_until(func():return b.game.current_stackable.global_position.distance_to(remote_start) > 0.1,"shared preview movement")
+			var watching_height: float = b.game.current_stackable.global_position.y
 			if clocks and mode == 3:
 				await wait_until(func():return group.all(func(p):return p.hud.timer.text=="Auto-drop in 0:01"),"turn deadline",35)
 			else:
 				await press_space(a)
+			if mode in [0,4]:
+				await wait_until(func():return not b.follow_targets.is_empty(),"shared falling frames")
+				assert(b.game.current_stackable.freeze, "Only the active client should simulate the falling piece")
+				await wait_until(func():return b.game.current_stackable.global_position.y < watching_height - 0.15,"watching client did not follow the falling piece")
+				assert(b.game.current_stackable.global_position.distance_to(a.game.current_stackable.global_position) < 1.8, "watching client fell too far behind the active player")
 			await wait_until(func():return a.revision==1 and b.revision==1,"first turn",18)
 			assert(b.game.local_turn)
 			if mode == 3:

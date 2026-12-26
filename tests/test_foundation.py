@@ -10,7 +10,7 @@ class Foundation(unittest.TestCase):
         self.assertEqual(len(modes), 8)
         self.assertEqual(sum(m["online"] for m in modes.values()), 5)
         for key, mode in modes.items():
-            self.assertEqual(mode["powers"], ["glue", "lock"] if key.endswith("forge") else [])
+            self.assertEqual(mode["powers"], ["glue", "lock", "undo"] if key.endswith("forge") else [])
             self.assertEqual(mode["optional_retirement"], key.endswith(("rise", "forge")))
         self.assertEqual(modes["sky_race"]["seconds"], 60)
         self.assertEqual(modes["stack_sprint"]["seconds"], 180)

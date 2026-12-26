@@ -36,7 +36,8 @@ def exercise_social():
         end,
         notification_send=function(uid,title,data,code,owner,persist)
           assert(uid=="b" and owner=="a" and persist)
-          mail[uid]={id="inv01",senderId=owner,content=data,code=code}
+          sends=(sends or 0)+1
+          mail[uid]={id="inv01",sender_id=owner,content=data,code=code}
         end,
         notifications_list=function(uid) return {mail[uid]} end,
         notifications_get_id=function(ids,uid) return {mail[uid]} end,
@@ -62,6 +63,7 @@ def exercise_social():
       assert(not call("a","invite_party",{id="intruder",room="AB12CD34"}).ok)
       local request={id="b",room="AB12CD34"}
       assert(call("a","invite_party",request).ok,"invitation not sent")
+      assert(call("a","invite_party",request).ok and sends==1,"repeated invitations to the same party must not create duplicates")
       local invite=call("b","inbox").invites[1]
       assert(invite.kind=="party" and invite.name=="Alex")
       assert(not call("a","accept",{id=invite.id}).ok)

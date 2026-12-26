@@ -51,6 +51,7 @@ end
 -- Keep the original profile IDs readable on existing accounts.
 local avatars = {orange=true, blue=true, mint=true, pink=true, green=true, purple=true, gold=true}
 local function open_party(code, sender)
+  if type(sender) ~= "string" or sender == "" then return false end
   if type(code) ~= "string" or #code ~= 8 or not code:match("^%x+$") then return false end
   local entry = nk.storage_read({{collection="arena_codes",key=code}})[1]
   if not entry then return false end
@@ -134,6 +135,18 @@ local function social_rpc(ctx, payload)
   elseif req.action == "invite_party" then
     if type(req.id) ~= "string" or not is_contact(uid,req.id) then return fail("Select a friend first.") end
     if not open_party(req.room,uid) then return fail("This party is not accepting invitations.") end
+    local cursor = nil
+    repeat
+      local notifications, next_cursor = nk.notifications_list(req.id,100,cursor)
+      for _, n in ipairs(notifications or {}) do
+        local content = notification_data(n)
+        if n.code == 101 and (n.sender_id or n.senderId) == uid and content.kind == "party" and content.room == req.room then
+          return result({})
+        end
+      end
+      if not notifications or #notifications < 100 or next_cursor == cursor then break end
+      cursor = next_cursor
+    until not cursor or cursor == ""
     nk.notification_send(req.id,"Party invite",{kind="party",room=req.room},101,uid,true)
     return result({})
   elseif req.action == "challenge" then
@@ -153,7 +166,7 @@ local function social_rpc(ctx, payload)
       for _, n in ipairs(notifications or {}) do
         local content = notification_data(n)
         if (n.code == 100 and content.kind == "challenge") or (n.code == 101 and content.kind == "party") then
-          table.insert(entries,{id=n.id,sender=n.senderId,created=n.createTime,kind=content.kind})
+          table.insert(entries,{id=n.id,sender=n.sender_id or n.senderId,created=n.create_time or n.createTime,kind=content.kind})
         end
       end
       if not notifications or #notifications < 100 or next_cursor == cursor then break end
@@ -171,7 +184,7 @@ local function social_rpc(ctx, payload)
     if not n then return fail("Invite not found.") end
     local content = notification_data(n)
     if n.code == 101 and content.kind == "party" then
-      if req.action == "accept" and not open_party(content.room,n.senderId) then
+      if req.action == "accept" and not open_party(content.room,n.sender_id or n.senderId) then
         return fail("The party is full or unavailable. You can dismiss this invite.")
       end
       nk.notifications_delete_id({req.id},uid)

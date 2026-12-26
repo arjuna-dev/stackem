@@ -59,6 +59,11 @@ var revision := 0
 var responsible := ""
 var impacted := {}
 var last_frame := []
+var follow_targets: Array = []
+var follow_tower: Array = []
+var last_tower_frame: Array = []
+var tower_elapsed := 0.0
+var follow_preview: Variant = null
 var game
 var recording
 var order := []
@@ -370,6 +375,8 @@ func send(data: Dictionary) -> void:
 
 func set_player_name(new_name: String) -> void:
 	player_name = new_name
+	if not is_instance_valid(app):
+		return
 	if app.contacts.token.is_empty():
 		set_avatar(config.get_value("user","avatar","orange"))
 	if is_instance_valid(nickname):
@@ -444,9 +451,36 @@ func _offline() -> void:
 func _process(delta: float) -> void:
 	if Time.get_ticks_msec() >= retry_at:
 		_retry_score()
+	if phase == "playing" and mode == "coop" and is_instance_valid(game) and not game.local_turn and not follow_targets.is_empty():
+		if follow_targets.size() == game.stackable_objects.size():
+			for i in follow_targets.size():
+				var body = game.stackable_objects[i]
+				body.global_transform = body.global_transform.interpolate_with(follow_targets[i], minf(delta * 14.0, 1.0))
+				body.sync_manual_transform()
+	if phase == "playing" and mode == "coop" and is_instance_valid(game) and not game.local_turn and not game.current_stackable.is_dropped and follow_tower.size() == game.stackable_objects.size() - 1:
+		for i in follow_tower.size():
+			var body = game.stackable_objects[i]
+			body.global_transform = body.global_transform.interpolate_with(follow_tower[i], minf(delta * 14.0, 1.0))
+			body.sync_manual_transform()
+	if phase == "playing" and mode == "coop" and is_instance_valid(game) and not game.local_turn and follow_preview != null and not game.current_stackable.is_dropped:
+		var held = game.current_stackable
+		# The active player already checked collisions and movement limits.
+		held.global_transform = held.global_transform.interpolate_with(follow_preview, minf(delta * 14.0, 1.0))
+		held.sync_manual_transform()
 	if phase != "playing" or not is_instance_valid(game) or not game.local_turn or game.round_locked:
 		return
 	preview_elapsed += delta
+	if mode == "coop" and not game.game_over and not game.current_stackable.is_dropped:
+		tower_elapsed += delta
+		if tower_elapsed >= 0.08:
+			tower_elapsed = 0.0
+			var poses := []
+			for body in game.stackable_objects:
+				if body != game.current_stackable:
+					poses.append(game._transform_to_dictionary(body.global_transform))
+			if not poses.is_empty() and poses != last_tower_frame:
+				last_tower_frame = poses
+				send({"action":"tower_frame", "revision":revision, "poses":poses})
 	if mode == "survival":
 		if preview_elapsed >= 0.08 and not game.game_over:
 			_standing_frame("preview")
@@ -475,7 +509,17 @@ func _receive(data: Dictionary) -> void:
 				if mode == "survival":
 					_follow_frame(data)
 				else:
-					game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.pose))
+					follow_preview = game._dictionary_to_transform(data.pose)
+		"fall_frame":
+			if phase == "playing" and mode == "coop" and is_instance_valid(game) and not game.local_turn and data.revision == revision and data.get("poses") is Array and data.poses.size() == game.stackable_objects.size():
+				follow_targets.clear()
+				for pose in data.poses:
+					follow_targets.append(game._dictionary_to_transform(pose))
+		"tower_frame":
+			if phase == "playing" and mode == "coop" and is_instance_valid(game) and not game.local_turn and not game.current_stackable.is_dropped and data.revision == revision and data.get("poses") is Array and data.poses.size() == game.stackable_objects.size() - 1:
+				follow_tower.clear()
+				for pose in data.poses:
+					follow_tower.append(game._dictionary_to_transform(pose))
 		"scores":
 			scores_received.emit(data)
 		"saved":
@@ -611,13 +655,17 @@ func _state(data: Dictionary) -> void:
 	start_button.hide()
 	if phase == "finished":
 		app.infinite_menu.close()
+		if is_instance_valid(game):
+			game.get_node("DesktopUI").hide()
+			if mode == "coop":
+				game.get_node("GameHUD").hide()
 		if is_instance_valid(recording):
 			var collapsed: bool = (mode == "coop" and data.best < 999900) or data.get("collapse",false)
 			recording.finish(heading.get_parent(),not collapsed)
 		var powers: Dictionary = data.get("powers", {})
 		var count := int(data.get("settled_count",0)) if mode == "coop" else int(me.get("best_count",me.get("count",0)))
 		var details := {"pieces":count,"elapsed_ms":maxi(0,Time.get_ticks_msec()-match_started_msec),
-			"powers":{"swap":0,"undo":0,"lock":1-int(powers.get("lock_left",1)),"glue":1-int(powers.get("glue_left",1))}}
+			"powers":{"swap":0,"undo":3-int(powers.get("undo_left",3)) if data.rules_id == "coop_stack_forge" else 0,"lock":1-int(powers.get("lock_left",1)),"glue":1-int(powers.get("glue_left",1))}}
 		record_result(Modes.board_scope(data.rules_id), count, int(data.best) if mode == "coop" else int(me.get("peak",0)), details)
 		panel.show()
 		background.hide()
@@ -659,6 +707,8 @@ func _state(data: Dictionary) -> void:
 						return
 			game.shared_mode_id = str(data.rules_id)
 			game.begin_shared(tower_entries, order[0], pid == data.turn, self, mode == "coop", int(data.settled_count), int(data.origin_y), int(data.best), int(data.elite_at))
+			if data.get("undo", false) and data.get("held") is Dictionary:
+				game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.held))
 			preview_pose = Transform3D.IDENTITY
 			preview_elapsed = 1
 			if mode == "survival":
@@ -695,6 +745,8 @@ func _state(data: Dictionary) -> void:
 	if mode == "coop":
 		var powers: Dictionary = data.get("powers", {})
 		var was_armed: bool = game.glue_armed
+		game.undo_left = int(powers.get("undo_left", 3))
+		game.undo_ready = bool(powers.get("undo_ready", false))
 		game.lock_left = int(powers.get("lock_left", 1))
 		game.glue_left = int(powers.get("glue_left", 1))
 		game.glue_armed = bool(powers.get("glue_armed", false))
@@ -724,14 +776,19 @@ func _state(data: Dictionary) -> void:
 		game.terrain.accept(data,me)
 	elif data.has("drop") and mode == "coop":
 		game.round_locked = true
+		follow_preview = null
 		if data.get("drop_glue", false):
 			game.current_stackable.set_meta("glue_pending", true)
 		if game.infinite_together and data.drop.has("physics"):
 			game.run.apply_physics(game.current_stackable,data.drop.physics)
-		game.current_stackable.apply_manual_transform(game._dictionary_to_transform(data.drop))
+		game.current_stackable.global_transform = game._dictionary_to_transform(data.drop)
+		game.current_stackable.sync_manual_transform()
 		game.current_stackable.commit_drop()
 		if pid == data.turn:
 			_settle_shared(game, revision)
+		else:
+			for body in game.stackable_objects:
+				body.freeze = true
 	hud.refresh(data,me)
 
 
@@ -744,6 +801,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _new_game() -> void:
+	follow_targets.clear()
+	follow_tower.clear()
+	last_tower_frame.clear()
+	tower_elapsed = 0.0
+	follow_preview = null
 	game = app._replace_game(false)
 	game.network_round = true
 	# Keep the collapse recorder alive when the turn board is replaced.
@@ -771,7 +833,16 @@ func request_local_drop(_index, _asset, drop_pose) -> void:
 		var pose = game._transform_to_dictionary(drop_pose)
 		if game.infinite_together:
 			pose.physics = game.run.physics(game.current_stackable)
-		send({"action":"drop","pose":pose,"revision":revision})
+		var message := {"action":"drop","pose":pose,"revision":revision}
+		if game.infinite_together and game.shared_mode_id == "coop_stack_forge" and game.undo_left > 0:
+			var tower_poses := []
+			for piece in game.stackable_objects:
+				if piece.is_dropped:
+					var value = game._transform_to_dictionary(piece.global_transform)
+					value.physics = game.run.physics(piece)
+					tower_poses.append(value)
+			message.tower_poses = tower_poses
+		send(message)
 
 
 func request_coop_power(power: String) -> void:
@@ -796,6 +867,11 @@ func _settle_shared(board, turn: int) -> void:
 		await get_tree().physics_frame
 		if not is_instance_valid(board) or game != board or board.game_over or revision != turn:
 			return
+		if frames % maxi(1, roundi(Engine.physics_ticks_per_second * 0.08)) == 0:
+			var live_poses := []
+			for body in board.stackable_objects:
+				live_poses.append(board._transform_to_dictionary(body.global_transform))
+			send({"action":"fall_frame", "revision":turn, "poses":live_poses})
 		if board.infinite_together and frames > 15 * Engine.physics_ticks_per_second:
 			_lost("Unstable tower")
 			return

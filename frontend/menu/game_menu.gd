@@ -12,7 +12,6 @@ signal challenge_requested
 signal invites_requested
 signal account_action_requested
 signal name_submitted(value: String)
-signal profile_requested
 
 const Levels = preload("res://game_levels.gd")
 const GameModes = preload("res://game_modes.gd")

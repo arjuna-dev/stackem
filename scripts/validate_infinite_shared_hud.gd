@@ -32,6 +32,43 @@ func run() -> void:
 	assert(rise.game_over, "A non-foundation piece touching the platform ends the round")
 	rise.queue_free()
 	await process_frame
+	var restored = preload("res://main.tscn").instantiate()
+	root.add_child(restored)
+	restored.network_round = true
+	restored.run.variant = 1
+	restored.shared_mode_id = "coop_high_rise"
+	restored.run.current = {"shape":"Cube", "scale":Vector3.ONE, "size":1.0,
+		"angle":0.0, "basis":Basis.IDENTITY, "band":2}
+	var pose = restored._transform_to_dictionary(Transform3D(Basis.IDENTITY, Vector3(0, 1.35, 0)))
+	restored.begin_shared([{"piece":"native:Cube", "pose":pose}], "native:Cube", true, self, true, 1)
+	assert(restored.current_stackable.get_world_bounds(restored.current_stackable.global_transform).position.y > restored.stackable_objects[0].get_world_top_y(), "The next shared piece must spawn above the restored tower")
+	var viewer = preload("res://frontend/multiplayer/arena.gd").new()
+	viewer.game = restored
+	viewer.phase = "playing"
+	viewer.mode = "coop"
+	viewer.revision = 2
+	viewer.retry_at = Time.get_ticks_msec() + 100000
+	restored.local_turn = false
+	var original_held = restored.current_stackable.global_position
+	var preview = restored._transform_to_dictionary(Transform3D(Basis.IDENTITY, original_held + Vector3(1, 0, 0)))
+	viewer._receive({"event":"preview", "revision":2, "pose":preview})
+	assert(restored.current_stackable.global_position.is_equal_approx(original_held), "Remote held movement should be smoothed over frames")
+	viewer._process(0.04)
+	assert(restored.current_stackable.global_position.x > original_held.x, "Remote held movement must approach its target")
+	viewer._process(0.08)
+	assert(restored.current_stackable.global_position.is_equal_approx(original_held + Vector3.RIGHT), "Remote motion must not be clipped by local input limits")
+	restored.current_stackable.commit_drop()
+	restored._on_piece_ground_contact(restored.current_stackable)
+	assert(not restored.game_over, "A spectator contact must wait for the active player's result")
+	var frame := [pose, restored._transform_to_dictionary(Transform3D(Basis.IDENTITY, Vector3(0, 4, 0)))]
+	viewer._receive({"event":"fall_frame", "revision":2, "poses":frame})
+	assert(viewer.follow_targets.size() == 2, "Spectators must follow the active player's physics frames")
+	var before: float = restored.current_stackable.global_position.y
+	viewer._process(0.04)
+	assert(restored.current_stackable.global_position.y < before, "The spectator must move toward the received position")
+	viewer.free()
+	restored.queue_free()
+	await process_frame
 	var game = preload("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.network_round = true
@@ -44,6 +81,7 @@ func run() -> void:
 	game.run.current = {"shape":"Cube", "scale":Vector3.ONE, "size":1.0, "angle":0.0,
 		"basis":Basis.IDENTITY, "band":2, "offset":Vector3(0.65,0,-0.25)}
 	game.begin_shared([], "native:Cube", true, self, true, 0)
+	assert(game.best_label == null, "Shared games must not create the solo title and personal best HUD")
 	var opening = game.current_stackable
 	assert(is_equal_approx(opening.position.x,0.65) and is_equal_approx(opening.position.z,-0.25), "Canonical shared displacement required")
 	opening.apply_manual_transform(Transform3D(Basis.IDENTITY, Vector3(0,2,0)))

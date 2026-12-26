@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import time
 import urllib.request
 import uuid
@@ -104,6 +105,16 @@ def main():
         assert record["username"] == alice
         assert not rpc("stackem_social", {"action": "run", "scope": "infinite_rules2_v1",
                                          "id": contact["id"]}, a)["ok"]
+
+        party = rpc("stackem_arena", {"action": "create", "protocol": 2, "rules_version": 1,
+                                     "mode": "coop", "capacity": 2}, a)
+        subprocess.run(
+            ["node", str(ROOT / "scripts/check_party_invites_nakama.mjs")], check=True,
+            env={**os.environ, "BASE": base, "A": a, "B": b, "ROOM": party["match_id"],
+                 "FRIEND": contact["id"]}, timeout=30,
+        )
+        if "--party-only" in sys.argv:
+            return
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             rooms = list(pool.map(

@@ -17,7 +17,7 @@ local nk={
   json_encode=function(x) return x end,
   json_decode=function(x) return x end,
   file_read=function(path)
-    if path=="mode_rules.json" then return {protocol=2,rules_version=1,modes={sky_race={seconds=60,powers={}}}} end
+    if path=="mode_rules.json" then return {protocol=2,rules_version=1,modes={sky_race={seconds=60,powers={}},coop_stack_forge={powers={}}}} end
     if path=="catalog.txt" then return '"name":"cube"' end
     return {{pieces={"cube"}}}
   end,
@@ -121,6 +121,31 @@ act(a,"start")
 act(a,"loaded",s.epoch)
 arena.match_leave({},d,1,s,{c})
 assert(s.phase=="lobby" and not s.starts_at and not s.players[1].ready)
+local coop=arena.match_init({}, {mode="coop",host="a",capacity=2,code="EEEEEEEE"})
+coop.players={{id="a",lives=1},{id="b",lives=1}}
+coop.sessions={a="1",b="2"}
+coop.phase,coop.turn,coop.revision,coop.pending="playing","a",4,false
+s=coop
+local p={origin={0,4,0},quaternion={0,0,0,1}}
+coop.pending=true
+last=nil
+arena.match_loop({},d,1,s,{{sender=a,op_code=1,data={action="fall_frame",revision=4,poses={p}}}})
+assert(last and last.event=="fall_frame" and #last.poses==1, "the active player's falling piece must be relayed")
+last=nil
+arena.match_loop({},d,1,s,{{sender=b,op_code=1,data={action="fall_frame",revision=4,poses={p}}}})
+assert(not last, "spectators cannot send physics frames")
+coop.pending=false
+coop.tower={{pose=p}}
+last=nil
+arena.match_loop({},d,1,s,{{sender=a,op_code=1,data={action="tower_frame",revision=4,poses={p}}}})
+assert(last and last.event=="tower_frame" and #last.poses==1, "moving placed pieces must reach spectators between drops")
+last=nil
+arena.match_loop({},d,1,s,{{sender=b,op_code=1,data={action="tower_frame",revision=4,poses={p}}}})
+assert(not last, "spectators cannot send tower frames")
+arena.match_loop({},d,1,s,{{sender=b,op_code=1,data={action="lost",revision=4}}})
+assert(s.phase=="playing", "only the turn owner can report a loss")
+arena.match_loop({},d,1,s,{{sender=a,op_code=1,data={action="lost",revision=4}}})
+assert(s.phase=="finished", "a collapse between drops must finish the match")
 ''')
 """
         result = subprocess.run(["uv", "run", "--with", "lupa", "python", "-c", program],

@@ -1,6 +1,7 @@
 extends Node3D
 
 signal stack_settled(count: int, height: int)
+signal undo_requested
 signal tower_lost(reason: String)
 signal recreate_requested(path: String)
 signal challenge_friend_requested(code: String)
@@ -10,6 +11,11 @@ var diagnostics
 var practice_run := false
 var library_first_shape := ""
 var run_started_msec := 0
+var undo_left := 3
+var undo_ready := false
+var undo_slot := "user://infinite-undo.tmpdata"
+var undo_button: Button
+var result_undo: Button
 var lock_left := 1
 var glue_left := 1
 var glue_armed := false
@@ -133,6 +139,7 @@ var stalled_seconds := 0.0
 var replay := preload("res://scripts/run_replay.gd").new()
 
 func _ready():
+	undo_button = Button.new()
 	lock_button = Button.new()
 	glue_button = Button.new()
 	var tools := HBoxContainer.new()
@@ -142,17 +149,24 @@ func _ready():
 	tools.offset_bottom = -100
 	tools.offset_left = -365
 	tools.offset_right = 365
+	tools.add_child(undo_button)
 	tools.add_child(lock_button)
 	tools.add_child(glue_button)
 	tools.add_theme_constant_override("separation", 12)
 	tools.alignment = BoxContainer.ALIGNMENT_CENTER
-	for button in [lock_button, glue_button]:
+	for button in [undo_button, lock_button, glue_button]:
 		button.theme = StackTheme.create()
 		button.theme_type_variation = &"PrimaryButton"
 		button.custom_minimum_size = Vector2(145, 48)
 		button.add_theme_font_size_override("font_size", 16)
 	lock_button.custom_minimum_size.x = 230
 	lock_button.add_theme_font_size_override("font_size", 13)
+	undo_button.pressed.connect(_request_undo)
+	result_undo = Button.new()
+	result_undo.text = "Undo last drop"
+	result_undo.hide()
+	result_undo.pressed.connect(_request_undo)
+	$GameHUD/ResultPanel/Content.add_child(result_undo)
 	lock_button.pressed.connect(_lock_tower)
 	glue_button.pressed.connect(_toggle_glue)
 	lock_button.tooltip_text = "Freeze the tower in place. One use per run."
@@ -531,6 +545,19 @@ func _clear_loaded_rest() -> void:
 func _capture_drop() -> void:
 	if is_instance_valid(diagnostics):
 		diagnostics.capture_drop(current_stackable)
+	if run.variant == 2 and undo_left > 0:
+		undo_ready = preload("res://scripts/infinite_save.gd").write(self, undo_slot)
+
+
+func _request_undo() -> void:
+	if infinite_together and network_round:
+		if not local_turn or round_locked or coop_power_pending or undo_left <= 0 or not undo_ready:
+			return
+		coop_power_pending = true
+		multiplayer_controller.request_coop_power("undo")
+		_update_tools()
+	elif undo_ready and undo_left > 0:
+		undo_requested.emit()
 
 
 func _lock_tower() -> bool:
@@ -638,10 +665,13 @@ func _update_tools() -> void:
 	var solo: bool = run.variant == 2 and not network_round and local_mode == "infinite"
 	var coop: bool = infinite_together and network_round and GameModes.supports_power(shared_mode_id, "glue")
 	lock_button.get_parent().visible = (solo or coop) and not game_over
+	undo_button.text = "Undo  %d" % undo_left
+	result_undo.visible = solo and game_over and undo_ready and undo_left > 0 and best_height < InfiniteTower.CAP_CM
 	lock_button.text = "Lock-in entire tower  %d" % lock_left
 	glue_button.text = ("Glue Piece ON  %d" if glue_armed else "Glue Piece  %d") % glue_left
 	var held: bool = is_instance_valid(current_stackable) and not current_stackable.is_dropped
 	var power_unavailable: bool = not held or (coop and (not local_turn or round_locked or coop_power_pending))
+	undo_button.disabled = undo_left <= 0 or not undo_ready or power_unavailable
 	lock_button.disabled = lock_left <= 0 or power_unavailable or run.count == 0
 	glue_button.disabled = glue_left <= 0 or power_unavailable
 	glue_button.modulate = Color("ffe08a") if glue_armed else Color.WHITE
@@ -1404,7 +1434,7 @@ func _prepare_current_asset(screen_next := false) -> void:
 				spawn.origin.x = previous.global_position.x
 				spawn.origin.z = previous.global_position.z
 		var height := get_tower_height_cm()
-		if run.variant:
+		if run.variant and not network_round:
 			height = 0
 			for piece in _supported_solids():
 				if piece.credited:
@@ -1789,7 +1819,7 @@ func _apply_mode_camera_and_world() -> void:
 	)
 	if not multiplayer_active:
 		$DesktopUI/CameraGuide.text += "\nP / Esc   Pause       Enter   Restart       F11   Full screen"
-	if run.variant and not best_label:
+	if run.variant and not network_round and not best_label:
 		_setup_solo_hud()
 	if mode_25d_enabled:
 		_create_25d_barriers()
@@ -1885,6 +1915,8 @@ func _race_contact(body: Node) -> void:
 
 func _on_piece_ground_contact(piece: RigidBody3D) -> void:
 	if infinite_together:
+		if not local_turn:
+			return
 		if piece.foundation or piece.has_meta("glue_pending") or piece.has_meta("glue_targets") and $Ground in piece.get_meta("glue_targets"):
 			return
 	elif not terrain and (dropped_count <= 1 or (piece == stackable_objects.front() and piece.is_dropped)):

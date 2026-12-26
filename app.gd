@@ -91,7 +91,6 @@ func _ready() -> void:
 	menu.recreate_history_requested.connect(infinite_menu.choose_recreation)
 	menu.challenge_requested.connect(contacts.open_contacts)
 	menu.invites_requested.connect(contacts.open_invites)
-	menu.profile_requested.connect(contacts.open_profile)
 	menu.name_submitted.connect(_rename_player)
 	var version := Label.new()
 	version.text = "v" + str(ProjectSettings.get_setting("application/config/version"))
@@ -277,6 +276,7 @@ func _replace_game(
 	add_child(game)
 	if mode == "infinite":
 		game.challenge_friend_requested.connect(contacts.open_contacts)
+		game.undo_requested.connect(_undo_infinite.bind(game))
 		game.recreate_requested.connect(_recreate_drop)
 		game.run.settings = infinite_menu.generation.duplicate(true)
 		game.run.variant = infinite_menu.variant
@@ -330,6 +330,37 @@ func _replace_game(
 	return game
 
 
+func _undo_infinite(game) -> void:
+	if get_node_or_null("Main") != game or game.run.variant != 2 or not game.undo_ready or game.undo_left <= 0:
+		return
+	var Save = preload("res://scripts/infinite_save.gd")
+	if Save.read(game.undo_slot).is_empty():
+		return
+	var remaining: int = game.undo_left - 1
+	var locks: int = game.lock_left
+	var glue: int = game.glue_left
+	var piece_mark: int = game.reward_piece_mark
+	var height_mark: int = game.reward_height_mark
+	var practice: bool = game.practice_run
+	var diagnostic_path: String = game.diagnostic_root
+	var slot: String = game.undo_slot
+	var replacement = _replace_game(false, "infinite")
+	replacement.run.variant = 2
+	replacement.practice_run = practice
+	replacement.diagnostic_root = diagnostic_path
+	replacement.undo_slot = slot
+	if not Save.consume(replacement, slot):
+		push_error("Could not restore undo checkpoint")
+		return
+	replacement.undo_left = remaining
+	replacement.lock_left = locks
+	replacement.glue_left = glue
+	replacement.glue_armed = false
+	replacement.reward_piece_mark = maxi(piece_mark, replacement.reward_piece_mark)
+	replacement.reward_height_mark = maxi(height_mark, replacement.reward_height_mark)
+	replacement._update_tools()
+
+
 func _recreate_drop(path: String) -> void:
 	var Save = preload("res://scripts/infinite_save.gd")
 	var data := Save.read(path)
@@ -379,7 +410,7 @@ func _record_infinite_result(game) -> void:
 	if game.run.history_complete:
 		code = preload("res://scripts/friend_challenge.gd").encode(game.run.piece_history, game.best_height, game.run.variant, game.run.auto_lock)
 	var details := {"pieces":game.run.count, "elapsed_ms":Time.get_ticks_msec() - game.run_started_msec,
-		"powers":{"lock":1-game.lock_left, "glue":1-game.glue_left},
+		"powers":{"undo":3-game.undo_left, "lock":1-game.lock_left, "glue":1-game.glue_left},
 		"code":code}
 	arena.record_result(scope, game.run.count, game.best_height, details)
 	var leaderboard = $LeaderboardPanel.client

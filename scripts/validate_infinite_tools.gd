@@ -14,7 +14,7 @@ func run():
 	game.start_local_game("infinite")
 	assert(preload("res://scripts/infinite_save.gd").write(game, "user://tools-test.run"))
 	var data = preload("res://scripts/infinite_save.gd").read("user://tools-test.run")
-	assert(not data.has("swaps_left") and not data.has("undo_left"))
+	assert(not data.has("swaps_left") and data.undo_left == 3)
 	DirAccess.remove_absolute("user://tools-test.run")
 	# Swapping away from a large compound piece must remove its collision cells.
 	var held_piece = game.current_stackable

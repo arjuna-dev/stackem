@@ -48,7 +48,7 @@ static func write(game, path := "") -> bool:
 		"auto_lock":run.auto_lock, "generation":run.settings,"current":run.current,"upcoming":run.upcoming,
 		"piece_history":run.piece_history, "history_complete":run.history_complete, "challenge_pieces":run.challenge_pieces, "challenge_height":run.challenge_height,
 		"next_piece":game.current_asset, "held":game.current_stackable.global_transform,
-		"lock_left":game.lock_left, "glue_left":game.glue_left, "glue_armed":game.glue_armed,
+		"undo_left":game.undo_left, "lock_left":game.lock_left, "glue_left":game.glue_left, "glue_armed":game.glue_armed,
 		"reward_piece_mark":game.reward_piece_mark, "reward_height_mark":game.reward_height_mark,
 		"seed":run.rng.seed, "state":run.rng.state, "settings":settings,
 		"yaw":game.camera.current_yaw, "pitch":game.camera.pitch,
@@ -109,6 +109,7 @@ static func consume(game, path := "") -> bool:
 	# resurrect a used checkpoint. The temporary name is never loaded.
 	if DirAccess.rename_absolute(path, path + ".used") != OK:
 		return false
+	game.undo_left = int(data.get("undo_left", 3))
 	game.lock_left = int(data.get("lock_left", 1))
 	game.glue_left = int(data.get("glue_left", 1))
 	game.glue_armed = game.run.variant == 2 and bool(data.get("glue_armed", false))

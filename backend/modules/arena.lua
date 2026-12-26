@@ -32,9 +32,9 @@ local modes = {coop="coop_stack_forge", coop_high_rise="coop_high_rise", surviva
 local function configure_mode(s, wire)
   s.wire_mode,s.mode_id = wire,modes[wire]
   s.mode = wire == "coop_high_rise" and "coop" or wire
-  s.lock_left,s.glue_left = 0,0
+  s.lock_left,s.glue_left,s.undo_left,s.undo_checkpoint = 0,0,0,nil
   for _,power in ipairs(rules[s.mode_id].powers) do
-    s[power.."_left"] = 1
+    s[power.."_left"] = power == "undo" and 3 or 1
   end
 end
 
@@ -377,7 +377,7 @@ local function update(s,d,msg)
   msg.countdown, msg.epoch, msg.mode, msg.queued = s.countdown, s.epoch, s.mode, s.queued or false
   if s.mode == "coop" then
     msg.auto_lock = s.auto_lock
-    msg.powers = {lock_left=s.lock_left, glue_left=s.glue_left, glue_armed=s.glue_armed}
+    msg.powers = {lock_left=s.lock_left, glue_left=s.glue_left, glue_armed=s.glue_armed, undo_left=s.undo_left, undo_ready=s.undo_checkpoint ~= nil and not s.pending}
   end
   msg.capacity, msg.can_start = s.capacity, s.phase == "lobby" and not s.queued and not s.starts_at and can_start(s)
   send(d,msg)
@@ -403,7 +403,7 @@ local function finish(s,d,result)
       if not existing or not existing[1] or tonumber(existing[1].score) < score then
         local metadata = {pieces=s.mode == "coop" and s.count or p.best_count,
           elapsed_ms=math.max(0,played_at-(s.started or played_at)), played_at=played_at,
-          powers={swap=0,undo=0,lock=s.mode_id == "coop_stack_forge" and 1-s.lock_left or 0,
+          powers={swap=0,undo=s.mode_id == "coop_stack_forge" and 3-s.undo_left or 0,lock=s.mode_id == "coop_stack_forge" and 1-s.lock_left or 0,
             glue=s.mode_id == "coop_stack_forge" and 1-s.glue_left or 0}}
         nk.leaderboard_record_write(board, p.id, p.name, score, 0, metadata)
       end
@@ -727,8 +727,32 @@ end
 local function shared(s,d,p,index,m)
   if s.turn ~= p.id or m.revision ~= s.revision then return end
   if s.mode == "survival" then return standing(s,d,m) end
+  if m.action == "lost" then
+    return finish(s,d,string.format("Team best: %.2f m",s.best/100))
+  end
   if not s.pending then
+    if m.action == "tower_frame" then
+      if type(m.poses) ~= "table" or #m.poses ~= #s.tower then return end
+      local poses = {}
+      for i, source in ipairs(m.poses) do
+        poses[i] = pose(source)
+        if not poses[i] then return end
+        poses[i].physics = nil
+      end
+      return send(d,{event="tower_frame",revision=s.revision,poses=poses})
+    end
     if m.action == "power" and s.mode_id == "coop_stack_forge" then
+      if m.power == "undo" and s.undo_left > 0 and s.undo_checkpoint then
+        local previous = s.undo_checkpoint
+        s.tower,s.order,s.recipes = previous.tower,previous.order,previous.recipes
+        s.count,s.origin,s.best,s.elite = previous.count,previous.origin,previous.best,previous.elite
+        s.draw_state,s.draw_count = previous.draw_state,previous.draw_count
+        s.preview,s.glue_armed,s.active_glue = previous.held,false,false
+        s.undo_left,s.undo_checkpoint = s.undo_left-1,nil
+        s.revision = s.revision+1
+        arm_turn(s)
+        return update(s,d,{order=s.order,tower=s.tower,held=s.preview,undo=true})
+      end
       if m.power == "glue" and s.glue_left > 0 then
         s.glue_armed = not s.glue_armed
         return update(s,d)
@@ -750,14 +774,38 @@ local function shared(s,d,p,index,m)
     if m.action ~= "drop" and m.action ~= "preview" then return end
     local value = pose(m.pose)
     if not value then return end
-    if m.action == "drop" then return release(s,d,value) end
+    if m.action == "drop" then
+      if s.mode_id == "coop_stack_forge" and s.undo_left > 0 then
+        local tower = {}
+        -- Older clients do not send a live frame. Keep those clients playable,
+        -- using the most recently settled poses for their checkpoint.
+        if m.tower_poses ~= nil and (type(m.tower_poses) ~= "table" or #m.tower_poses ~= #s.tower) then return end
+        for i,source in ipairs(s.tower) do
+          local position = pose(m.tower_poses and m.tower_poses[i] or source.pose)
+          if not position then return end
+          tower[i] = {piece=source.piece,recipe=source.recipe,pose=position,band=source.band,
+            previous_band=source.previous_band,power_locked=source.power_locked,glue_target=source.glue_target}
+        end
+        s.undo_checkpoint = {tower=tower,order=s.order,recipes=s.recipes,count=s.count,origin=s.origin,
+          best=s.best,elite=s.elite,draw_state=s.draw_state,draw_count=s.draw_count,held=value}
+      end
+      return release(s,d,value)
+    end
     s.preview = value
     send(d,{event="preview",revision=s.revision,pose=value})
     return
   end
-  if m.action == "lost" then
-    return finish(s,d,string.format("Team best: %.2f m",s.best/100))
-  elseif m.action ~= "settled" then return end
+  if m.action == "fall_frame" then
+    if type(m.poses) ~= "table" or #m.poses ~= #s.tower+1 then return end
+    local poses = {}
+    for i, source in ipairs(m.poses) do
+      poses[i] = pose(source)
+      if not poses[i] then return end
+      poses[i].physics = nil
+    end
+    return send(d,{event="fall_frame",revision=s.revision,poses=poses})
+  end
+  if m.action ~= "settled" then return end
   if s.mode_id=="coop_high_rise" and m.support~=nil and not between(m.support,0,1) then return end
   local count = s.count+1
   local expected = s.auto_lock and math.min(count,40) or count
