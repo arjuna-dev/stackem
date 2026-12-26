@@ -14,6 +14,13 @@ func run() -> void:
 	assert(Challenge.decode(locked_code).get("auto_lock", false), "Challenge must preserve auto-lock")
 	var parsed: Dictionary = Challenge.decode(code)
 	assert(parsed.get("pieces") == pieces and parsed.get("height") == 1234 and parsed.get("variant") == 1)
+	var future := parsed.duplicate(true)
+	future.rules_version = 999
+	assert(Challenge.decode(Challenge.PREFIX + Marshalls.raw_to_base64(var_to_bytes(future))).is_empty(), "Future challenge must be rejected")
+	var legacy := parsed.duplicate(true)
+	legacy.erase("rules_version")
+	legacy.erase("mode_id")
+	assert(Challenge.decode(Challenge.PREFIX + Marshalls.raw_to_base64(var_to_bytes(legacy))).pieces == pieces)
 	assert(Challenge.decode("not a challenge").is_empty())
 	assert(Challenge.encode([], 5, 1).is_empty())
 	var board = Game.instantiate()

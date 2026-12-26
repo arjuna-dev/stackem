@@ -8,6 +8,19 @@ static func duration_seconds(id: String) -> int:
 	return int(RULES.data.modes[id].seconds)
 
 
+# Missing tags identify existing rules2 data only. Never interpret them
+# as new competitive rules when routing a saved run or a challenge.
+static func legacy_rules(variant: int) -> Dictionary:
+	return {"mode_id":"infinite_rules2_v%d" % variant, "rules_version":2}
+
+
+static func compatible_legacy(data: Dictionary) -> bool:
+	if not data.has("mode_id") and not data.has("rules_version"):
+		return true
+	var expected := legacy_rules(int(data.get("variant",0)))
+	return data.get("mode_id") == expected.mode_id and data.get("rules_version") == expected.rules_version
+
+
 const INFINITE = "infinite"
 const FREE_STACK = "free_stack"
 const FREE_STACK_25D = "free_stack_25d"

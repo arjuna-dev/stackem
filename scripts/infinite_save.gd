@@ -58,6 +58,7 @@ static func write(game, path := "") -> bool:
 	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if not file:
 		return false
+	data.merge(preload("res://game_modes.gd").legacy_rules(run.variant))
 	var payload := var_to_bytes(data)
 	file.store_buffer(_digest(payload))
 	file.store_buffer(payload)
@@ -83,6 +84,8 @@ static func read(path := SLOT) -> Dictionary:
 		return {}
 	var data = bytes_to_var(bytes.slice(32))
 	if not data is Dictionary or data.get("version") not in [1, 2, 3, 4, VERSION]:
+		return {}
+	if not preload("res://game_modes.gd").compatible_legacy(data):
 		return {}
 	if not data.has_all(["count","archived","bodies","next_piece","held","settings","best","origin_y","state","seed","yaw","pitch","offset","zoom"]):
 		return {}

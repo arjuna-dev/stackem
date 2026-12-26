@@ -6,6 +6,7 @@ const Groups = preload("res://architecture_groups.json")
 
 static func encode(pieces: Array, height: int, variant: int, auto_lock := false) -> String:
 	var data := {"pieces":pieces, "height":height, "variant":variant, "auto_lock":auto_lock}
+	data.merge(preload("res://game_modes.gd").legacy_rules(variant))
 	if not _valid(data):
 		return ""
 	var code := PREFIX + Marshalls.raw_to_base64(var_to_bytes(data))
@@ -22,6 +23,8 @@ static func decode(code: String) -> Dictionary:
 	return data if data is Dictionary and _valid(data) else {}
 
 static func _valid(data: Dictionary) -> bool:
+	if not preload("res://game_modes.gd").compatible_legacy(data):
+		return false
 	if data.has("auto_lock") and not data.auto_lock is bool:
 		return false
 	if not data.get("pieces") is Array or data.pieces.is_empty() or data.pieces.size() > 2000:
