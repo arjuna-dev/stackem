@@ -49,13 +49,86 @@ local function names(ids)
 end
 
 local cosmetics = require("cosmetics")
-local function open_party(code, sender)
-  if type(sender) ~= "string" or sender == "" then return false end
-  if type(code) ~= "string" or #code ~= 8 or not code:match("^%x+$") then return false end
-  local entry = nk.storage_read({{collection="arena_codes",key=code}})[1]
-  if not entry then return false end
-  local ok, confirmed = pcall(nk.match_signal,entry.value.id,"invite:"..sender)
-  return ok and confirmed==code
+local function party_info(code,sender,recipient)
+  if type(code)~="string" or #code~=8 or not code:match("^%x+$") then return end
+  local entry=nk.storage_read({{collection="arena_codes",key=code}})[1]
+  if not entry then return end
+  local ok,reply=pcall(nk.match_signal,entry.value.id,"invite:"..sender..":"..recipient)
+  if not ok or not reply or reply=="" then return end
+  local info=nk.json_decode(reply)
+  if type(info)=="table" and info.room==code then
+    info.match=entry.value.id
+    return info
+  end
+end
+
+-- One private, server-owned mailbox per recipient. Updating the same key
+-- refreshes the invitation atomically even for concurrent sends. A socket
+-- notification only wakes the client, never authorizes a join.
+local function mailbox(uid,edit)
+  local key={collection="stackem_party_invites",key=uid}
+  for _=1,8 do
+    local row=nk.storage_read({key})[1]
+    local mail=row and row.value or {}
+    local now=nk.time()
+    local changed=false
+    for id,invite in pairs(mail) do
+      if invite.expires<=now then mail[id],changed=nil,true end
+    end
+    local write,reply,notify=edit(mail,now)
+    if not write and not changed then return reply end
+    local ok=pcall(nk.storage_write,{{collection=key.collection,key=uid,value=mail,
+      version=row and row.version or "*",permission_read=0,permission_write=0}})
+    if ok then
+      if notify then pcall(nk.notification_send,uid,"Party invite",{kind="party"},101,notify,false) end
+      return reply
+    end
+  end
+  return fail("Could not update invitations. Try again.")
+end
+
+local function valid_invite(invite,recipient)
+  local info=party_info(invite.room,invite.sender,recipient)
+  if info and info.match==invite.match and info.generation==invite.generation then return info end
+end
+
+local function invite_party(uid,req)
+  if type(req.id)~="string" or type(req.room)~="string" or #req.room~=8 or not req.room:match("^%x+$")
+      or not is_contact(uid,req.id) then return fail("Select a friend first.") end
+  local id="party:"..uid..":"..req.room
+  return mailbox(req.id,function(mail,now)
+    if req.action=="cancel_invite" then
+      mail[id]=nil
+      return true,result({})
+    end
+    local info=party_info(req.room,uid,req.id)
+    if not info then return false,fail("This party is not accepting invitations.") end
+    local previous=mail[id]
+    mail[id]={room=req.room,sender=uid,match=info.match,generation=info.generation,created=now,expires=now+300000}
+    local fresh=not previous or previous.match~=info.match or previous.generation~=info.generation
+    return true,result({expires=now+300000}),fresh and uid
+  end)
+end
+
+local function list_invitations(uid,challenges)
+  return mailbox(uid,function(mail)
+    local entries,ids,changed={},{},false
+    for id,invite in pairs(mail) do
+      local party=valid_invite(invite,uid)
+      if party then
+        table.insert(entries,{id=id,kind="party",sender=invite.sender,created=invite.created,
+          expires=invite.expires,mode=party.mode,avatar=party.avatar,size=party.size,capacity=party.capacity})
+      else
+        mail[id],changed=nil,true
+      end
+    end
+    table.sort(entries,function(a,b) return a.created>b.created end)
+    for _,challenge in ipairs(challenges) do table.insert(entries,challenge) end
+    for _,n in ipairs(entries) do if n.sender then table.insert(ids,n.sender) end end
+    local lookup=names(ids)
+    for _,n in ipairs(entries) do n.name=lookup[n.sender] or "Player" end
+    return changed,result({invites=entries})
+  end)
 end
 
 local function notification_data(n)
@@ -129,23 +202,8 @@ local function social_rpc(ctx, payload)
       return fail("This entry has no saved piece sequence.")
     end
     return result({code=objects[1].value.code})
-  elseif req.action == "invite_party" then
-    if type(req.id) ~= "string" or not is_contact(uid,req.id) then return fail("Select a friend first.") end
-    if not open_party(req.room,uid) then return fail("This party is not accepting invitations.") end
-    local cursor = nil
-    repeat
-      local notifications, next_cursor = nk.notifications_list(req.id,100,cursor)
-      for _, n in ipairs(notifications or {}) do
-        local content = notification_data(n)
-        if n.code == 101 and (n.sender_id or n.senderId) == uid and content.kind == "party" and content.room == req.room then
-          return result({})
-        end
-      end
-      if not notifications or #notifications < 100 or next_cursor == cursor then break end
-      cursor = next_cursor
-    until not cursor or cursor == ""
-    nk.notification_send(req.id,"Party invite",{kind="party",room=req.room},101,uid,true)
-    return result({})
+  elseif req.action=="invite_party" or req.action=="cancel_invite" then
+    return invite_party(uid,req)
   elseif req.action == "challenge" then
     if type(req.id) ~= "string" or not is_contact(uid,req.id) then return fail("Select a contact first.") end
     if type(req.code) ~= "string" or #req.code > 1000000 or not req.code:match("^STACKEM1:[%w%+/%=]+$") then
@@ -157,36 +215,39 @@ local function social_rpc(ctx, payload)
     nk.notification_send(req.id,"Friend challenge",{kind="challenge",key=key},100,uid,true)
     return result({})
   elseif req.action == "inbox" then
-    local entries, cursor = {}, nil
+    local entries, legacy, cursor = {}, {}, nil
     repeat
       local notifications, next_cursor = nk.notifications_list(uid,100,cursor)
       for _, n in ipairs(notifications or {}) do
         local content = notification_data(n)
-        if (n.code == 100 and content.kind == "challenge") or (n.code == 101 and content.kind == "party") then
+        if n.code==101 and content.kind=="party" then
+          -- Old notifications cannot establish the current lobby generation.
+          table.insert(legacy,n.id)
+        elseif n.code==100 and content.kind=="challenge" then
           table.insert(entries,{id=n.id,sender=n.sender_id or n.senderId,created=n.create_time or n.createTime,kind=content.kind})
         end
       end
       if not notifications or #notifications < 100 or next_cursor == cursor then break end
       cursor = next_cursor
     until not cursor or cursor == ""
-    local ids = {}
-    for _, n in ipairs(entries) do if n.sender then table.insert(ids,n.sender) end end
-    local lookup = names(ids)
-    for _, n in ipairs(entries) do n.name = lookup[n.sender] or "Player" end
-    return result({invites=entries})
+    if #legacy>0 then nk.notifications_delete_id(legacy,uid) end
+    return list_invitations(uid,entries)
   elseif req.action == "accept" or req.action == "dismiss" then
     if type(req.id) ~= "string" then return fail("Invalid invite.") end
+    if req.id:sub(1,6)=="party:" then
+      return mailbox(uid,function(mail)
+        local invite=mail[req.id]
+        if not invite then return false,fail("Invitation expired or canceled.") end
+        mail[req.id]=nil
+        if req.action=="dismiss" then return true,result({}) end
+        if not valid_invite(invite,uid) then return true,fail("The party is full or unavailable.") end
+        return true,result({room=invite.room})
+      end)
+    end
     local notifications = nk.notifications_get_id({req.id},uid) or {}
     local n = notifications[1]
     if not n then return fail("Invite not found.") end
     local content = notification_data(n)
-    if n.code == 101 and content.kind == "party" then
-      if req.action == "accept" and not open_party(content.room,n.sender_id or n.senderId) then
-        return fail("The party is full or unavailable. You can dismiss this invite.")
-      end
-      nk.notifications_delete_id({req.id},uid)
-      return result({room=req.action == "accept" and content.room or nil})
-    end
     if n.code ~= 100 or content.kind ~= "challenge" then return fail("Invite not found.") end
     local key = content.key
     local code = nil

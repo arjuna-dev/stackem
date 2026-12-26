@@ -362,6 +362,14 @@ local function can_start(s)
   return true
 end
 
+local function can_rematch(s)
+  if #s.players < MIN then return false end
+  for _,p in ipairs(s.players) do
+    if p.left or not s.sessions[p.id] then return false end
+  end
+  return true
+end
+
 local function update(s,d,msg)
   msg = msg or {}
   msg.event, msg.players, msg.phase = "state", s.players, s.phase
@@ -374,6 +382,10 @@ local function update(s,d,msg)
   msg.mode_id, msg.rules_id = s.wire_mode, s.mode_id
   msg.code=s.code
   msg.public=s.public
+  if s.phase=="finished" then
+    msg.quick_restart=can_rematch(s)
+    msg.elapsed_ms=s.elapsed_ms
+  end
   msg.countdown, msg.epoch, msg.mode, msg.queued = s.countdown, s.epoch, s.mode, s.queued or false
   if s.mode == "coop" then
     msg.auto_lock = s.auto_lock
@@ -394,6 +406,7 @@ end
 local function finish(s,d,result)
   s.phase,s.result = "finished",result
   local played_at = nk.time()
+  s.elapsed_ms=math.max(0,played_at-(s.started or played_at))
   for _, p in ipairs(s.players) do
     local score = s.mode == "pieces" and p.best_count or p.peak
     if s.mode == "coop" then score = s.best end
@@ -402,7 +415,7 @@ local function finish(s,d,result)
       local _, existing = nk.leaderboard_records_list(board,{p.id},1,"")
       if not existing or not existing[1] or tonumber(existing[1].score) < score then
         local metadata = {pieces=s.mode == "coop" and s.count or p.best_count,
-          elapsed_ms=math.max(0,played_at-(s.started or played_at)), played_at=played_at,
+          elapsed_ms=s.elapsed_ms, played_at=played_at,
           powers={swap=0,undo=s.mode_id == "coop_stack_forge" and 3-s.undo_left or 0,lock=s.mode_id == "coop_stack_forge" and 1-s.lock_left or 0,
             glue=s.mode_id == "coop_stack_forge" and 1-s.glue_left or 0}}
         nk.leaderboard_record_write(board, p.id, p.name, score, 0, metadata)
@@ -850,7 +863,7 @@ local arena = {}
 function arena.match_init(_,params)
   local mode = params.mode
   local state = {mode=mode,code=params.code,host=params.host,allowed=params.allowed,queue_on_join=params.queue_on_join,public=params.public or false,players={},joining={},sessions={},
-          phase="lobby",turn="",seconds=0,revision=0,best=0,result="",count=0,origin=0,
+          phase="lobby",invite_generation=0,turn="",seconds=0,revision=0,best=0,result="",count=0,origin=0,
           capacity=params.capacity,boards={},seed=math.random(1000000000),
           elite=0,order={},tower={},lock_left=1,glue_left=1,glue_armed=false,active_glue=false,
           race=mode=="pieces" or mode=="height"}
@@ -858,8 +871,9 @@ function arena.match_init(_,params)
   return state, 15, params.public and ("stackem_public:"..mode) or ("stackem:" .. params.code)
 end
 
-local function return_party(s,d)
-  if s.public then return send(d,{event="home_party"}) end
+-- Both paths start from match_init so no previous board, timer, checkpoint
+-- or player score can leak into the next round. Keep the session and epoch.
+local function reset_round(s,restart)
   local players = {}
   for _,p in ipairs(s.players) do
     if s.sessions[p.id] and not p.guest then
@@ -869,10 +883,34 @@ local function return_party(s,d)
   end
   local fresh = arena.match_init({}, {mode=s.wire_mode,capacity=s.capacity,code=s.code,host=players[1] and players[1].id})
   fresh.players,fresh.sessions,fresh.epoch = players,s.sessions,s.epoch
+  fresh.invite_generation=s.invite_generation+1
+  if restart then
+    fresh.public,fresh.allowed=s.public,s.allowed
+    fresh.auto_lock,fresh.generation=s.auto_lock,s.generation
+    fresh.rematch_of=s.epoch
+  end
   for key in pairs(s) do s[key]=nil end
   for key,value in pairs(fresh) do s[key]=value end
+end
+
+local function return_party(s,d)
+  if s.public then
+    s.returning=true
+    return send(d,{event="home_party"})
+  end
+  reset_round(s,false)
   d.match_label_update("stackem:"..s.code)
   update(s,d)
+end
+
+local function rematch(s,d,p,m)
+  if m.epoch~=s.epoch or type(m.ready)~="boolean" or not can_rematch(s) then return end
+  p.rematch=m.ready
+  for _,member in ipairs(s.players) do
+    if not member.rematch then return update(s,d) end
+  end
+  reset_round(s,true)
+  load_arena(s,d,s.players[1].id)
 end
 
 function arena.match_join_attempt(_,d,t,s,p,metadata)
@@ -897,6 +935,7 @@ function arena.match_join(_,d,t,s,presences)
       table.insert(s.players,{id=p.user_id,name=entry.name,avatar=entry.avatar,lives=s.race and 3 or 1,
         ready=s.public,count=0,height=0,best_count=0,peak=0,seq=0,fallen=0})
       s.joining[p.user_id] = nil
+      if #s.players==s.capacity then s.invite_generation=s.invite_generation+1 end
       send(d,{event="joined",id=p.user_id,code=s.code,mode=s.mode,mode_id=s.wire_mode},{p})
     end
   end
@@ -922,6 +961,7 @@ function arena.match_leave(_,d,t,s,presences)
           if s.phase == "lobby" or s.phase == "loading" then
             s.starts_at,s.countdown,s.starter = nil,nil,nil
             table.remove(s.players,i)
+            s.invite_generation=s.invite_generation+1
           else
             v.lives,v.left = 0,true
             if s.turn == v.id then departed = i end
@@ -941,7 +981,11 @@ function arena.match_leave(_,d,t,s,presences)
   if s.public and s.phase == "lobby" and #s.players < s.capacity then
     d.match_label_update("stackem_public:"..s.wire_mode)
   end
-  if s.phase == "finished" then return s end
+  if s.phase == "finished" then
+    for _,p in ipairs(s.players) do p.rematch=false end
+    update(s,d)
+    return s
+  end
   local active = alive(s)
   if s.phase == "playing" and s.mode == "survival" and #active == 1 then
     finish(s,d,"Winner: "..active[1].name)
@@ -986,6 +1030,7 @@ local function clock(s,d)
 end
 
 function arena.match_loop(_,d,t,s,messages)
+  if s.returning then return nil end
   if s.public and s.phase=="lobby" and t>300 then send(d,{event="home_party"}) return nil end
   if #s.players == 0 and t > 225 then clear_code(s) return nil end
   if s.queued and t%15==0 then search(s,d,false) end
@@ -995,10 +1040,15 @@ function arena.match_loop(_,d,t,s,messages)
     local sender = msg.sender
     if ok and type(m) == "table" and msg.op_code == 1 and s.sessions[sender.user_id] == sender.session_id then
       for i,p in ipairs(s.players) do
-        if p.id == sender.user_id and (s.phase=="finished" or p.lives > 0 or (s.race and m.action=="motion" and not p.left)) then
+        if not s.returning and p.id == sender.user_id and (s.phase=="finished" or p.lives > 0 or (s.race and m.action=="motion" and not p.left)) then
           if s.away then
             if m.action=="resume" then return_party(s,d) end
-          elseif s.public and (s.phase=="finished" or s.phase=="lobby") and m.action=="return" then
+          elseif s.phase=="finished" and m.action=="rematch" then
+            rematch(s,d,p,m)
+          elseif s.phase=="loading" and s.rematch_of and m.epoch==s.rematch_of and
+              ((m.action=="rematch" and m.ready==false) or m.action=="return") then
+            return_party(s,d)
+          elseif s.public and s.phase=="lobby" and m.action=="return" then
             send(d,{event="home_party"},{sender})
           elseif s.phase=="loading" and not s.starts_at and m.action=="loaded" and m.epoch==s.epoch then
             s.loaded[p.id]=true
@@ -1013,7 +1063,10 @@ function arena.match_loop(_,d,t,s,messages)
           elseif s.phase=="finished" and m.action=="return" then
             return_party(s,d)
           elseif s.phase == "lobby" and not s.public and not s.starts_at then
-            if i==1 and m.action=="queue" and not s.queued and not next(s.joining) then
+            if m.action=="resume" then
+              -- Party members can return from a public match on different ticks.
+              update(s,d)
+            elseif i==1 and m.action=="queue" and not s.queued and not next(s.joining) then
               for _,member in ipairs(s.players) do
                 if member.id~=p.id and not member.ready then
                   send(d,{event="error",message="Waiting for party members to ready up."},{sender})
@@ -1021,6 +1074,7 @@ function arena.match_loop(_,d,t,s,messages)
                 end
               end
               p.ready,s.queued=true,true
+              s.invite_generation=s.invite_generation+1
               update(s,d)
             elseif s.queued and ((i==1 and m.action=="cancel") or (m.action=="ready" and not m.ready)) then
               search(s,d,true)
@@ -1038,12 +1092,13 @@ function arena.match_loop(_,d,t,s,messages)
                 and m.capacity>=math.max(MIN,#s.players) and not next(s.joining) then
               configure_mode(s,m.mode)
               s.capacity,s.race=m.capacity,m.mode=="pieces" or m.mode=="height"
+              if #s.players==s.capacity then s.invite_generation=s.invite_generation+1 end
               for _,member in ipairs(s.players) do
                 member.ready,member.lives=false,s.race and 3 or 1
               end
               update(s,d)
             elseif i == 1 and m.action == "start" then start(s,d,sender,m.generation,m.auto_lock) end
-          elseif s.phase == "playing" then
+          elseif s.phase == "playing" and (not s.rematch_of or m.epoch==s.epoch) then
             clock(s,d)
             if s.phase == "playing" then
               if s.race then race(s,d,p,m) else shared(s,d,p,i,m) end
@@ -1059,10 +1114,17 @@ end
 function arena.match_terminate(_,d,t,s) clear_code(s) return s end
 function arena.match_signal(_,d,t,s,data)
   -- Only the server's social RPC can request an invitation check.
-  if s.phase=="lobby" and not s.public and not s.queued and not s.starts_at
-      and #s.players < s.capacity and type(data)=="string" and data:sub(1,7)=="invite:" then
-    for _,member in ipairs(s.players) do
-      if member.id==data:sub(8) then return s,s.code end
+  if s.phase=="lobby" and not s.public and not s.queued and not s.away and type(data)=="string" then
+    local sender,recipient=data:match("^invite:([^:]+):([^:]+)$")
+    local seats=#s.players
+    for _ in pairs(s.joining) do seats=seats+1 end
+    if recipient and not s.sessions[recipient] and not s.joining[recipient] and seats<s.capacity then
+      for _,member in ipairs(s.players) do
+        if member.id==sender then
+          return s,nk.json_encode({room=s.code,mode=s.wire_mode,avatar=member.avatar,
+            size=#s.players,capacity=s.capacity,generation=s.invite_generation})
+        end
+      end
     end
   end
   if data == "discard_empty" and not next(s.sessions) and not next(s.joining) then

@@ -17,9 +17,10 @@ local nk={
   json_encode=function(x) return x end,
   json_decode=function(x) return x end,
   file_read=function(path)
-    if path=="mode_rules.json" then return {protocol=2,rules_version=1,modes={sky_race={seconds=60,powers={}},coop_stack_forge={powers={}}}} end
+    if path=="mode_rules.json" then return {protocol=2,rules_version=1,modes={sky_race={seconds=60,powers={}},stack_sprint={seconds=180,powers={}},last_standing={powers={}},coop_high_rise={powers={}},coop_stack_forge={powers={"undo","lock","glue"}}}} end
+    if path=="architecture_groups.json" then return setmetatable({},{__index=function() return {"Cube"} end}) end
     if path=="catalog.txt" then return '"name":"cube"' end
-    return {{pieces={"cube"}}}
+    return {{support=0,pieces={"cube"}}}
   end,
   register_rpc=function(fn) rpc=fn end,
   storage_read=function() return saved and {saved} or {} end,
@@ -39,8 +40,8 @@ local d={broadcast_message=function(_,msg) last=msg end, match_label_update=func
 local a={user_id="a",session_id="1"}
 local b={user_id="b",session_id="2"}
 local s=arena.match_init({}, {mode="height",host="a",capacity=2,code="12345678"})
-local function act(p,action,epoch)
-  arena.match_loop({},d,1,s,{{sender=p,op_code=1,data={action=action,ready=true,epoch=epoch}}})
+local function act(p,action,epoch,ready)
+  arena.match_loop({},d,1,s,{{sender=p,op_code=1,data={action=action,ready=ready~=false,epoch=epoch}}})
 end
 for _,p in ipairs({a,b}) do
   local _,ok=arena.match_join_attempt({},d,1,s,p,{name=p.user_id})
@@ -71,6 +72,15 @@ assert(last.start and s.deadline==now+60000)
 now=s.deadline
 arena.match_loop({},d,1,s,{})
 assert(s.phase=="finished")
+assert(last.quick_restart,"results must advertise unanimous restart support")
+act(a,"rematch",epoch)
+act(a,"rematch",epoch)
+assert(last.players[1].rematch and not last.players[2].rematch and s.phase=="finished")
+act(a,"rematch",epoch,false)
+act(b,"rematch",epoch)
+assert(not last.players[1].rematch and last.players[2].rematch and s.phase=="finished")
+act(a,"rematch",epoch-1)
+assert(s.phase=="finished")
 act(a,"return")
 assert(s.phase=="lobby" and #s.players==2 and not s.players[1].ready)
 arena.match_leave({},d,1,s,{a})
@@ -98,6 +108,9 @@ for _,member in ipairs({a,c}) do
   arena.match_join({},d,1,duo,{member})
 end
 s=duo
+local _,details=arena.match_signal({},d,1,s,"invite:a:b")
+assert(details and details.mode=="height" and details.size==2 and details.capacity==3 and details.avatar=="gold")
+assert(select(2,arena.match_signal({},d,1,s,"invite:a:c"))=="","recipient already joined")
 act(a,"queue")
 assert(not s.queued)
 act(c,"ready")
@@ -114,6 +127,10 @@ arena.match_loop({},d,15,solo,{})
 assert(created.capacity==3 and created.allowed.a and created.allowed.b and created.allowed.c)
 arena.match_loop({},d,30,s,{})
 act(a,"resume")
+last=nil
+act(c,"resume")
+assert(last and last.phase=="lobby","late public travel must receive restored lobby state")
+assert(select(2,arena.match_signal({},d,1,s,"invite:a:b")).generation~=details.generation)
 assert(#s.players==2 and s.players[1].id=="a" and s.players[2].id=="c")
 act(a,"ready")
 act(c,"ready")
@@ -146,6 +163,53 @@ arena.match_loop({},d,1,s,{{sender=b,op_code=1,data={action="lost",revision=4}}}
 assert(s.phase=="playing", "only the turn owner can report a loss")
 arena.match_loop({},d,1,s,{{sender=a,op_code=1,data={action="lost",revision=4}}})
 assert(s.phase=="finished", "a collapse between drops must finish the match")
+for _,mode in ipairs({"height","pieces","coop","coop_high_rise","survival"}) do
+  for size=2,4 do
+    local participants={a,b,c,{user_id="d",session_id="4"}}
+    for _,public in ipairs({false,true}) do
+      s=arena.match_init({}, {mode=mode,host="a",capacity=size,code="ABCDEF12",public=public})
+      for n=1,size do
+        local person=participants[n]
+        assert(select(2,arena.match_join_attempt({},d,1,s,person,{})))
+        arena.match_join({},d,1,s,{person})
+        if not public then act(person,"ready") end
+      end
+      if not public then act(a,"start") end
+      s.auto_lock=true
+      for round=1,3 do
+        assert(s.phase=="loading" and s.epoch==round and s.auto_lock)
+        assert(s.wire_mode==mode and s.capacity==size and s.public==public and #s.players==size)
+        assert(s.code=="ABCDEF12" and s.players[1].id=="a" and s.players[1].avatar=="gold")
+        assert(s.revision==0 and s.best==0 and s.count==0 and not s.pending and not s.last)
+        assert(not s.undo_checkpoint and not s.deadline and not s.collapse and #s.tower==0 and next(s.boards)==nil)
+        assert(s.players[1].seq==0 and s.players[1].lives==(s.race and 3 or 1))
+        if mode=="coop" then assert(s.undo_left==3 and s.lock_left==1) end
+        for n=1,size-1 do act(participants[n],"loaded",round) end
+        act(participants[size],"loaded",round-1)
+        assert(not s.starts_at)
+        act(participants[size],"loaded",round)
+        assert(s.starts_at==now+3000 and last.countdown==3)
+        now=now+3000
+        arena.match_loop({},d,1,s,{})
+        assert(s.phase=="playing" and s.started==now)
+        -- Inject a completed board to isolate the restart contract across modes.
+        s.phase,s.best,s.count,s.undo_checkpoint,s.collapse="finished",500,5,{},true
+        s.players[1].lives,s.players[1].seq,s.undo_left,s.lock_left=0,10,0,0
+        for n=1,size-1 do act(participants[n],"rematch",round) end
+        assert(s.phase=="finished" and s.players[1].rematch)
+        if round==3 then
+          arena.match_leave({},d,1,s,{participants[size]})
+          assert(s.phase=="finished" and not s.players[1].rematch and not last.quick_restart)
+          act(a,"return")
+          if public then assert(last.event=="home_party")
+          else assert(s.phase=="lobby" and #s.players==size-1) end
+        else
+          act(participants[size],"rematch",round)
+        end
+      end
+    end
+  end
+end
 ''')
 """
         result = subprocess.run(["uv", "run", "--with", "lupa", "python", "-c", program],
