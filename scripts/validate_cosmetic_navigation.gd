@@ -48,6 +48,7 @@ func tap(control: Control):
 	var point = control.get_global_rect().get_center()
 	var move = InputEventMouseMotion.new()
 	move.position = point
+	# Send the entire click before the native pointer can interrupt it.
 	root.push_input(move, true)
 	for down in [true,false]:
 		var event = InputEventMouseButton.new()
@@ -55,7 +56,7 @@ func tap(control: Control):
 		event.position = point
 		event.pressed = down
 		root.push_input(event, true)
-		await process_frame
+	await process_frame
 
 
 func capture(label: String):

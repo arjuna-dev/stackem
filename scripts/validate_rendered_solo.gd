@@ -36,8 +36,8 @@ func tap(control: Control):
 	assert(root.get_visible_rect().has_point(point), "Offscreen click: " + control.text)
 	var move = InputEventMouseMotion.new()
 	move.position = point
+	# Send the entire click before the native pointer can interrupt it.
 	root.push_input(move,true)
-	await process_frame
 	var hit := root.gui_get_hovered_control()
 	assert(hit == control, "Blocked: " + control.text)
 	for down in [true,false]:
@@ -46,7 +46,6 @@ func tap(control: Control):
 		event.position = point
 		event.pressed = down
 		root.push_input(event,true)
-		await process_frame
 	await idle()
 
 
