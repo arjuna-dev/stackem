@@ -92,15 +92,15 @@ func run() -> void:
 
 
 func check_landing(material, cosmic: bool, raised := false):
-	if raised and not cosmic:
-		assert(material is StandardMaterial3D, "Restore the multiplayer material")
-		assert(material.albedo_color == Color("e1fff2") and material.emission_enabled)
-		assert(material.emission == Color("94ffe1") and is_equal_approx(material.emission_energy_multiplier, 0.35))
-		return
 	assert(material is ShaderMaterial and material.shader == preload("res://scripts/platform.gdshader"))
 	assert(material.get_shader_parameter("landing") == Color("DDE5F4" if cosmic else "FFFFFF"),
 		"Every platform must share the white or platinum landing finish")
-	assert(material.get_shader_parameter("landing_glow") == 0.35)
+	if cosmic:
+		assert(material.get_shader_parameter("landing_glow") == 0.35)
+	else:
+		assert(material.get_shader_parameter("landing_glow") > 1.0, "Standard landing needs an HDR edge")
+		if raised:
+			assert(material.get_shader_parameter("inner_size") == Vector2(material.get_shader_parameter("size").x, material.get_shader_parameter("size").z))
 	assert(material.get_shader_parameter("cosmic") == cosmic)
 
 
@@ -118,6 +118,7 @@ func check_pad(board):
 	for part in pad.get_children():
 		if part is MeshInstance3D:
 			check_landing(part.material_override, board.cosmic_platform, true)
+			assert(part.has_node("LandingHalo") == (not board.cosmic_platform), "Raised white pads need localized spill")
 			if board.cosmic_platform:
 				assert(part.material_override.get_shader_parameter("inner_size") == Vector2(6, 4))
 			visible = visible.merge(part.transform * part.get_aabb())

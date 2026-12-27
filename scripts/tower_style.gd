@@ -74,7 +74,7 @@ static func ground_visuals(mesh: MeshInstance3D, cosmic: bool, accent: Color) ->
 	mat.set_shader_parameter("size", mesh.mesh.get_aabb().size)
 	mat.set_shader_parameter("cosmic", cosmic)
 	mat.set_shader_parameter("landing", Color("DDE5F4") if cosmic else WHITE)
-	mat.set_shader_parameter("landing_glow", 0.35)
+	mat.set_shader_parameter("landing_glow", 0.35 if cosmic else 4.5)
 	mat.set_shader_parameter("body", platform_body(cosmic))
 	mat.set_shader_parameter("accent", accent)
 	mat.set_shader_parameter("metal", 0.39 if cosmic else 0.18)
@@ -88,19 +88,24 @@ static func pad_visuals(pad: Node3D, size: Vector3, cosmic: bool) -> void:
 	var part := MeshInstance3D.new()
 	part.name = "PlatformTop"
 	part.mesh = mesh
-	if not cosmic:
-		# Original TerrainBoard finish with the RaceBoard emission override.
-		var material := StandardMaterial3D.new()
-		material.albedo_color = Color("e1fff2")
-		material.emission_enabled = true
-		material.emission = Color("94ffe1")
-		material.emission_energy_multiplier = 0.35
-		part.material_override = material
-		pad.add_child(part)
-		return
 	ground_visuals(part, cosmic, platform_rim(cosmic))
 	part.material_override.set_shader_parameter("inner_size", Vector2(size.x, size.z))
 	pad.add_child(part)
+	if not cosmic:
+		# Raised platforms need a receiver for spill beyond the box silhouette.
+		var halo := MeshInstance3D.new()
+		halo.name = "LandingHalo"
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(size.x, size.z) + Vector2.ONE * 2.4
+		halo.mesh = plane
+		halo.position.y = -size.y * 0.5 + 0.005
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		var spill := ShaderMaterial.new()
+		spill.shader = preload("res://scripts/landing_halo.gdshader")
+		spill.set_shader_parameter("half_size", Vector2(size.x, size.z) * 0.5)
+		halo.material_override = spill
+		part.add_child(halo)
 
 
 static func spectrum_accent(color: Color) -> Color:

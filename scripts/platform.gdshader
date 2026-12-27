@@ -1,8 +1,6 @@
 shader_type spatial;
 
 uniform bool cosmic;
-uniform vec3 classic_albedo : source_color = vec3(0.88235294, 1.0, 0.94901961);
-uniform vec3 classic_emission : source_color = vec3(0.58039216, 1.0, 0.88235294);
 uniform vec3 landing : source_color;
 uniform float landing_glow;
 uniform vec3 body : source_color;
@@ -69,12 +67,19 @@ void fragment() {
 	METALLIC = mix(metal, cosmic ? 0.22 : 0.02, surface_mask);
 	ROUGHNESS = mix(polish, cosmic ? 0.68 : 0.80, surface_mask);
 	SPECULAR = cosmic ? 0.16 : 0.18;
-	// Coplanar modes share their mesh with the outer floor.
-	if (!cosmic && pad > 0.0) {
-		ALBEDO = mix(ALBEDO, classic_albedo, pad);
-		EMISSION = mix(EMISSION, classic_emission * 0.35, pad);
-		METALLIC = mix(METALLIC, 0.0, pad);
-		ROUGHNESS = mix(ROUGHNESS, 1.0, pad);
-		SPECULAR = mix(SPECULAR, 0.5, pad);
+	// Concentrate HDR energy at the lip so the center still shows contact shadows.
+	if (!cosmic && inner_size.x > 0.0) {
+		vec3 white = vec3(0.94, 0.98, 1.0);
+		float edge_distance = raised ? dist : inset;
+		float band = 1.0 - smoothstep(0.0, 0.095 + aa, edge_distance);
+		float led = max(band, stripe);
+		float mask = raised ? 1.0 : max(pad, stripe);
+		float outside = face.y > 0.5 && !raised ? exp(-length(min(border, vec2(0.0))) * 3.6) : 0.0;
+		ALBEDO = mix(shell, white * diffuse, mask);
+		EMISSION = mix(light, white * mix(0.45, landing_glow, led), mask);
+		EMISSION += white * outside * (1.0 - mask) * 0.64;
+		METALLIC = mix(metal, 0.0, mask);
+		ROUGHNESS = mix(polish, 0.8, mask);
+		SPECULAR = 0.18;
 	}
 }
