@@ -72,6 +72,9 @@ static func ground_visuals(mesh: MeshInstance3D, cosmic: bool, accent: Color) ->
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://scripts/platform.gdshader")
 	mat.set_shader_parameter("size", mesh.mesh.get_aabb().size)
+	mat.set_shader_parameter("cosmic", cosmic)
+	mat.set_shader_parameter("landing", Color("DDE5F4") if cosmic else WHITE)
+	mat.set_shader_parameter("landing_glow", 0.35)
 	mat.set_shader_parameter("body", platform_body(cosmic))
 	mat.set_shader_parameter("accent", accent)
 	mat.set_shader_parameter("metal", 0.39 if cosmic else 0.18)
@@ -79,13 +82,14 @@ static func ground_visuals(mesh: MeshInstance3D, cosmic: bool, accent: Color) ->
 	mesh.material_override = mat
 
 
-static func pad_visuals(pad: Node3D, size: Vector3) -> void:
+static func pad_visuals(pad: Node3D, size: Vector3, cosmic: bool) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	var part := MeshInstance3D.new()
 	part.name = "PlatformTop"
 	part.mesh = mesh
-	part.material_override = surface(WHITE, 0.80, 0.02, 0.35)
+	ground_visuals(part, cosmic, platform_rim(cosmic))
+	part.material_override.set_shader_parameter("inner_size", Vector2(size.x, size.z))
 	pad.add_child(part)
 
 

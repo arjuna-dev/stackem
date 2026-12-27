@@ -13,21 +13,21 @@ const CATEGORIES := {"Avatars":"avatar", "Themes":"theme", "Blocks":"blocks"}
 # Category and ID form a key. The two starter finishes share a server ID.
 const CATALOG := {
 	"avatar": {
-		"orange":["Orange Cube", "Standard"],
-		"blue":["Blue Cylinder", "Standard"],
-		"green":["Red Sphere", "Standard"],
-		"purple":["Purple Pyramid", "Standard"],
-		"gold":["Golden Hexagon", "Standard"],
-		"crimson_dodecahedron":["Crimson Dodecahedron", "Developer"],
-		"cyber_black_icosahedron":["Cyber Black Icosahedron", "Developer"],
+		"orange":["Orange Cube", "Standard", "A bright orange cube with softly rounded edges."],
+		"blue":["Blue Cylinder", "Standard", "A cool blue finish on a cylindrical avatar."],
+		"green":["Red Sphere", "Standard", "A smooth sphere in vivid red."],
+		"purple":["Purple Pyramid", "Standard", "A violet pyramid with a pointed silhouette."],
+		"gold":["Golden Hexagon", "Standard", "A six-sided avatar with a golden finish."],
+		"crimson_dodecahedron":["Crimson Dodecahedron", "Developer", "Twelve pentagonal faces in a deep crimson finish."],
+		"cyber_black_icosahedron":["Cyber Black Icosahedron", "Developer", "Twenty triangular faces in metallic black."],
 	},
 	"theme": {
-		"default":["Midnight Graphite", "Standard"],
-		"cosmic_obsidian":["Cosmic Obsidian", "Developer"],
+		"default":["Midnight Graphite", "Standard", "A dark graphite arena with the classic HUD."],
+		"cosmic_obsidian":["Cosmic Obsidian", "Developer", "Celestial Core platforms and a cyan HUD beneath the stars."],
 	},
 	"blocks": {
-		"default":["Classic Colors", "Standard"],
-		"obsidian_spectrum":["Obsidian Spectrum", "Developer"],
+		"default":["Classic Colors", "Standard", "The original color palette for each piece."],
+		"obsidian_spectrum":["Obsidian Spectrum", "Developer", "Dark metallic blocks with neon edges unique to each piece."],
 	}
 }
 
@@ -39,6 +39,8 @@ var selected := ""
 var player
 var menu
 var tabs := HBoxContainer.new()
+var coming_soon := Label.new()
+var description := Label.new()
 var cards := VBoxContainer.new()
 var preview := Preview.new()
 var identity := Label.new()
@@ -110,6 +112,12 @@ func _ready():
 	submit.theme_type_variation = &"PrimaryButton"
 	submit.pressed.connect(func(): _submit(code.text))
 	redeem_row.hide()
+	body.add_child(coming_soon)
+	coming_soon.text = "Coming Soon"
+	coming_soon.theme_type_variation = &"H1"
+	coming_soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coming_soon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	coming_soon.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(content)
 	content.add_theme_constant_override("separation", 24)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -131,6 +139,9 @@ func _ready():
 	detail.add_child(item_title)
 	item_title.theme_type_variation = &"H2"
 	item_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.add_child(description)
+	description.theme_type_variation = &"MutedLabel"
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.add_child(action)
 	action.theme_type_variation = &"PrimaryButton"
 	action.pressed.connect(_equip)
@@ -196,17 +207,23 @@ func _browse(tab: String):
 	status.text = ""
 	code.clear()
 	redeem_row.hide()
-	content.show()
+	content.visible = screen != "Shop"
+	coming_soon.visible = screen == "Shop"
 	for button in tabs.get_children():
 		button.theme_type_variation = &"PrimaryButton" if button.name == tab else &"QuietButton"
 	_clear(cards)
+	selected = ""
+	category = ""
+	if coming_soon.visible:
+		preview.clear()
+		return
 	for group in CATALOG:
-		if not identity.visible and tab != "Featured" and CATEGORIES[tab] != group:
+		if not identity.visible and CATEGORIES[tab] != group:
 			continue
 		for id in CATALOG[group]:
 			if identity.visible and _current(group) != id:
 				continue
-			if CATALOG[group][id][1] == "Developer" and not _owns(id):
+			if not _owns(id):
 				continue
 			var spec: Array = CATALOG[group][id]
 			var button := Button.new()
@@ -243,6 +260,7 @@ func _select(group: String, id: String):
 	selected = id
 	var spec: Array = CATALOG[group][id]
 	item_title.text = spec[0]
+	description.text = spec[2]
 	rarity.text = spec[1].to_upper() + ("    /    OWNED" if _owns(id) else "    /    INCLUDED")
 	rarity.add_theme_color_override("font_color", RARITY[spec[1]])
 	for button in cards.get_children():
@@ -262,7 +280,7 @@ func _select(group: String, id: String):
 
 
 func _refresh():
-	if visible and not pending:
+	if visible and not pending and screen != "Shop":
 		_profile()
 		_browse(active_tab)
 
@@ -288,17 +306,26 @@ func _wait(waiting: bool):
 func _submit(value: String):
 	if pending:
 		return
-	if not inventory or inventory.user_id.is_empty():
-		status.text = "Sign in to redeem a code."
+	if not inventory:
+		status.text = "Inventory unavailable."
 		return
 	if value.strip_edges().is_empty():
 		status.text = "Enter a code."
 		return
-	var before: Array = inventory.owned.duplicate()
 	var request := generation
 	_wait(true)
+	status.text = "Connecting to your account…"
+	var result: Dictionary = await inventory.ensure_connected()
+	if request != generation:
+		return
+	if not result.get("ok", false) or inventory.user_id.is_empty():
+		_wait(false)
+		status.text = str(result.get("error", "Inventory unavailable. Try again."))
+		code.clear()
+		code.grab_focus()
+		return
 	status.text = "Checking code…"
-	var result: Dictionary = await inventory.redeem(value.strip_edges())
+	result = await inventory.redeem(value.strip_edges())
 	if request != generation:
 		return
 	_wait(false)
@@ -307,21 +334,8 @@ func _submit(value: String):
 		status.text = str(result.get("error","Could not redeem this code."))
 		code.grab_focus()
 		return
-	_browse("Featured")
-	for button in cards.get_children():
-		if button.get_meta("id") not in before:
-			var unlocked_group: String = button.get_meta("category")
-			var unlocked_id: String = button.get_meta("id")
-			_browse(CATEGORIES.find_key(unlocked_group))
-			_select(unlocked_group, unlocked_id)
-			for reward in cards.get_children():
-				if reward.get_meta("id") == unlocked_id:
-					reward.grab_focus()
-					break
-			status.text = "Unlocked  ·  " + item_title.text
-			status.add_theme_color_override("font_color", rarity.get_theme_color("font_color"))
-			action.grab_focus()
-			return
+	redeem_row.hide()
+	redeem_button.grab_focus()
 	status.text = "Redeemed. View your rewards in the Locker."
 
 

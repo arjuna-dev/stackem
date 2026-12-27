@@ -48,7 +48,7 @@ func _ready() -> void:
 		guest_button.pressed.connect(_continue_as_guest)
 		guest_button.grab_focus.call_deferred()
 		_set_busy(false, "Sign in to sync your account, or play as a guest." if google_available else "Play as a guest. Progress is stored in this browser when available.")
-		if auth.is_authenticated():
+		if await _restore_account():
 			_continue.call_deferred("authenticated")
 		return
 	for plugin_name in GoogleAdapter.GOOGLE_PLUGIN_SINGLETONS:
@@ -83,12 +83,25 @@ func _ready() -> void:
 	auth.authentication_succeeded.connect(_on_authentication_succeeded)
 	auth.authentication_failed.connect(_on_authentication_failed)
 
-	if auth.is_authenticated():
+	if await _restore_account():
 		status_label.text = "Welcome back. Restoring your session..."
 		_continue.call_deferred("authenticated")
 	else:
 		var first_button = google_button if google_available else (steam_button if steam_available else guest_button)
 		first_button.grab_focus.call_deferred()
+
+
+func _restore_account() -> bool:
+	if auth.is_authenticated():
+		return true
+	if not auth.can_renew(auth.session):
+		return false
+	_set_busy(true, "Restoring your session...")
+	var token: String = await auth.renew_session()
+	if token.is_empty():
+		_set_busy(false, "Could not restore your session. Sign in again.")
+		return false
+	return true
 
 
 func submit_provider_token(provider: String, token: String) -> void:

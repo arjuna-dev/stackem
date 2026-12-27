@@ -1,6 +1,6 @@
 # Cosmetics backend and private provisioning
 
-The normal Compose stack serves inventory and equipment with redemption closed. It needs no Developer identities or codes. No public configuration has been applied. Follow [the deployment plan](FOUNDATIONAL_DEPLOYMENT.md) and wait for explicit authorization before changing the public service or activating real codes.
+The normal Compose stack serves inventory and equipment with redemption closed. It needs no codes. No public configuration has been applied. Follow [the deployment plan](FOUNDATIONAL_DEPLOYMENT.md) and wait for explicit authorization before changing the public service or activating real codes.
 
 ## Account data and migration
 
@@ -12,25 +12,25 @@ The normal Compose stack serves inventory and equipment with redemption closed. 
 
 ## Private operator procedure
 
-1. Have each owner privately confirm the UUID of their existing signed-in Nakama account. An authorized operator should cross-check it against the matching existing account in the private Nakama console. A guest device account is valid. A display name or username is insufficient. Never request a token, password or device credential. Stop if either identity is uncertain.
-2. Obtain Santiago's approved four mappings privately. Use the offline helper in an interactive terminal on a trusted host. Choose a new file inside an access-controlled directory outside all checkouts, exports, shared folders and web roots. For example, with an existing private directory, run `python3 scripts/provision_cosmetics.py "$HOME/.stackem-private/cosmetics.private.json"`. It takes no secrets on the command line, checks both IDs and asks for each code twice with echo disabled. It checks ID format and uniqueness. Verification of the actual account owners is an operator step.
-3. The helper creates a mode 0600 file exclusively. It contains the two UUIDs and rules keyed by SHA-256 of the uppercase printable ASCII code. The helper rejects blank values, outer spaces, control characters, codes over 128 characters and case-insensitive duplicates. Keep this file private even though plaintext codes are absent. Use high-entropy codes. Restrict access to operators and the Nakama process.
+1. Any authenticated account with an email login or a linked Google, Steam, Apple, Game Center, Facebook or Facebook Instant Game identity may claim a valid code while capacity remains. Device-only guests cannot redeem. The server checks the persisted Nakama account on each valid attempt. Older private files still load, and their former account lists are ignored. Treat code possession as authorization and rotate any exposed code before activation. Changing providers does not transfer grants between UUIDs.
+2. Obtain Santiago's approved four mappings privately. Use the offline helper in an interactive terminal on a trusted host. Choose a new file inside an access-controlled directory outside all checkouts, exports, shared folders and web roots. For example, with an existing private directory, run `python3 scripts/provision_cosmetics.py "$HOME/.stackem-private/cosmetics.private.json"`. It takes no secrets on the command line, asks for each code twice with echo disabled.
+3. The helper creates a mode 0600 file exclusively. It contains rules keyed by SHA-256 of the uppercase printable ASCII code. The helper rejects blank values, outer spaces, control characters, codes over 128 characters and case-insensitive duplicates. Keep this file private even though plaintext codes are absent. Use high-entropy codes. Restrict access to operators and the Nakama process.
 4. Only after authorization, install the file through the server's private configuration process and set `STACKEM_COSMETICS_FILE` to its absolute path on that host. Add `-f compose.cosmetics.yml` after both existing Compose files on the existing `stackem-production` project. The optional override binds the file read-only at `/nakama/data/modules/cosmetics.private.json`. Check the existing image, modules, account settings, credentials, backup and staging results before replacing anything. Drain matches before recreating Nakama. A new mount requires recreation, so use `up -d --no-deps --force-recreate nakama` with the approved project and files. Preserve the database volume. Do not print full rendered Compose configuration or copy private files into this repository.
 5. Verify health, existing guest and linked account access, the inventory RPC and public compatibility using authorized checks. Test writes and the actual code lifecycle only in isolation with synthetic inputs. Do not consume permanent production grants to test a deployment.
 
-| Item | Eligible existing accounts | Global maximum | Maximum per account |
-| --- | --- | ---: | ---: |
-| Cosmic Obsidian | Santiago and Alejandro | 2 | 1 |
-| Crimson Dodecahedron | Santiago | 1 | 1 |
-| Cyber Black Icosahedron | Alejandro | 1 | 1 |
-| Obsidian Spectrum | Santiago and Alejandro | 2 | 1 |
+| Item | Global maximum | Maximum per account |
+| --- | ---: | ---: |
+| Cosmic Obsidian | 2 | 1 |
+| Crimson Dodecahedron | 1 | 1 |
+| Cyber Black Icosahedron | 1 | 1 |
+| Obsidian Spectrum | 2 | 1 |
 
-All four generated rules have permanent ownership and no expiration. The server enforces the item-specific account rules even for a bundle. Only the private configuration operator can change campaign settings. There is no player-accessible grant or administration RPC.
+All four generated rules have permanent ownership and no expiration. The server enforces the item-specific caps even for a bundle. Only the private configuration operator can change campaign settings. There is no player-accessible grant or administration RPC.
 
 ## Disabling, rotation and rollback
 
-- A rule contains a stable `id`, an `items` list, positive integer `global_limit` and `account_limit`, and an explicit boolean `enabled`. Optional `expires_at` uses Unix seconds in UTC. A bundle requires eligibility for every reward. A claim with no new reward cannot consume another slot.
-- Set `enabled` to false for the selected rule in a new private file to disable it. Preserve rule IDs and owner mappings when rotating hashes. The ledger enforces item caps across campaigns. Keep the previous protected file for rollback. Drain and recreate the service with the new mount to refresh all workers.
+- A rule contains a stable `id`, an `items` list, positive integer `global_limit` within each item cap and `account_limit` of one, and an explicit boolean `enabled`. Optional `expires_at` uses Unix seconds in UTC. A bundle requires eligibility for every reward. A claim with no new reward cannot consume another slot.
+- Set `enabled` to false for the selected rule in a new private file to disable it. Preserve rule IDs and ledger records when rotating hashes. The ledger enforces item caps across campaigns. Keep the previous protected file for rollback. Drain and recreate the service with the new mount to refresh all workers.
 - To close all redemption, recreate the same service without the optional override. Owned items remain usable. To roll back the application, restore the previous module bundle and mount configuration together following [the rollback plan](FOUNDATIONAL_DEPLOYMENT.md). Keep the inventory and counters together. A release predating these RPCs will only see original profile rows. Reconcile later legacy avatar changes before re-enabling the newer inventory.
 
 ## Reproduce isolated checks

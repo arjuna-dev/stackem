@@ -84,7 +84,8 @@ func refresh(data: Dictionary, me: Dictionary) -> void:
 	var seconds := int(data.seconds)
 	var warning: bool = mode == "survival" and seconds <= 5 and not data.get("pending",false)
 	timer.text = "%d:%02d" % [floori(seconds/60.0),seconds%60]
-	timer.add_theme_color_override("font_color", Color("ff766c") if warning else Color(1,0.86,0.55))
+	var normal := preload("res://scripts/cosmic_hud.gd").CYAN if game.cosmic_platform else Color(1,0.86,0.55)
+	timer.add_theme_color_override("font_color", Color("ff766c") if warning else normal)
 	for player in data.players:
 		if player.id == data.turn:
 			active = player.name

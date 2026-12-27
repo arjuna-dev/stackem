@@ -47,6 +47,10 @@ func _run() -> void:
 	_assert(auth_service.server_key == "test-public-key", "Sign-in must use the configured server key")
 	_assert(not auth_service.session_matches_server({"server_url":"https://other.example"}), "A session from another server must not be restored")
 	_assert(auth_service.session_matches_server({"server_url":"https://stackem.example.test/"}), "The issuing server should match despite a trailing slash")
+	var saved := {"server_url":auth_service.server_url,"token":"expired","refresh_token":"fixture"}
+	_assert(auth_service.can_renew(saved), "Keep refreshable sessions for restoration")
+	saved.server_url = "https://other.example"
+	_assert(not auth_service.can_renew(saved), "Never send refresh credentials to another server")
 	OS.unset_environment("STACKEM_URL")
 	OS.unset_environment("NAKAMA_SERVER_KEY")
 

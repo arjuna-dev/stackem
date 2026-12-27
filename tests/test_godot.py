@@ -22,6 +22,9 @@ class GodotTest(unittest.TestCase):
     def test_cosmetic_navigation(self):
         self.run_validator("cosmetic_navigation", "Cosmetic navigation passed")
 
+    def test_cosmic_hud(self):
+        self.run_validator("cosmic_hud", "[cosmic HUD validate] board, objectives, controls and restoration passed")
+
     def test_tower_style(self):
         self.run_validator("tower_style", "Tower style passed", fps=120)
 

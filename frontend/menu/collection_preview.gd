@@ -97,7 +97,7 @@ func display(group: String, id: String, active_theme: String, active_blocks: Str
 	var pad := Node3D.new()
 	pad.position.y = -1.925
 	pivot.add_child(pad)
-	Style.pad_visuals(pad, Vector3(2.8, 0.08, 2.8))
+	Style.pad_visuals(pad, Vector3(2.8, 0.08, 2.8), cosmic)
 	var positions := [Vector3(0,-1.55,0), Vector3(-0.70,-0.64,0), Vector3(0.8,-0.64,0), Vector3(0,0.86,0)]
 	var shapes := ["Square slab", "Cube", "Cylinder", "Sphere"]
 	for i in shapes.size():

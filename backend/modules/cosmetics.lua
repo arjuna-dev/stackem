@@ -10,11 +10,11 @@ local catalogue = {
 }
 local defaults = {avatar="orange", theme="default", blocks="default"}
 local starter_ids = {"orange", "blue", "green", "purple", "gold", "default"}
-local eligibility = {
-  cosmic_obsidian = {"santiago", "alejandro"},
-  crimson_dodecahedron = {"santiago"},
-  cyber_black_icosahedron = {"alejandro"},
-  obsidian_spectrum = {"santiago", "alejandro"},
+local item_limits = {
+  cosmic_obsidian = 2,
+  crimson_dodecahedron = 1,
+  cyber_black_icosahedron = 1,
+  obsidian_spectrum = 2,
 }
 local rate_limit = 8
 local rate_window_ms = 60000
@@ -54,7 +54,7 @@ end
 local function snapshot(uid, inventory)
   local owned = {}
   for _, id in ipairs(starter_ids) do owned[#owned+1] = id end
-  for id in pairs(eligibility) do
+  for id in pairs(item_limits) do
     if inventory.grants[id] then owned[#owned+1] = id end
   end
   return {ok=true, user_id=uid, owned=owned, equipped=inventory.equipped}
@@ -111,10 +111,7 @@ local function load_config()
   local ok, raw = pcall(nk.file_read, "cosmetics.private.json")
   if not ok then return nil end
   local decoded, config = pcall(nk.json_decode, raw)
-  if not decoded or type(config) ~= "table" or type(config.accounts) ~= "table"
-    or type(config.rules) ~= "table" then return nil end
-  local s, a = config.accounts.santiago, config.accounts.alejandro
-  if type(s) ~= "string" or type(a) ~= "string" or s == a then return nil end
+  if not decoded or type(config) ~= "table" or type(config.rules) ~= "table" then return nil end
   return config
 end
 local config = load_config()
@@ -123,18 +120,30 @@ local function positive_integer(n)
   return type(n) == "number" and n >= 1 and n == math.floor(n)
 end
 
-local function rule_for(uid, code)
+-- Check the persisted identity on every claim, including restored device
+-- sessions. Linking a provider keeps the original inventory and claim key.
+local function permanent_account(uid)
+  local account = nk.account_get_id(uid)
+  local user = account and account.user
+  if not user then return false end
+  if type(account.email) == "string" and account.email ~= "" then return true end
+  for _, field in ipairs({"google_id", "steam_id", "apple_id", "gamecenter_id",
+      "facebook_id", "facebook_instant_game_id"}) do
+    if type(user[field]) == "string" and user[field] ~= "" then return true end
+  end
+  return false
+end
+
+local function rule_for(code)
   if type(code) ~= "string" or #code < 1 or #code > 128 or code:find("[^ -~]") then return nil end
   local rule = config.rules[nk.sha256_hash(code:upper())]
   if type(rule) ~= "table" or rule.enabled ~= true or type(rule.id) ~= "string"
     or not rule.id:match("^[%w_-]+$") or type(rule.items) ~= "table" or #rule.items == 0
-    or not positive_integer(rule.account_limit) or not positive_integer(rule.global_limit)
+    or rule.account_limit ~= 1 or not positive_integer(rule.global_limit)
     or (rule.expires_at ~= nil and not positive_integer(rule.expires_at)) then return nil end
-  local role = uid == config.accounts.santiago and "santiago"
-    or uid == config.accounts.alejandro and "alejandro"
   local seen = {}
   for _, id in ipairs(rule.items) do
-    if not eligibility[id] or not contains(eligibility[id], role) or seen[id] then return nil end
+    if not item_limits[id] or rule.global_limit > item_limits[id] or seen[id] then return nil end
     seen[id] = true
   end
   return rule
@@ -153,7 +162,7 @@ local function grant(uid, inventory, rule)
   for _, id in ipairs(rule.items) do
     if not inventory.grants[id] then
       local owners = ledger.owners[id] or {}
-      if contains(owners, uid) or #owners >= #eligibility[id] then return true, invalid_code end
+      if contains(owners, uid) or #owners >= item_limits[id] then return true, invalid_code end
       added[#added+1] = id
     end
   end
@@ -172,7 +181,7 @@ end
 local function redeem(ctx, code)
   if not config then return nil, "Redemption unavailable." end
   local uid = ctx.user_id
-  local rule = rule_for(uid, code)
+  local rule = rule_for(code)
   return update(uid, function(inventory)
     local now = nk.time()
     local rate = inventory.redemption_rate
@@ -182,7 +191,7 @@ local function redeem(ctx, code)
     end
     if rate.attempts >= rate_limit then return false, "Too many attempts. Try again later." end
     rate.attempts = rate.attempts + 1
-    if not rule or (rule.expires_at and now >= rule.expires_at * 1000) then return true, invalid_code end
+    if not rule or not permanent_account(uid) or (rule.expires_at and now >= rule.expires_at * 1000) then return true, invalid_code end
     return grant(uid, inventory, rule)
   end)
 end

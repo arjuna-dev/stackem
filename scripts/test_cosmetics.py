@@ -19,11 +19,10 @@ REWARDS = ("cosmic_obsidian", "crimson_dodecahedron", "cyber_black_icosahedron",
 
 def configure(fixture):
     """Use unpredictable synthetic codes. Exercise private rules beyond the four defaults."""
-    accounts = {role: str(UUID(fixture[role]["id"])) for role in ROLES}
     theme, crimson, cyber, blocks = REWARDS
     names = {"theme": theme, "santiago": crimson, "alejandro": cyber, "blocks": blocks}
     fixture["codes"] = {name: secrets.token_hex(20) + "aBc" for name in names}
-    config = build_config(accounts, {item: fixture["codes"][name] for name, item in names.items()})
+    config = build_config({item: fixture["codes"][name] for name, item in names.items()})
 
     def campaign(name, items, limit, **options):
         code = secrets.token_hex(20) + "aBc"
@@ -37,7 +36,7 @@ def configure(fixture):
     campaign("disabled", [blocks], 2, enabled=False)
     campaign("expired", [blocks], 2, expires_at=int(time.time()) - 1)
     campaign("bundle", [cyber, blocks], 1, expires_at=int(time.time()) + 3600)
-    campaign("ineligible", [crimson, cyber], 1)
+    campaign("invalid", [crimson, "unknown"], 1)
     return config
 
 

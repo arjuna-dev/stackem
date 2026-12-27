@@ -51,12 +51,12 @@ func setup(board, players: Array, pid: String) -> void:
 			var pad := Node3D.new()
 			pad.position = zone + Vector3.UP * 0.16
 			add_child(pad)
-			TowerStyle.pad_visuals(pad, Vector3(6,0.32,6))
+			TowerStyle.pad_visuals(pad, Vector3(6,0.32,6), game.cosmic_platform)
 		var label := Label3D.new()
 		label.text = player.name + (" · YOU" if player.id == pid else "")
 		label.position = zone + Vector3(-12,0.5,-18)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.modulate = accent
+		label.modulate = preload("res://scripts/cosmic_hud.gd").CYAN if game.cosmic_platform else accent
 		label.font_size = 58
 		label.pixel_size = 0.020
 		markers.append(label)

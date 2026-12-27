@@ -116,10 +116,43 @@ func load_session() -> bool:
 	if not parsed is Dictionary:
 		return false
 	session = parsed
-	if not is_authenticated():
-		clear_session()
+	if not is_authenticated() and not can_renew(session):
+		session = {}
 		return false
 	return true
+
+
+func can_renew(saved: Dictionary) -> bool:
+	return session_matches_server(saved) and not str(saved.get("refresh_token", "")).is_empty()
+
+
+func renew_session() -> String:
+	var refresh_token := str(session.get("refresh_token", ""))
+	if refresh_token.is_empty() or not session_matches_server(session):
+		return ""
+	var http := HTTPRequest.new()
+	http.max_redirects = 0
+	http.timeout = 10
+	add_child(http)
+	var error := http.request(server_url.trim_suffix("/") + "/v2/account/session/refresh",
+		[get_authorization_header(), "Content-Type: application/json"],
+		HTTPClient.METHOD_POST, JSON.stringify({"token":refresh_token}))
+	if error != OK:
+		http.queue_free()
+		return ""
+	var response: Array = await http.request_completed
+	http.queue_free()
+	if response[0] != HTTPRequest.RESULT_SUCCESS or response[1] != 200:
+		return ""
+	if refresh_token != session.get("refresh_token") or not session_matches_server(session):
+		return ""
+	var renewed = JSON.parse_string(response[3].get_string_from_utf8())
+	if not renewed is Dictionary or _jwt_expiry(str(renewed.get("token",""))) <= Time.get_unix_time_from_system():
+		return ""
+	session.token = renewed.token
+	session.refresh_token = renewed.get("refresh_token", refresh_token)
+	_save_session()
+	return session.token
 
 
 func _save_session() -> bool:

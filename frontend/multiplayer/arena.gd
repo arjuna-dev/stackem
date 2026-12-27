@@ -782,6 +782,8 @@ func _state(data: Dictionary) -> void:
 			countdown_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			countdown_label.add_theme_font_size_override("font_size",64)
 			countdown_label.add_theme_constant_override("outline_size",10)
+			if game.cosmic_platform:
+				preload("res://scripts/cosmic_hud.gd").apply(countdown_label)
 			add_child(countdown_label)
 			countdown_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			_confirm_loaded(game,int(data.epoch))

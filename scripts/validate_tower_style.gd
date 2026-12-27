@@ -38,6 +38,7 @@ func run() -> void:
 			var floor_mat = ground.material_override
 			assert(floor_mat.get_shader_parameter("body") == Color("252A34" if theme else "303842"))
 			assert(floor_mat.get_shader_parameter("accent") == Color("A78BFA" if theme else "FF7840"))
+			check_landing(floor_mat, theme)
 			var footprint: Vector3 = board.current_stackable.get_world_bounds(Transform3D.IDENTITY).size
 			var inner: Vector2 = floor_mat.get_shader_parameter("inner_size")
 			assert(inner.x > footprint.x and inner.y > footprint.z)
@@ -90,6 +91,14 @@ func run() -> void:
 	quit()
 
 
+func check_landing(material, cosmic: bool):
+	assert(material is ShaderMaterial and material.shader == preload("res://scripts/platform.gdshader"))
+	assert(material.get_shader_parameter("landing") == Color("DDE5F4" if cosmic else "FFFFFF"),
+		"Every platform must share the white or platinum landing finish")
+	assert(material.get_shader_parameter("landing_glow") == 0.35)
+	assert(material.get_shader_parameter("cosmic") == cosmic)
+
+
 func check_pad(board):
 	var terrain := Terrain.new()
 	board.add_child(terrain)
@@ -103,7 +112,8 @@ func check_pad(board):
 	var visible := AABB()
 	for part in pad.get_children():
 		if part is MeshInstance3D:
-			assert(part.material_override.albedo_color == Color.WHITE)
+			check_landing(part.material_override, board.cosmic_platform)
+			assert(part.material_override.get_shader_parameter("inner_size") == Vector2(6, 4))
 			visible = visible.merge(part.transform * part.get_aabb())
 	assert(visible.size.is_equal_approx(collider.shape.size))
 	assert(visible.get_center().is_zero_approx())
@@ -115,11 +125,18 @@ func check_opponents(board):
 	view.setup(board,[{"id":"self","name":"One","avatar":"green"},
 		{"id":"two","name":"Two","avatar":"crimson_dodecahedron"},
 		{"id":"three","name":"Three","avatar":"cyber_black_icosahedron"}], "self")
+	for marker in view.markers:
+		assert((marker.modulate == Color("00e5ff")) == board.cosmic_platform, "Apply theme to arena names")
 	var accents := []
 	for floor_mesh in view.find_children("ArenaFloor*", "MeshInstance3D", false, false):
+		check_landing(floor_mesh.material_override, board.cosmic_platform)
 		accents.append(floor_mesh.material_override.get_shader_parameter("accent"))
 		assert(floor_mesh.mesh.size == Vector3(40,2,40))
 	assert(accents == [Color("ec4851"), Color("ff304f"), Color("36d8d0")])
+	var pads := view.find_children("PlatformTop", "MeshInstance3D", true, false)
+	assert(pads.size() == 2)
+	for pad in pads:
+		check_landing(pad.material_override, board.cosmic_platform)
 	assert(view.walls.size() == 4)
 
 

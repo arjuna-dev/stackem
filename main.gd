@@ -238,6 +238,9 @@ func _ready():
 	$GameHUD/ResultPanel/Content/Restart.pressed.connect(func(): restart_requested.emit())
 	$GameHUD/ResultPanel/Content/Menu.pressed.connect(func(): exit_requested.emit())
 	_setup_physics_hud()
+	if cosmic_platform:
+		for layer in [$GameHUD, $DesktopUI, $MobileUI]:
+			preload("res://scripts/cosmic_hud.gd").apply(layer)
 	if piece_queue.is_empty():
 		push_error("No objects configured in the queue.")
 		set_process(false)
@@ -2239,9 +2242,9 @@ func setup_piece_hud() -> void:
 
 func objective_line_at_corner(caption: String, font_size: int, y: int, right: bool) -> Label:
 	var label := Label.new()
-	$GameHUD.add_child(label)
 	label.text = caption
 	label.add_theme_color_override("font_color", Color(1, 0.86, 0.55))
+	$GameHUD.add_child(label)
 	corner(label, font_size, y, right)
 	return label
 

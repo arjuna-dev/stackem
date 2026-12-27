@@ -4,19 +4,17 @@ from pathlib import Path
 import secrets
 import tempfile
 import unittest
-from uuid import uuid4
 
 
 class ProvisionCosmetics(unittest.TestCase):
     def setUp(self):
         from scripts import provision_cosmetics
         self.provision = provision_cosmetics
-        self.accounts = {"santiago": str(uuid4()), "alejandro": str(uuid4())}
         self.codes = {item: secrets.token_hex(24) + "aB" for item in provision_cosmetics.ITEM_LIMITS}
 
     def test_private_defaults_and_exclusive_file(self):
-        config = self.provision.build_config(self.accounts, self.codes)
-        self.assertEqual(config["accounts"], self.accounts)
+        config = self.provision.build_config(self.codes)
+        self.assertNotIn("accounts", config)
         self.assertEqual(len(config["rules"]), 4)
         self.assertFalse(any(code in json.dumps(config) for code in self.codes.values()))
         expected = {"cosmic_obsidian": 2, "crimson_dodecahedron": 1,
@@ -35,11 +33,7 @@ class ProvisionCosmetics(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.provision.write_private(Path(__file__).parent / "cosmetics.private.json", config)
 
-    def test_ambiguous_owners_and_duplicate_codes_fail_closed(self):
-        for bad in ("name", "", str(uuid4()).replace("-", "")[:18], str(uuid4()).replace("-", "")[:25],
-                    "00000000-0000-0000-0000-000000000000", self.accounts["alejandro"]):
-            with self.assertRaises(ValueError):
-                self.provision.build_config(dict(self.accounts, santiago=bad), self.codes)
+    def test_invalid_and_duplicate_codes_fail_closed(self):
         for bad in ("", " ", "a\nb", "x" * 129, self.codes["cosmic_obsidian"].swapcase()):
             with self.assertRaises(ValueError):
-                self.provision.build_config(self.accounts, dict(self.codes, obsidian_spectrum=bad))
+                self.provision.build_config(dict(self.codes, obsidian_spectrum=bad))

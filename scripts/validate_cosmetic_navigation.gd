@@ -11,8 +11,11 @@ class Inventory extends Node:
 	var owned := ["orange","blue","green","purple","gold","default"]
 	var equipped := {"avatar":"orange", "theme":"default", "blocks":"default"}
 	var user_id := "test-player"
+	var attempts := 0
 
 	func ensure_connected():
+		if user_id.is_empty():
+			return {"ok":false, "error":"Inventory service unavailable on this server."}
 		return {"ok":true}
 
 	func get_equipped(category: String):
@@ -25,6 +28,7 @@ class Inventory extends Node:
 		return {"ok":true}
 
 	func redeem(value: String):
+		attempts += 1
 		if value != "synthetic-test":
 			return {"ok":false, "error":"Invalid code."}
 		owned.append("cosmic_obsidian")
@@ -132,21 +136,35 @@ func run():
 	assert(screen.visible and screen.tabs.get_child_count() == 4)
 	for category in ["Themes","Avatars","Blocks","Featured"]:
 		await tap(screen.tabs.get_node(category))
-		assert(screen.cards.get_child_count() > 0)
-		for card in screen.cards.get_children():
-			assert(not card.text.contains("Developer"), "Secret finishes are private")
+		assert(screen.cards.get_child_count() == 0, "Shop must never list inventory")
+		assert(screen.coming_soon.is_visible_in_tree() and screen.coming_soon.text == "Coming Soon")
+		assert(not screen.action.is_visible_in_tree() and not screen.preview.is_visible_in_tree())
+		assert(screen.redeem_button.is_visible_in_tree())
 	await capture("shop")
 	await tap(screen.redeem_button)
 	assert(screen.code.has_focus(), "The code field must keep focus")
 	await key_press(KEY_Q)
 	assert(screen.code.text.to_lower() == "q")
+	inventory.user_id = ""
+	await tap(screen.submit)
+	assert(screen.status.text.contains("Inventory service unavailable") and inventory.attempts == 0)
+	inventory.user_id = "test-player"
 	screen.code.text = "invalid"
 	await tap(screen.submit)
 	assert(screen.status.text.contains("Invalid"))
 	screen.code.text = "synthetic-test"
 	await key_press(KEY_ENTER)
 	await capture("unlock")
-	assert(screen.code.text.is_empty() and screen.selected == "cosmic_obsidian")
+	assert(screen.code.text.is_empty() and screen.status.text.contains("Locker"))
+	assert(screen.screen == "Shop" and screen.cards.get_child_count() == 0)
+	await tap(screen.dismiss)
+	await tap(locker)
+	assert(not screen.redeem_button.is_visible_in_tree())
+	await tap(screen.tabs.get_node("Themes"))
+	assert(screen.cards.get_child_count() == 2)
+	await tap(screen.cards.get_child(1))
+	assert(screen.selected == "cosmic_obsidian" and screen.rarity.text == "DEVELOPER    /    OWNED")
+	assert(not screen.description.text.is_empty())
 	await tap(screen.action)
 	assert(inventory.equipped.theme == "cosmic_obsidian" and inventory.equipped.avatar == "blue")
 	await tap(screen.tabs.get_node("Themes"))

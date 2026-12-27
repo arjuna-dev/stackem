@@ -17,6 +17,7 @@ var _token := ""
 var _revision := 0
 var _busy := false
 var _device := ""
+var _renew := Callable()
 
 
 func guest(url: String, device: String, avatar: String):
@@ -55,7 +56,20 @@ func ensure_connected() -> Dictionary:
 				json += "="
 			var claims = JSON.parse_string(Marshalls.base64_to_utf8(json))
 			if claims is Dictionary and int(claims.get("exp",0)) <= Time.get_unix_time_from_system() + 15:
-				_token = ""
+				if _renew.is_valid():
+					if _busy:
+						return {"ok":false,"error":"Wait for the current request to finish."}
+					var revision := _revision
+					_busy = true
+					var renewed: String = await _renew.call()
+					if revision != _revision:
+						return {"ok":false,"error":"Account changed."}
+					_busy = false
+					if renewed.is_empty():
+						return {"ok":false,"error":"Session expired. Reconnect or sign in again."}
+					_token = renewed
+				else:
+					_token = ""
 		if not _token.is_empty():
 			return {"ok":true} if not user_id.is_empty() else await refresh()
 	if _device.is_empty() or _busy:
@@ -94,8 +108,9 @@ func get_equipped(category: String) -> String:
 	return equipped.get(category,"default")
 
 
-func configure(url: String, token: String):
+func configure(url: String, token: String, renew := Callable()):
 	_reset_account(url, token)
+	_renew = renew
 	changed.emit()
 	if not token.is_empty():
 		await refresh()
@@ -103,6 +118,7 @@ func configure(url: String, token: String):
 
 func _reset_account(url: String, token: String, device := "") -> void:
 	_revision += 1
+	_renew = Callable()
 	_device = device
 	_url = url
 	_token = token
@@ -123,10 +139,18 @@ func refresh() -> Dictionary:
 
 
 func equip(category: String, id: String) -> Dictionary:
+	if _renew.is_valid():
+		var connection := await ensure_connected()
+		if not connection.ok:
+			return connection
 	return await _request("equip", {"category":category,"id":id})
 
 
 func redeem(code: String) -> Dictionary:
+	if _renew.is_valid():
+		var connection := await ensure_connected()
+		if not connection.ok:
+			return connection
 	return await _request("redeem", {"code":code.strip_edges()})
 
 
@@ -147,7 +171,11 @@ func _request(action: String, data: Dictionary) -> Dictionary:
 	var result := {"ok":false,"error":"Inventory unavailable. Try again."}
 	if error == OK:
 		var response: Array = await http.request_completed
-		if response[0] == HTTPRequest.RESULT_SUCCESS and response[1] == 200:
+		if response[1] == 404:
+			result.error = "Inventory service unavailable on this server."
+		elif response[1] == 401:
+			result.error = "Session expired. Sign in again."
+		elif response[0] == HTTPRequest.RESULT_SUCCESS and response[1] == 200:
 			var parsed = JSON.parse_string(response[3].get_string_from_utf8())
 			if parsed is Dictionary:
 				result = parsed

@@ -1,4 +1,4 @@
-"""Prepare an offline, server-only config after verifying the existing account IDs."""
+"""Prepare an offline, server-only config."""
 import argparse
 from getpass import getpass, GetPassWarning
 from hashlib import sha256
@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import sys
-from uuid import UUID
 import warnings
 
 ITEM_LIMITS = {"cosmic_obsidian": 2, "crimson_dodecahedron": 1,
@@ -19,22 +18,16 @@ def digest(code):
     return sha256(code.upper().encode("ascii")).hexdigest()
 
 
-def build_config(accounts, codes):
-    if set(accounts) != {"santiago", "alejandro"} or set(codes) != set(ITEM_LIMITS):
-        raise ValueError("Both verified accounts and all four codes are required.")
-    try:
-        ids = {role: str(UUID(uid)) for role, uid in accounts.items()}
-    except ValueError:
-        raise ValueError("Expected a valid Nakama player UUID.") from None
-    if len(set(ids.values())) != 2 or str(UUID(int=0)) in ids.values():
-        raise ValueError("Provide two distinct existing Nakama player IDs.")
+def build_config(codes):
+    if set(codes) != set(ITEM_LIMITS):
+        raise ValueError("All four codes are required.")
     rules = {}
     for item, limit in ITEM_LIMITS.items():
         key = digest(codes[item])
         if key in rules:
             raise ValueError("Codes must be unique when ignoring case.")
         rules[key] = dict(id=item, items=[item], enabled=True, account_limit=1, global_limit=limit)
-    return {"accounts": ids, "rules": rules}
+    return {"rules": rules}
 
 
 def write_private(path, config):
@@ -55,15 +48,13 @@ def main():
         parser.error("A private interactive terminal is required.")
     warnings.simplefilter("error", GetPassWarning)
     try:
-        accounts = {role: getpass(f"Verified existing Nakama UUID for {role.title()} > ")
-                    for role in ("santiago", "alejandro")}
         codes = {}
         for item in ITEM_LIMITS:
             code = getpass(f"Approved private code for {item} > ")
             if digest(code) != digest(getpass("Confirm code > ")):
                 raise ValueError("Code confirmation failed.")
             codes[item] = code
-        write_private(args.target, build_config(accounts, codes))
+        write_private(args.target, build_config(codes))
     except (ValueError, OSError, EOFError, GetPassWarning) as exc:
         parser.error(f"Configuration was not prepared. {exc}")
     print("Private configuration prepared. No service was contacted or changed.")

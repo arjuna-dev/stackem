@@ -31,6 +31,13 @@ func run():
 	assert(probe.payload.get("initial_avatar") == "gold", "Migrate the existing guest starter on the first inventory request")
 	await probe.configure("https://example.invalid", "synthetic")
 	assert(not probe.payload.has("initial_avatar"), "Never transfer the guest starter into another account")
+	var expired := "header." + Marshalls.utf8_to_base64('{"exp":1}') + ".signature"
+	var renew := func(): return "renewed"
+	await probe.configure("https://example.invalid", expired, renew)
+	var restored: Dictionary = await probe.ensure_connected()
+	assert(restored.ok and probe._token == "renewed", "Refresh the linked session without guest fallback")
+	probe.guest("https://example.invalid", "device", "orange")
+	assert(not probe._renew.is_valid(), "Signing out must detach the account refresh callback")
 	probe.free()
 	inventory.guest("https://example.invalid","local-device","blue")
 	assert(inventory.get_equipped("avatar") == "blue")

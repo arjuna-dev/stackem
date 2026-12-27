@@ -17,7 +17,7 @@ Starting checkpoint 10840f7 santi-foundational-update clean. Preserve cooperativ
 - [ ] Cyber Black Icosahedron
 - [ ] Obsidian Spectrum
 - [ ] Regression, rendered, multiplayer and security validation
-Integration depends on account snapshots and match lifecycle. Production activation awaits authorization and verified IDs.
+Integration depends on account snapshots and match lifecycle. Production activation requires deployment approval and private code provisioning. Any authenticated permanent account may claim an available slot with a valid code.
 
 ## Continuation checkpoint
 

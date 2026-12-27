@@ -114,6 +114,12 @@ if (operation === "--provision") {
   for (const role of ["santiago", "alejandro", "other"]) {
     const {device, id} = await account();
     fixture[role] = {device, id};
+    if (role !== "other") {
+      const credentials = {email: randomUUID() + "@example.invalid", password: randomUUID()};
+      const result = await request("/v2/account/link/email", (await account(device)).authorization, credentials);
+      assert.equal(result.status, 200);
+      assert.equal((await emailAccount(credentials)).id, id);
+    }
   }
   // A second linked device exercises the same authenticated Nakama account.
   const device = randomUUID();
@@ -143,12 +149,11 @@ if (operation === "--provision") {
     assertInventory(await get(a), a, starterIds, {...initial, avatar: "purple"});
     assertInventory(await get(other, {user_id: s.id}), other, starterIds, initial);
     console.log("PASS legacy avatar migration and rejection of forged legacy grants");
-    for (const [player, name] of [[s, "disabled"], [a, "expired"], [a, "santiago"],
-      [s, "alejandro"], [s, "ineligible"], [other, "theme"]]) {
+    for (const [player, name] of [[s, "disabled"], [a, "expired"], [s, "invalid"]]) {
       const attempt = await redeem(player, codes[name], {user_id: a.id, items: exclusiveIds});
       assert.deepEqual(attempt, {ok: false, error: "Invalid redemption code."}, "reject " + name);
     }
-    assert.equal((await redeem(signedIn, codes.santiago, {user_id: s.id})).ok, false);
+    assert.equal((await redeem(other, codes.theme, {user_id: s.id, email: "fake@example.invalid"})).ok, false);
     assert.equal((await equip(signedIn, "avatar", cyber, {user_id: a.id})).ok, false);
     for (const id of exclusiveIds) {
       const category = id === blocks ? "blocks" : id === theme ? "theme" : "avatar";
@@ -157,7 +162,7 @@ if (operation === "--provision") {
     assert.equal((await rpc(other, "stackem_social", {action: "avatar", avatar: cyber})).ok, false);
     assertInventory(await get(a), a, starterIds, {...initial, avatar: "purple"});
     assertInventory(await get(s), s, starterIds, {...initial, avatar: "green"});
-    console.log("PASS invalid, disabled, expired, role-restricted and forged requests");
+    console.log("PASS invalid, disabled, expired, guest and forged requests");
 
     const entrants = [s, a];
     const outcomes = await Promise.all(entrants.map(player => redeem(player, codes.race)));
@@ -180,6 +185,9 @@ if (operation === "--provision") {
         equip(player, "theme", theme), equip(player, "blocks", blocks)]);
       assert.ok(updates.every(update => update.ok), "concurrent equipment updates accepted");
       await assertDeniedStorage(player);
+    }
+    for (const name of ["theme", "santiago", "alejandro", "blocks"]) {
+      assert.equal((await redeem(signedIn, codes[name])).ok, false, "item cap across campaigns");
     }
     for (let attempt = 0; attempt < 7; attempt++) {
       assert.equal((await redeem(other, randomUUID())).error, "Invalid redemption code.");

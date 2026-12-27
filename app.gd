@@ -137,6 +137,14 @@ func _launch_party() -> void:
 		_open_online_mode(0)
 
 
+func _renew_account() -> String:
+	var token: String = await login.auth.renew_session()
+	if not token.is_empty() and account_signed_in:
+		arena.transport.account_token = token
+		contacts.token = token
+	return token
+
+
 func _enter_game(mode: String) -> void:
 	if not is_instance_valid(login):
 		return
@@ -146,7 +154,7 @@ func _enter_game(mode: String) -> void:
 		arena.transport.account_url = login.auth.server_url
 		contacts.configure(login.auth.server_url, login.auth.session.token)
 		if login.auth is NakamaAuth:
-			get_node("/root/Cosmetics").configure(login.auth.server_url,login.auth.session.token)
+			get_node("/root/Cosmetics").configure(login.auth.server_url, login.auth.session.token, _renew_account)
 		$LeaderboardPanel.client.server_url = login.auth.server_url
 	elif is_instance_valid(arena.transport):
 		var guest_avatar := str(arena.config.get_value("user", "avatar", "orange"))

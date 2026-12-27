@@ -168,6 +168,8 @@ def run_full(*, clocks=False):
                      "--", str(width), str(height), rendered=True, resolution=resolution, separate_capture=True)
             game("tower_styles", "rendered_tower", ["Rendered tower styles and locked both finishes"],
                  "--", "--playtesting", rendered=True, resolution="1280x720", separate_capture=True)
+            game("platforms", "rendered_platforms", ["PLATFORM RENDERS COMPLETE"],
+                 "--", "--playtesting", rendered=True, resolution="1280x720", separate_capture=True)
             game("campaign_navigation", "campaign_flow", ["Campaign navigation passed"], rendered=True)
             game("replay", "collapse", ["PASS cinematic 2 pieces", "PASS cinematic 32 pieces", "Replay playback passed"], rendered=True)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

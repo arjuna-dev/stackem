@@ -42,9 +42,6 @@ func begin(board, controller, state: Dictionary) -> void:
 	for child in get_children():
 		if child.is_in_group("start_pad"):
 			pads.append(child)
-			for node in child.get_children():
-				if node is MeshInstance3D:
-					node.material_override.emission_energy_multiplier = 0.35
 	var cam = game.camera
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.pitch = -32 if sky else -52
