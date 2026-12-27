@@ -55,6 +55,7 @@ var redeem_row := HBoxContainer.new()
 var content := HBoxContainer.new()
 var pending := false
 var generation := 0
+var layout_queued := false
 
 
 func add_navigation(row: Container, player_label: Control, play := false):
@@ -85,6 +86,8 @@ func add_navigation(row: Container, player_label: Control, play := false):
 
 func _ready():
 	super()
+	dim.resized.connect(_queue_layout)
+	panel.minimum_size_changed.connect(_queue_layout)
 	preferred = Vector2(1410, 890)
 	vertical = Vector2(1470, 1280)
 	inventory = get_node_or_null("/root/Cosmetics")
@@ -151,6 +154,18 @@ func _ready():
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
+func _queue_layout():
+	if not layout_queued:
+		layout_queued = true
+		_apply_queued_layout.call_deferred()
+
+
+func _apply_queued_layout():
+	layout_queued = false
+	if visible:
+		_layout()
+
+
 func _clear(container: Container):
 	for control in container.get_children():
 		container.remove_child(control)
@@ -180,6 +195,7 @@ func open(page: String):
 		button.pressed.connect(_browse.bind(tab))
 	_browse(choices[0])
 	present_card(dismiss)
+	_queue_layout()
 	if inventory and inventory.user_id.is_empty():
 		status.text = "Connecting to your account…"
 		var result: Dictionary = await inventory.ensure_connected()
@@ -240,6 +256,10 @@ func _browse(tab: String):
 		preview.clear()
 		return
 	var first = cards.get_child(0)
+	for card in cards.get_children():
+		if card.get_meta("id") == _current(card.get_meta("category")):
+			first = card
+			break
 	_select(first.get_meta("category"), first.get_meta("id"))
 
 

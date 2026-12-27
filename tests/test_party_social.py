@@ -48,9 +48,9 @@ def exercise_social():
           assert(uid=="b" and owner=="a" and not persist)
           sends=(sends or 0)+1
         end,
-        notifications_list=function(uid) return {} end,
-        notifications_get_id=function(ids,uid) return {} end,
-        notifications_delete_id=function(ids,uid) end
+        notifications_list=function(uid) return legacy and {legacy} or {} end,
+        notifications_get_id=function(ids,uid) return legacy and ids[1]==legacy.id and {legacy} or {} end,
+        notifications_delete_id=function(ids,uid) if legacy and ids[1]==legacy.id then legacy=nil end end
       }
       package.loaded.nakama=nk
     """)
@@ -70,6 +70,10 @@ def exercise_social():
       assert(not call("a","avatar",{avatar="invalid"}).ok)
       assert(call("a","profile").avatar=="gold")
       active=true
+      legacy={id="old-invite",code=101,sender_id="a",content={kind="party",room="AB12CD34"},create_time=1}
+      local old=call("b","inbox").invites[1]
+      assert(old and old.id=="old-invite" and legacy,"existing invite must remain visible and stored")
+      assert(call("b","accept",{id="old-invite"}).room=="AB12CD34" and not legacy,"existing invitation must remain usable")
       assert(not call("a","invite_party",{id="intruder",room="AB12CD34"}).ok)
       local request={id="b",room="AB12CD34"}
       assert(call("a","invite_party",request).ok,"invitation not sent")

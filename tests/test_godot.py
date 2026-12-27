@@ -19,6 +19,9 @@ class RunnerTest(unittest.TestCase):
 
 
 class GodotTest(unittest.TestCase):
+    def test_crimson_portrait(self):
+        self.run_validator("crimson_portrait", "Crimson portrait passed")
+
     def test_cosmetic_navigation(self):
         self.run_validator("cosmetic_navigation", "Cosmetic navigation passed")
 

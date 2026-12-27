@@ -109,12 +109,19 @@ func run():
 	assert(locker != null, "Locker must be reachable from Play")
 	var screen = menu.collection
 	var inventory := Inventory.new()
+	inventory.equipped.avatar = "blue"
 	screen.inventory = inventory
 	await capture("play")
 	await tap(menu.find_child("Play",true,false))
 	assert(menu.main_content.get_node("Infinite").is_visible_in_tree())
 	await tap(locker)
 	assert(screen.visible and screen.cards.get_child_count() == 5)
+	assert(screen.selected == "blue", "First opening must preview the equipped avatar")
+	var bounds = root.get_visible_rect()
+	assert(bounds.encloses(screen.panel.get_global_rect()), "Locker panel must fit on first opening")
+	await capture("first-open-equipped")
+	inventory.equipped.avatar = "orange"
+	screen._refresh()
 	assert(screen.preview.find_child("Camera3D",true,false) != null)
 	assert(screen.preview.pivot.find_children("*","MeshInstance3D",true,false).size() > 1, "Locker needs an actual animated 3D avatar")
 	await capture("locker")

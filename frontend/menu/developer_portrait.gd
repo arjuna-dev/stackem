@@ -13,8 +13,23 @@ const STYLES := {
 
 static func geometry(id: String) -> Dictionary:
 	if id == CRIMSON:
-		return Pieces._dodecahedron_data()
+		var solid := Pieces._dodecahedron_data()
+		var face: PackedInt32Array = solid.faces[0]
+		var a: Vector3 = solid.vertices[face[0]]
+		var b: Vector3 = solid.vertices[face[1]]
+		var c: Vector3 = solid.vertices[face[2]]
+		var normal := (b - a).cross(c - a).normalized()
+		var up := (a - normal * a.dot(normal)).normalized()
+		var right := up.cross(normal).normalized()
+		var vertices: Array[Vector3] = []
+		for vertex: Vector3 in solid.vertices:
+			vertices.append(Vector3(vertex.dot(right), vertex.dot(up), vertex.dot(normal)))
+		return {"vertices": vertices, "faces": solid.faces}
 	return Pieces._icosahedron_data()
+
+
+static func face_visible(rotation: Basis) -> bool:
+	return (rotation * Vector3.BACK).z > 0.0
 
 
 static func body_mesh(polyhedron: Dictionary) -> ArrayMesh:

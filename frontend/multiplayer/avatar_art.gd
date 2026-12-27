@@ -114,12 +114,15 @@ func _draw():
 		return
 	var dark := tone.darkened(0.32)
 	var light := tone.lightened(0.36)
+	var limb := Color("#090C13") if avatar == Developer.CRIMSON else FACE
 	# Short articulated limbs stay grounded even as the head bobs.
 	for sign_x in [-1,1]:
 		var foot := Vector2(35*sign_x,-5)
-		_stroke(foot,Vector2(29*sign_x,-48),FACE,19)
-		_oval(foot,22,15,tone)
-		_oval(foot+Vector2(-5,-4),10,4,light)
+		_stroke(foot,Vector2(29*sign_x,-48),limb,19)
+		_oval(foot,22,15,Color("#182849") if avatar == Developer.CRIMSON else tone)
+		_oval(foot+Vector2(-5,-4),10,4,Color("#A783FF") if avatar == Developer.CRIMSON else light)
+		if avatar == Developer.CRIMSON:
+			_stroke(foot + Vector2(-16, 9), foot + Vector2(16, 9), Developer.TEAL, 3)
 	_stroke(Vector2(-38,-57),Vector2(38,-57),dark,34)
 	var celebrating := clampf((idle - victory_started) / 0.85, 0.0, 1.0)
 	var bounce := sin(celebrating * PI) * 19.0
@@ -128,11 +131,11 @@ func _draw():
 		var up: bool = hand==1 and (avatar in ["orange","green","gold"] or avatar in PREMIUM_IDS)
 		var elbow := Vector2(93*hand,-68)
 		var wrist := Vector2(112*hand,-113+wave*7 if up else -55.0)
-		_stroke(Vector2(52*hand,-95),elbow,FACE,14)
-		_stroke(elbow,wrist,FACE,14)
+		_stroke(Vector2(52*hand,-95),elbow,limb,14)
+		_stroke(elbow,wrist,limb,14)
 		draw_circle(wrist,17,dark,true,-1,true)
-		draw_circle(wrist+Vector2(-1,-3),16,tone,true,-1,true)
-		draw_circle(wrist+Vector2(-6,-8),4,light,true,-1,true)
+		draw_circle(wrist+Vector2(-1,-3),16,limb if avatar == Developer.CRIMSON else tone,true,-1,true)
+		draw_circle(wrist+Vector2(-6,-8),4,limb if avatar == Developer.CRIMSON else light,true,-1,true)
 	if not developer_geometry.is_empty():
 		_draw_developer(wave)
 		return
@@ -189,7 +192,7 @@ func _draw():
 
 func _draw_developer(wave: float) -> void:
 	var style: Array = Developer.STYLES[avatar]
-	var rotation := Basis.from_euler(Vector3(0.15, 0.27 + wave * 0.20, -0.08))
+	var rotation := Basis.from_euler(Vector3(0.15, (0.0 if avatar == Developer.CRIMSON else 0.27) + wave * 0.20, -0.08))
 	var center := Vector2(0, -139)
 	var points := PackedVector3Array()
 	for vertex in developer_geometry.vertices:
@@ -206,7 +209,26 @@ func _draw_developer(wave: float) -> void:
 		draw_colored_polygon(polygon, style[0].lerp(style[1], light))
 		polygon.append(polygon[0])
 		draw_polyline(polygon, style[2], 2.5, true)
-	for stroke in Developer.coding_strokes(avatar, idle):
-		for index in range(1, stroke.size()):
-			_stroke(center + stroke[index - 1], center + stroke[index], Developer.TEAL, 5.0)
-	draw_arc(center + Vector2(0, 20), 19, 0.25, PI - 0.25, 20, Color("#D4E4DF"), 4.0, true)
+	if avatar == Developer.CRIMSON:
+		if not Developer.face_visible(rotation):
+			return
+		var face: PackedInt32Array = developer_geometry.faces[0]
+		var depth: float = developer_geometry.vertices[face[0]].z * 68.0 + 0.6
+		for stroke in Developer.coding_strokes(avatar, idle):
+			for index in range(1, stroke.size()):
+				var a := rotation * Vector3(stroke[index - 1].x * 0.65, -stroke[index - 1].y * 0.65, depth)
+				var b := rotation * Vector3(stroke[index].x * 0.65, -stroke[index].y * 0.65, depth)
+				_stroke(center + Vector2(a.x, -a.y), center + Vector2(b.x, -b.y), Developer.TEAL, 3.5)
+		var previous := Vector3(11, -15, depth)
+		for i in range(1, 13):
+			var angle := i * PI / 12.0
+			var next := Vector3(cos(angle) * 11, -15 - sin(angle) * 11, depth)
+			var a := rotation * previous
+			var b := rotation * next
+			_stroke(center + Vector2(a.x, -a.y), center + Vector2(b.x, -b.y), Color("#D4E4DF"), 2.5)
+			previous = next
+	else:
+		for stroke in Developer.coding_strokes(avatar, idle):
+			for index in range(1, stroke.size()):
+				_stroke(center + stroke[index - 1], center + stroke[index], Developer.TEAL, 5.0)
+		draw_arc(center + Vector2(0, 20), 19, 0.25, PI - 0.25, 20, Color("#D4E4DF"), 4.0, true)

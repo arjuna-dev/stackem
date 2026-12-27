@@ -215,22 +215,18 @@ local function social_rpc(ctx, payload)
     nk.notification_send(req.id,"Friend challenge",{kind="challenge",key=key},100,uid,true)
     return result({})
   elseif req.action == "inbox" then
-    local entries, legacy, cursor = {}, {}, nil
+    local entries, cursor = {}, nil
     repeat
       local notifications, next_cursor = nk.notifications_list(uid,100,cursor)
       for _, n in ipairs(notifications or {}) do
         local content = notification_data(n)
-        if n.code==101 and content.kind=="party" then
-          -- Old notifications cannot establish the current lobby generation.
-          table.insert(legacy,n.id)
-        elseif n.code==100 and content.kind=="challenge" then
+        if (n.code==101 and content.kind=="party") or (n.code==100 and content.kind=="challenge") then
           table.insert(entries,{id=n.id,sender=n.sender_id or n.senderId,created=n.create_time or n.createTime,kind=content.kind})
         end
       end
       if not notifications or #notifications < 100 or next_cursor == cursor then break end
       cursor = next_cursor
     until not cursor or cursor == ""
-    if #legacy>0 then nk.notifications_delete_id(legacy,uid) end
     return list_invitations(uid,entries)
   elseif req.action == "accept" or req.action == "dismiss" then
     if type(req.id) ~= "string" then return fail("Invalid invite.") end
@@ -248,6 +244,13 @@ local function social_rpc(ctx, payload)
     local n = notifications[1]
     if not n then return fail("Invite not found.") end
     local content = notification_data(n)
+    if n.code == 101 and content.kind == "party" then
+      if req.action == "accept" and not party_info(content.room,n.sender_id or n.senderId,uid) then
+        return fail("The party is full or unavailable. You can dismiss this invite.")
+      end
+      nk.notifications_delete_id({req.id},uid)
+      return result({room=req.action == "accept" and content.room or nil})
+    end
     if n.code ~= 100 or content.kind ~= "challenge" then return fail("Invite not found.") end
     local key = content.key
     local code = nil
