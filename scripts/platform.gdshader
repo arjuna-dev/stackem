@@ -1,6 +1,8 @@
 shader_type spatial;
 
 uniform bool cosmic;
+uniform vec3 classic_albedo : source_color = vec3(0.88235294, 1.0, 0.94901961);
+uniform vec3 classic_emission : source_color = vec3(0.58039216, 1.0, 0.88235294);
 uniform vec3 landing : source_color;
 uniform float landing_glow;
 uniform vec3 body : source_color;
@@ -67,4 +69,12 @@ void fragment() {
 	METALLIC = mix(metal, cosmic ? 0.22 : 0.02, surface_mask);
 	ROUGHNESS = mix(polish, cosmic ? 0.68 : 0.80, surface_mask);
 	SPECULAR = cosmic ? 0.16 : 0.18;
+	// Coplanar modes share their mesh with the outer floor.
+	if (!cosmic && pad > 0.0) {
+		ALBEDO = mix(ALBEDO, classic_albedo, pad);
+		EMISSION = mix(EMISSION, classic_emission * 0.35, pad);
+		METALLIC = mix(METALLIC, 0.0, pad);
+		ROUGHNESS = mix(ROUGHNESS, 1.0, pad);
+		SPECULAR = mix(SPECULAR, 0.5, pad);
+	}
 }

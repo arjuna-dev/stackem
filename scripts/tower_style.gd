@@ -88,6 +88,16 @@ static func pad_visuals(pad: Node3D, size: Vector3, cosmic: bool) -> void:
 	var part := MeshInstance3D.new()
 	part.name = "PlatformTop"
 	part.mesh = mesh
+	if not cosmic:
+		# Original TerrainBoard finish with the RaceBoard emission override.
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("e1fff2")
+		material.emission_enabled = true
+		material.emission = Color("94ffe1")
+		material.emission_energy_multiplier = 0.35
+		part.material_override = material
+		pad.add_child(part)
+		return
 	ground_visuals(part, cosmic, platform_rim(cosmic))
 	part.material_override.set_shader_parameter("inner_size", Vector2(size.x, size.z))
 	pad.add_child(part)

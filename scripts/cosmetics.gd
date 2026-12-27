@@ -48,6 +48,16 @@ func guest_session(url: String, device: String) -> String:
 
 
 func ensure_connected() -> Dictionary:
+	# The first menu visit can overlap the initial linked or guest snapshot.
+	if _busy and user_id.is_empty():
+		var visit := _revision
+		while _busy and visit == _revision:
+			await get_tree().process_frame
+		if visit != _revision:
+			return {"ok":false,"error":"Account changed."}
+		if user_id.is_empty():
+			return {"ok":false,"error":"Inventory unavailable. Try again."}
+		return {"ok":true}
 	if not _token.is_empty():
 		var parts := _token.split(".")
 		if parts.size() == 3:

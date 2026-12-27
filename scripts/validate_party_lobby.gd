@@ -38,6 +38,14 @@ func run():
 	assert(restored.ok and probe._token == "renewed", "Refresh the linked session without guest fallback")
 	probe.guest("https://example.invalid", "device", "orange")
 	assert(not probe._renew.is_valid(), "Signing out must detach the account refresh callback")
+	probe._device = ""
+	probe._token = "synthetic"
+	root.add_child(probe)
+	probe._busy = true
+	probe.set_deferred("_busy", false)
+	probe.set_deferred("user_id", "restored")
+	var opening: Dictionary = await probe.ensure_connected()
+	assert(opening.ok and probe.user_id == "restored", "The first Locker opening must await the initial inventory")
 	probe.free()
 	inventory.guest("https://example.invalid","local-device","blue")
 	assert(inventory.get_equipped("avatar") == "blue")
