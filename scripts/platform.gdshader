@@ -76,7 +76,7 @@ void fragment() {
 		float mask = raised ? 1.0 : max(pad, stripe);
 		float outside = face.y > 0.5 && !raised ? exp(-length(min(border, vec2(0.0))) * 3.6) : 0.0;
 		ALBEDO = mix(shell, white * diffuse, mask);
-		EMISSION = mix(light, white * mix(0.45, landing_glow, led), mask);
+		EMISSION = mix(light, white * mix(0.45, stripe > 0.0 ? 0.50 : landing_glow, led), mask);
 		EMISSION += white * outside * (1.0 - mask) * 0.64;
 		METALLIC = mix(metal, 0.0, mask);
 		ROUGHNESS = mix(polish, 0.8, mask);

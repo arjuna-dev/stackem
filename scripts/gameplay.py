@@ -47,7 +47,8 @@ def failure_reason(code, output, markers):
 
 def set_profile(project, name):
     (project / "override.cfg").write_text(
-        f'[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="{name}"\n')
+        f'[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="{name}"\n'
+        '[display]\nwindow/size/mode=0\n')
 
 
 def clock_project(project, env, count):
@@ -162,7 +163,7 @@ def run_full(*, clocks=False):
                   ["PASS isolated cosmetics integration"])
             for width, height in [(1280, 720), (1024, 768)]:
                 game(f"solo_{width}x{height}", "rendered_solo", ["Rendered all 12 campaign boards and both solo modes"],
-                     "--", str(width), str(height), rendered=True)
+                     "--", str(width), str(height), rendered=True, resolution=f"{width}x{height}")
                 resolution = f"{width}x{height}"
                 game(f"collection_{resolution}", "cosmetic_navigation", ["Cosmetic navigation passed"],
                      "--", str(width), str(height), rendered=True, resolution=resolution, separate_capture=True)
