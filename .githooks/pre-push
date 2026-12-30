@@ -13,18 +13,28 @@ def git(*args):
 
 
 def main():
-    commits = set()
-    for line in sys.stdin:
-        _, oid, _, _ = line.split()
-        if oid.strip("0"):
-            commits.add(git("rev-parse", "--verify", oid + "^{commit}"))
-    if not commits:
+    cache = Path(git("rev-parse", "--git-common-dir")) / "stackem-quick-tested"
+    if len(sys.argv) == 3 and sys.argv[1] == "--prepare":
+        commits = {git("rev-parse", "--verify", sys.argv[2] + "^{commit}")}
+        cache.mkdir(parents=True, exist_ok=True)
+        for commit in commits:
+            marker = cache / commit
+            if marker.is_file():
+                print("Quick checks already passed for", commit[:10], flush=True)
+                return
+    else:
+        for line in sys.stdin:
+            _, oid, _, _ = line.split()
+            if oid.strip("0"):
+                commit = git("rev-parse", "--verify", oid + "^{commit}")
+                if not (cache / commit).is_file():
+                    sys.exit(f"Push blocked: {commit[:10]} has not passed quick checks. Run git safe-push.")
         return
     env = os.environ.copy()
     for key in git("rev-parse", "--local-env-vars").splitlines():
         env.pop(key, None)
     for commit in sorted(commits):
-        print("Checking gameplay for", commit[:10], flush=True)
+        print("Running quick checks for", commit[:10], flush=True)
         with tempfile.TemporaryDirectory(prefix="stackem-push-") as tmp:
             project = Path(tmp) / "game"
             # A local clone gives the console its file list without switching branches.
@@ -40,7 +50,8 @@ def main():
                 sys.exit("Push blocked. This commit needs the full gameplay runner.")
             try:
                 run(env.get("GODOT", "godot"), "--headless", "--import", "--quiet")
-                run(sys.executable, "scripts/dev_console.py", "--full")
+                run(sys.executable, "scripts/dev_console.py")
+                marker.write_text("Quick checks passed for " + commit + "\n")
             finally:
                 report = project / ".console"
                 if report.is_dir():

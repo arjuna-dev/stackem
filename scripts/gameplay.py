@@ -36,6 +36,11 @@ ROOM_MARKERS = (
 )
 
 
+def gameplay_timeout(label):
+    # GitHub's software renderer needs more time for the full-resolution movie.
+    return 900 if label == "replay" and os.environ.get("CI") == "true" else 360
+
+
 def failure_reason(code, output, markers):
     missing = [marker for marker in markers if marker not in output]
     errors = sum("ERROR:" in line for line in output.splitlines())
@@ -114,7 +119,7 @@ def run_full(*, clocks=False):
             env["STACKEM_CAPTURE"] = str(folder) if rendered else ""
             flags = ["--windowed", "--resolution", "960x540", "--audio-driver", "Dummy"] if rendered else ["--headless"]
             return check(label, [engine, *flags, "-s", f"scripts/validate_{suite}.gd", *args],
-                         markers, project, 360)
+                         markers, project, gameplay_timeout(label))
 
         try:
             if not check("import", [engine, "--headless", "--import"], cwd=project):

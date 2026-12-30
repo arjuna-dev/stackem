@@ -249,7 +249,7 @@ func key(code: Key, echo := false) -> void:
 		root.push_input(release)
 
 
-func controls(version: int) -> void:
+func controls(version: int, auto_lock: bool) -> void:
 	var app = load("res://app.tscn").instantiate()
 	app.arena.free()
 	app.arena = MemoryArena.new()
@@ -257,6 +257,7 @@ func controls(version: int) -> void:
 	audio.lobby_music_path = ""
 	audio.gameplay_music_path = ""
 	root.add_child(app)
+	preload("res://scripts/player_settings.gd").values.auto_lock = auto_lock
 	audio.fallback_sfx.clear()
 	app.infinite_menu.variant = version
 	app._start_local_game()
@@ -300,7 +301,10 @@ func controls(version: int) -> void:
 		await process_frame
 	var name_label: Label = board.get_node("GameHUD/InfinitePieceName")
 	check(name_label.visible and name_label.text == board.current_asset.trim_prefix("native:"), "Restart catalog name")
-	check(app.arena.config.get_value(preload("res://game_modes.gd").board_scope("high_rise" if version == 1 else "stack_forge"),"last_height_cm")==6800,"Restart peak")
+	var score_scope: String = preload("res://game_modes.gd").board_scope("high_rise" if version == 1 else "stack_forge")
+	if auto_lock:
+		score_scope += "_auto"
+	check(app.arena.config.get_value(score_scope,"last_height_cm")==6800,"Restart peak")
 	board._fail_local_game("test")
 	key(KEY_P)
 	check(not paused,"P after loss")
@@ -427,7 +431,8 @@ func run() -> void:
 		await diagnostics(version)
 		await ground_identity(version)
 		await gestures(version)
-		await controls(version)
+		await controls(version, false)
+		await controls(version, true)
 		if not focused:
 			await movement(version)
 			await windows(version)

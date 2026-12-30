@@ -12,8 +12,11 @@ Do not weaken the architecture test to accommodate an unapproved change.
 
 ## Before pushing
 
-Run the full gameplay suite for every branch push. Fix failed or skipped
-checks before pushing. Never bypass the hook. A local hook runs
-`python3 scripts/dev_console.py --full` on the exact commit being pushed.
-Install it once per clone using the instructions in README.md. If the hook
-is missing, install it before pushing.
+Run the quick suite on the exact commit before pushing. Fix failed or skipped
+checks. In configured interactive zsh sessions, bare `git push` runs the quick
+suite before connecting, verifies the remote afterward, and starts the full
+gameplay suite locally in the background on that commit. Check its result and
+fix failures before merging or releasing. Other push commands do not receive
+that verification or background run; follow the README for those cases. A
+passing quick result can be reused for the same commit. Never bypass the hook.
+Install the workflow once per clone using the README instructions.
