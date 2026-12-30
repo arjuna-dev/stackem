@@ -186,7 +186,7 @@ func _ready():
 	lock_button.pressed.connect(_lock_tower)
 	glue_button.pressed.connect(_toggle_glue)
 	lock_button.tooltip_text = "Freeze the tower in place. One use per run."
-	glue_button.tooltip_text = "Arm glue for the next piece. It sticks at its first contact."
+	glue_button.tooltip_text = "Arm glue for the next piece. It sticks to pieces it touches until the next piece spawns."
 	reward_confetti = preload("res://scripts/infinite_celebration.gd").new()
 	reward_confetti.name = "MilestoneConfetti"
 	$GameHUD.add_child(reward_confetti)
@@ -609,9 +609,14 @@ func _lock_tower() -> bool:
 
 
 func _paint_locked_piece(piece: RigidBody3D) -> void:
+	var was_glue: bool = piece.downloaded_model.get_meta("glue_visual", false)
+	if was_glue:
+		_set_glue_visual(piece, false)
 	# This field is also read from existing Stack Forge save files.
 	piece.set_meta("tower_gray", true)
 	TowerStyle.locked(piece.downloaded_model)
+	if was_glue:
+		_set_glue_visual(piece, true)
 
 
 func _freeze_power_piece(piece: RigidBody3D) -> void:
@@ -624,16 +629,18 @@ func _freeze_power_piece(piece: RigidBody3D) -> void:
 	piece.sleeping = true
 
 
-func _attach_glue(piece: RigidBody3D, contacts: Array) -> void:
+func _attach_glue(piece: RigidBody3D, contacts: Array) -> bool:
 	if not is_instance_valid(piece):
-		return
-	var targets: Array = []
+		return false
+	var targets: Array = piece.get_meta("glue_targets", []).duplicate()
+	var added := false
 	for other in contacts:
 		if not is_instance_valid(other) or other == piece or other in targets:
 			continue
 		if other != $Ground and (not other is RigidBody3D or not other.get("is_dropped")):
 			continue
 		targets.append(other)
+		added = true
 		var joint := Generic6DOFJoint3D.new()
 		joint.name = "GlueJoint"
 		joint.exclude_nodes_from_collision = false
@@ -641,10 +648,37 @@ func _attach_glue(piece: RigidBody3D, contacts: Array) -> void:
 		joint.global_transform = piece.global_transform
 		joint.node_a = joint.get_path_to(piece)
 		joint.node_b = joint.get_path_to(other)
-	if not targets.is_empty():
+	if added:
 		piece.set_meta("glue_targets", targets)
-		piece.remove_meta("glue_pending")
 		piece.sleeping = false
+	return added
+
+
+func _glue_visual(node: Node, enabled: bool, material: Material = null) -> void:
+	if node is MeshInstance3D:
+		if enabled and not node.has_meta("glue_original_material"):
+			node.set_meta("glue_original_material", node.material_override if node.material_override else false)
+			node.material_override = material
+		elif not enabled and node.has_meta("glue_original_material"):
+			var original = node.get_meta("glue_original_material")
+			node.material_override = original if original is Material else null
+			node.remove_meta("glue_original_material")
+	for child in node.get_children():
+		_glue_visual(child, enabled, material)
+
+
+func _set_glue_visual(piece, enabled: bool) -> void:
+	if not is_instance_valid(piece) or not is_instance_valid(piece.downloaded_model):
+		return
+	var model = piece.downloaded_model
+	if enabled:
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://shaders/glue_slime.gdshader")
+		_glue_visual(model, true, material)
+		model.set_meta("glue_visual", true)
+	else:
+		_glue_visual(model, false)
+		model.remove_meta("glue_visual")
 
 
 func _toggle_glue() -> bool:
@@ -660,6 +694,7 @@ func _toggle_glue() -> bool:
 	if run.variant != 2 or network_round or game_over or glue_left <= 0 or not is_instance_valid(current_stackable) or current_stackable.is_dropped:
 		return false
 	glue_armed = not glue_armed
+	_set_glue_visual(current_stackable, glue_armed)
 	if is_instance_valid(diagnostics):
 		diagnostics.write_event("glue", {"armed":glue_armed, "remaining":glue_left})
 	if glue_armed:
@@ -733,7 +768,10 @@ func _random_shape(previous_band := -1) -> String:
 	else:
 		run.current = run.upcoming if not run.upcoming.is_empty() else Draw.draw(run.rng,run.settings,run.count==0,previous_band)
 	var current_band := Draw.band_of(run.current,run.settings)
-	run.upcoming = Draw.draw(run.rng,run.settings,false,current_band)
+	# Solo Forge sizes are checked against the structure when spawned, not
+	# against the size of the preceding draw. Shared modes keep their protocol.
+	var draw_band := -1 if run.variant == 2 and not network_round and local_mode == "infinite" else current_band
+	run.upcoming = Draw.draw(run.rng,run.settings,false,draw_band)
 	return "native:" + str(run.current.get("shape",""))
 
 
@@ -840,7 +878,7 @@ func _spawn_next_piece(force_fallback := false) -> void:
 	var previous_asset = current_asset
 	var next_asset = _fallback_piece() if force_fallback else _random_shape()
 	if placement_checks_enabled and run.variant == 2 and not network_round and not force_fallback and run.count > 0 and run.challenge_pieces.is_empty():
-		_screen_current_piece()
+		_apply_structure_size_guard()
 		next_asset = "native:" + str(run.current.shape)
 	if not next_asset is String or not next_asset.begins_with("native:"):
 		current_asset = previous_asset
@@ -859,6 +897,9 @@ func _spawn_next_piece(force_fallback := false) -> void:
 	if not _current_piece_ready():
 		_report_spawn_issue("prepared piece is not ready")
 		return
+	if is_instance_valid(previous) and not network_round:
+		previous.remove_meta("glue_pending")
+		_set_glue_visual(previous, false)
 	_refresh_solo_piece_name()
 	awaiting_spawn = false
 	spawn_wait_frames = 0
@@ -910,31 +951,49 @@ func _risky_preview(spec: Dictionary) -> bool:
 	return not _assess_piece(spec).passed
 
 
-func _screen_current_piece() -> void:
-	# Screen against the actual tower once the previous drop has landed.
-	# Limit both the number of candidates and the number of sampled poses.
-	for attempt in 4:
-		var started := Time.get_ticks_usec()
-		var assessment := _assess_piece(run.current)
-		print("[Stack'em] Placement check ", {"turn":run.count+1,
-			"candidate":_recipe_details(run.current), "assessment":assessment,
-			"elapsed_us":Time.get_ticks_usec()-started, "attempt":attempt+1})
-		if is_instance_valid(diagnostics):
-			diagnostics.write_event("placement_check", {"turn":run.count+1, "attempt":attempt+1,
-				"candidate":_recipe_details(run.current), "assessment":assessment,
-				"elapsed_us":Time.get_ticks_usec()-started})
-		if assessment.passed:
-			return
-		run.current = run.upcoming
-		run.upcoming = Draw.draw(run.rng, run.settings, false, Draw.band_of(run.current, run.settings))
-	# Use a flat slab as a bounded fallback. Even a slab may fail on a bad tower.
-	run.current = {"shape":"Rectangular slab", "size":1.0, "scale":Vector3.ONE,
-		"angle":0.0, "basis":Basis.IDENTITY, "band":Draw.MEDIUM}
-	run.upcoming = Draw.draw(run.rng, run.settings, false, Draw.MEDIUM)
-	print("[Stack'em] Placement fallback ", {"candidate":_recipe_details(run.current), "assessment":_assess_piece(run.current)})
+func _apply_structure_size_guard() -> void:
+	# An intentionally generous envelope: all credited live bodies count,
+	# including frozen branches. It can overestimate accessible support, but
+	# must not reject a shape because an approximate placement probe missed it.
+	var structure := AABB()
+	var have_support := false
+	for body in stackable_objects:
+		if not is_instance_valid(body) or not body.is_dropped or not body.credited:
+			continue
+		var bounds: AABB = body.get_world_bounds(body.global_transform)
+		structure = structure.merge(bounds) if have_support else bounds
+		have_support = true
+	if not have_support:
+		return
+	var support_span := maxf(structure.size.x, structure.size.z)
+	var raw: Array = PlacementProbe.Samples.data.get(run.current.shape, [])
+	if raw.is_empty() or support_span <= 0.0:
+		return
+	var candidate := AABB()
+	for i in raw.size():
+		var row: Array = raw[i]
+		var point := Vector3(row[0], row[1], row[2])
+		point.y += point.x * tan(deg_to_rad(float(run.current.angle)))
+		point *= Vector3(run.current.scale)
+		candidate = candidate.expand(point) if i > 0 else AABB(point, Vector3.ZERO)
+	# A player can rotate the piece. The middle dimension is a generous
+	# approximation of its smallest possible two-dimensional footprint.
+	var dimensions := [candidate.size.x, candidate.size.y, candidate.size.z]
+	dimensions.sort()
+	var footprint: float = dimensions[1]
+	var limit := support_span * 4.0
+	if footprint <= limit or footprint <= 0.0:
+		return
+	var factor := limit / footprint
+	var original := _recipe_details(run.current)
+	run.current.scale *= factor
+	run.current.size *= factor
+	var without_band: Dictionary = run.current.duplicate()
+	without_band.erase("band")
+	run.current.band = Draw.TINY if run.current.size < float(run.settings.sizes[Draw.TINY][1]) else Draw.band_of(without_band, run.settings)
+	print("[Stack'em] Structure size guard ", {"original":original, "result":_recipe_details(run.current), "support_span_m":support_span})
 	if is_instance_valid(diagnostics):
-		diagnostics.write_event("placement_fallback", {"candidate":_recipe_details(run.current),
-			"assessment":_assess_piece(run.current)})
+		diagnostics.write_event("structure_size_guard", {"original":original, "result":_recipe_details(run.current), "support_span_m":support_span})
 
 
 func _drop_progress() -> float:
@@ -1093,8 +1152,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		if not network_round and piece.has_meta("glue_pending"):
 			var contacts: Array = piece.get_colliding_bodies().filter(func(other): return other == ground or (other is RigidBody3D and other.get("is_dropped") == true))
-			if not contacts.is_empty():
-				_attach_glue(piece, contacts)
+			if not contacts.is_empty() and _attach_glue(piece, contacts):
 				sfx_requested.emit("power")
 				_show_toast("Glued!", 2.0)
 		var fast: bool = piece.linear_velocity.length_squared() * delta * delta > SOLO_CCD_STEP * SOLO_CCD_STEP
@@ -1428,6 +1486,8 @@ func _prepare_current_asset(screen_next := false) -> void:
 			var extent: Vector3 = first.get_world_bounds(Transform3D.IDENTITY).size
 			var side := maxf(maxf(extent.x, extent.z), extent.y) + 2.0 * Solo.MAX_SPAWN_OFFSET
 			ground_material.set_shader_parameter("inner_size", Vector2.ONE * side)
+		if not network_round and (glue_armed or current_stackable.has_meta("glue_pending")):
+			_set_glue_visual(current_stackable, true)
 		var spawn = current_stackable.global_transform
 		if _is_infinite():
 			if not run.current.is_empty():
@@ -1456,10 +1516,9 @@ func _prepare_current_asset(screen_next := false) -> void:
 				spawn.origin.z = previous.global_position.z
 		var height := get_tower_height_cm()
 		if run.variant and not network_round:
-			height = 0
-			for piece in _supported_solids():
-				if piece.credited:
-					height = maxi(height, ceili((piece.get_world_top_y() + run.origin_y) * 100.0))
+			# Include moving, uncredited, and locked branches: none should be
+			# intersected when the new frozen body first enters the world.
+			height = maxi(height, ceili(($Ground.global_position.y + run.origin_y) * 100.0))
 		var bounds: AABB = current_stackable.get_world_bounds(spawn)
 		var clearance := SPAWN_CLEARANCE
 		if run.variant or (infinite_together and not run.current.is_empty()):
@@ -1957,9 +2016,9 @@ func _on_coop_glue_contact(other: Node, piece: RigidBody3D) -> void:
 func _finish_coop_glue(piece: RigidBody3D, other: Node) -> void:
 	if not is_instance_valid(piece) or not piece.has_meta("glue_pending"):
 		return
-	_attach_glue(piece, [other])
-	if not piece.has_meta("glue_targets"):
+	if not _attach_glue(piece, [other]):
 		return
+	piece.remove_meta("glue_pending")
 	sfx_requested.emit("power")
 	_show_toast("Stuck!", 2.0)
 

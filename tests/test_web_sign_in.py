@@ -21,6 +21,7 @@ class WebSignInTest(unittest.TestCase):
             export_web.stage(project, "test")
             self.assertTrue((project / "backend/client/nakama_auth.gd").is_file())
             self.assertTrue((project / "frontend/auth/google_web.gd").is_file())
+            self.assertTrue((project / "shaders/glue_slime.gdshader").is_file())
 
             self.assertTrue((project / "scripts/cosmetics.gd").is_file(), "Web startup must include account inventory")
             self.assertFalse((project / "backend/modules/cosmetics.lua").exists())

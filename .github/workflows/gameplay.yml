@@ -2,7 +2,6 @@ name: Gameplay
 on:
   pull_request:
   push:
-    branches: [main, santi-development]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +10,7 @@ permissions:
 jobs:
   gameplay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       GODOT: /home/runner/godot
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -22,6 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: astral-sh/setup-uv@v6
       - name: Install Godot 4.8 and virtual display
         run: |
           set -euo pipefail

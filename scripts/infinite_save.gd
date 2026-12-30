@@ -185,6 +185,8 @@ static func consume(game, path := "") -> bool:
 	if data.get("pending",false):
 		game.stackable_objects.pop_back().queue_free()
 		game.current_stackable = game.stackable_objects.back()
+		if game.current_stackable.has_meta("glue_pending"):
+			game._set_glue_visual(game.current_stackable, true)
 	else:
 		game.current_stackable.global_transform = data.held
 		game.current_stackable.sync_manual_transform()

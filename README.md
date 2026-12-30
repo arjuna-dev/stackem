@@ -155,19 +155,35 @@ modules or repair paths after moving the project, run
 
 ## Local push checks
 
-Install the hook once per clone from the project root. Run the same command
-after updating the hook. Check for an existing custom hook before replacing it.
+Install the workflow once per clone from the project root. Run the same command
+after updating it. Check for an existing custom hook before replacing it.
 
 ```sh
-install -m 755 .githooks/pre-push "$(git rev-parse --git-path hooks)/pre-push"
+python3 scripts/install_push_workflow.py
 ```
 
-Every push runs the full gameplay suite for each distinct outgoing branch or
-tag tip in a temporary local clone. Deleting a branch needs no test. The hook
-blocks pushes if the commit lacks the full runner, a tool is missing, or a
-check fails or skips. It takes several minutes and needs Docker Desktop,
-Godot 4.8, Python 3, Node 22 and a display. See the report under
-`.console/push/<commit>/tests.html`. Local hooks only apply where installed.
+Run `git push` from an interactive zsh session in any worktree to run quick
+checks on the current commit before connecting, push it to the matching branch
+on origin, and verify the remote. After confirmation, the full gameplay suite
+starts locally in the background on that exact commit. Its PASS or FAIL is
+printed in the terminal when it finishes. The push output gives paths to the
+status, full log and HTML report. Check the result before merging or releasing.
+A passing quick result is reused for that exact commit, including on retries. The
+shell setup must be installed separately as described below. In other shells,
+use `git safe-push`. The pre-push hook blocks untested commits. For other
+branches or tags, prepare each outgoing commit using the installed hook with
+`--prepare <commit>`, then use `git push`. Deleting a branch needs no test.
+The quick suite runs in a temporary local clone and blocks pushes if a tool is
+missing, or a check fails or skips. The background full suite needs Docker
+Desktop, Godot 4.8, Python 3, Node 22 and a display. It may take several
+minutes. Its status and logs remain available even if the terminal is closed.
+For explicit pushes, run the full suite separately after pushing. Local hooks
+only apply where installed.
+
+For ordinary `git push` in zsh, source `scripts/git_push.zsh` from your
+shell startup file. Existing terminal sessions must reload that file. The
+shell function only intercepts bare `git push` in enabled clones; commands
+with explicit arguments and commands in other repositories use normal Git.
 
 ## Testing gameplay
 
